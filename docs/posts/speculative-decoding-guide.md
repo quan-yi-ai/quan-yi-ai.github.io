@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">投机解码将“串行生成下一个 Token”分成草稿提议和目标模型批量验证两个阶段。其性能取决于草稿质量、提议成本和一次验证可接受多少 Token；其正确性则取决于验证算法，而不是草稿模型有多接近目标模型。</p>
 </div>
 
-自回归模型每次 Decode 需要以前面的 Token 为条件预测下一个 Token。对于小 Batch 或 Memory-Bound 的解码负载，重复发起目标模型 Forward 可能无法充分利用 GPU 的计算吞吐。**投机解码（Speculative Decoding）** 尝试以更小的成本预测一组候选 Token，再让完整目标模型一次验证多个位置，以减少昂贵的目标模型串行调用次数。
+自回归模型每次 Decode 需要以前面的 Token 为条件预测下一个 Token。对于小 Batch 或 Memory-Bound 的解码负载，重复发起目标模型 Forward 可能无法充分利用 GPU 的计算吞吐。<strong>投机解码（Speculative Decoding）</strong> 尝试以更小的成本预测一组候选 Token，再让完整目标模型一次验证多个位置，以减少昂贵的目标模型串行调用次数。
 
 ## 一、草稿与验证：加速的基本结构
 
@@ -27,27 +27,41 @@ lastUpdated: false
   <figcaption>草稿 Token 是候选，不是直接交付给用户的输出；验证规则决定最终概率语义。</figcaption>
 </figure>
 
-一个常见误区是以为“Draft 生成的 Token 越准确，投机解码就越无损”。实际上，**无损性由接受/拒绝与校正采样规则保证**；Draft 分布越接近目标分布，通常只是提高平均接受长度和性能。
+一个常见误区是以为“Draft 生成的 Token 越准确，投机解码就越无损”。实际上，<strong>无损性由接受/拒绝与校正采样规则保证</strong>；Draft 分布越接近目标分布，通常只是提高平均接受长度和性能。
 
 ## 二、无损性：为什么 Draft 分布不同也能保持目标分布？
 
 以标准随机采样的一个候选 Token $x\sim q$ 为例，经典 Speculative Sampling 会以
 
 
-$
-a(x)=\min\left(1,\frac{p(x)}{q(x)}\right)
-$
+$$
 
+a(x)=\min\left(1,\frac{p(x)}{q(x)}\right)
+$$
 
 的概率接受候选。当拒绝时，从适当归一化的剩余概率质量中重新采样：
 
 
-$
+$$
+
 r(x)\propto\max(p(x)-q(x),0)
-$
+$$
 
+令 $\rho$ 为拒绝概率，$[u]_+=\max(u,0)$，则
 
-接受路径为 token x 提供的概率质量是 min(p(x),q(x))；拒绝后的校正补回剩余质量。两者相加等于 p(x)。这个结论针对保持分布的验证算法；仅仅并行计算目标模型的分数，还不足以证明无损。
+$$
+
+\rho=1-\sum_x\min(p(x),q(x))=\sum_x[p(x)-q(x)]_+.
+$$
+
+当 $\rho\gt0$ 时，校正分布为 $r(x)=[p(x)-q(x)]_+/\rho$。最终输出 $x$ 的概率因此为
+
+$$
+
+q(x)a(x)+\rho r(x)=\min(p(x),q(x))+[p(x)-q(x)]_+=p(x).
+$$
+
+若 $p=q$，拒绝概率为零，不会执行校正采样。候选只会从 $q(x)\gt0$ 的位置产生，因此接受率中的除法只需在这些位置计算。这个结论针对保持分布的验证算法；仅仅并行计算目标模型的分数，还不足以证明无损。
 
 
 <figure class="asb-figure">
@@ -68,10 +82,10 @@ $
 假设一次 Draft 提议 $\gamma$ 个 Token，每轮平均最终提交的 Token 数为 $A$，草稿成本为 $T_d$，目标验证成本为 $T_v$。可以用一个极简模型分析：
 
 
-$
-\text{Effective Throughput}\approx\frac{A}{T_d+T_v+T_{\mathrm{overhead}}}
-$
+$$
 
+\text{Effective Throughput}\approx\frac{A}{T_d+T_v+T_{\mathrm{overhead}}}
+$$
 
 这里 A 包括已接受草稿，以及拒绝后的校正 token 或全接受时的额外目标 token；它与“接受了几个草稿”是两个统计口径。在不提前结束且每轮生成额外 token 的标准链式算法中，一轮提交量最多为 gamma+1。
 
@@ -86,7 +100,7 @@ $
 
 ## 四、不同草稿器的设计空间
 
-主要草稿器方法可以沿两条维度比较：**草稿 Token 之间是否显式建模依赖**，以及**一次草稿计算能产生多少候选**。
+主要草稿器方法可以沿两条维度比较：<strong>草稿 Token 之间是否显式建模依赖</strong>，以及<strong>一次草稿计算能产生多少候选</strong>。
 
 | 方案 | 主要思路 | 典型取舍 |
 | --- | --- | --- |
@@ -98,7 +112,7 @@ $
 | DFlash | 倾向于块内并行预测 Draft Token | 减少草稿串行步数，但远端位置质量会影响接受长度 |
 | DSpark | 在并行 Draft 基础上加入位置依赖修正与置信度估计 | 在质量和草稿开销之间增加新控制维度 |
 
-这些是**机制层面的定位**，不是固定的性能排行榜。不同版本名称（如 EAGLE-3、DFlash2、DSpark 等）对应的公开实现也会继续变化。
+这些是<strong>机制层面的定位</strong>，不是固定的性能排行榜。不同版本名称（如 EAGLE-3、DFlash2、DSpark 等）对应的公开实现也会继续变化。
 
 ### N-gram：为什么无需额外 Draft 网络？
 
@@ -125,8 +139,9 @@ Medusa 在共享隐藏状态上增加多个未来位置预测头。各头共享�
 MTP 是多 token 预测这一类目标与结构的统称。以 [DeepSeek-V3](https://arxiv.org/html/2412.19437v2#S2.SS2)为例，主干位置 i 的表示预测 t_(i+1)，第 k 个额外模块组合上一深度表示和 t_(i+k) 的嵌入，预测 t_(i+k+1)：
 
 $$
-z_i^k=M_k[\operatorname{RMSNorm}(h_i^{k-1});\operatorname{RMSNorm}(\operatorname{Emb}(t_{i+k}))],
-\qquad h^k=\operatorname{TRM}_k(z^k).
+
+z_i^k=M_k[\mathrm{RMSNorm}(h_i^{k-1});\mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k}))],
+\qquad h^k=\mathrm{TRM}_k(z^k).
 $$
 
 
@@ -172,13 +187,13 @@ $$
 
 即使验证算法在数学上保持无损，生产实现仍可能因为执行细节出现问题。
 
-**KV Cache 的归属与回滚。** Draft / Target 为被拒绝的候选预先计算的 Cache，可能需要按照最终已确认的 Token 前缀提交、回滚或重用。
+<strong>KV Cache 的归属与回滚。</strong> Draft / Target 为被拒绝的候选预先计算的 Cache，可能需要按照最终已确认的 Token 前缀提交、回滚或重用。
 
-**Sampling 参数一致性。** Temperature、Top-p、Top-k 等设置改变目标分布。如果 Draft 与 Verify 对最终目标分布的解释不一致，不能直接沿用最简单的无损证明。
+<strong>Sampling 参数一致性。</strong> Temperature、Top-p、Top-k 等设置改变目标分布。如果 Draft 与 Verify 对最终目标分布的解释不一致，不能直接沿用最简单的无损证明。
 
-**Batch 与动态请求。** 高吞吐服务中，多个请求可能处于不同的 Draft/Verify 步数，调度、内存预留与 Kernel Launch 需要按请求状态管理。
+<strong>Batch 与动态请求。</strong> 高吞吐服务中，多个请求可能处于不同的 Draft/Verify 步数，调度、内存预留与 Kernel Launch 需要按请求状态管理。
 
-**准确统计性能。** 除 Draft Acceptance Rate，还应测量 Accepted Tokens per Target Forward、Draft Latency、Verification Latency、吞吐与尾延迟，以及显存峰值。
+<strong>准确统计性能。</strong> 除 Draft Acceptance Rate，还应测量 Accepted Tokens per Target Forward、Draft Latency、Verification Latency、吞吐与尾延迟，以及显存峰值。
 
 ## 六、什么时候投机解码会失效或收益很小？
 
@@ -194,7 +209,7 @@ $$
 
 ## 七、总结：无损性与性能是两个独立问题
 
-投机解码的**正确性目标**是保持目标模型的输出语义；**性能目标**是用更廉价的 Draft 换取更少的 Target 串行步骤。前者靠验证算法，后者靠接受长度与成本结构。
+投机解码的<strong>正确性目标</strong>是保持目标模型的输出语义；<strong>性能目标</strong>是用更廉价的 Draft 换取更少的 Target 串行步骤。前者靠验证算法，后者靠接受长度与成本结构。
 
 从 N-gram、Medusa、MTP 到 EAGLE、DFlash 和 DSpark，可以看到草稿算法始终在权衡条件依赖强度、一次产生的候选数以及额外计算成本。不存在脱离工作负载的固定最优草稿方法。
 

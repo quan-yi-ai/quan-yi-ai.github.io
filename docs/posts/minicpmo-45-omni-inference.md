@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">多模态语音生成不再是一次 LLM Decode。理解 vLLM-Omni 的 Thinker、Talker 与 Code2Wav，需要同时看模型语义、不同 Stage 的执行方式、跨 Stage 数据路由，以及 Ascend NPU 的硬件适配边界。</p>
 </div>
 
-文本自回归模型的请求通常可以概括为 Prefill → Decode → 返回 Token。然而面向音视频与语音的全模态模型存在另一条链路：**先理解输入并生成语言表示，再将语言转换为音频 Codec Token，最后从 Codec Token 合成波形**。不同阶段的计算形态、内存状态和数据粒度各不相同，直接把它们当成一个普通 Decoder 运行容易掩盖性能瓶颈。
+文本自回归模型的请求通常可以概括为 Prefill → Decode → 返回 Token。然而面向音视频与语音的全模态模型存在另一条链路：<strong>先理解输入并生成语言表示，再将语言转换为音频 Codec Token，最后从 Codec Token 合成波形</strong>。不同阶段的计算形态、内存状态和数据粒度各不相同，直接把它们当成一个普通 Decoder 运行容易掩盖性能瓶颈。
 
 本文综合对 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) 源码的阅读和公开部署文档，讨论 MiniCPM-o 4.5 的管线与调度架构。文章分析的是公开实现的机制，不把示意命令或理论瓶颈表述为任何机器上的实测性能提升。
 
@@ -39,7 +39,7 @@ TDM 用时间分组把并行到来的模态流组织为主干可消费的序列�
 
 ## 一、三个代码库在解决不同问题
 
-涉及 Ascend NPU 时，需要清楚地区分 **vLLM、vLLM-Omni、vLLM-Ascend** 的边界。
+涉及 Ascend NPU 时，需要清楚地区分 <strong>vLLM、vLLM-Omni、vLLM-Ascend</strong> 的边界。
 
 | 组件 | 主要职责 | 不应归因给它的能力 |
 | --- | --- | --- |
@@ -58,9 +58,9 @@ TDM 用时间分组把并行到来的模态流组织为主干可消费的序列�
 
 根据公开的 [MiniCPM-o 4.5 Pipeline 定义](https://github.com/vllm-project/vllm-omni/blob/main/vllm_omni/model_executor/models/minicpmo_4_5/pipeline.py)，当前三阶段结构可以概括为：
 
-1. **Thinker（Stage 0）**：处理多模态输入和语言生成，产出文本相关表示、隐藏状态或下游条件。
-2. **Talker（Stage 1）**：根据来自 Thinker 的条件自回归地产生 Codec Token 或 Codec Chunk。
-3. **Code2Wav（Stage 2）**：将音频 Codec 表示转换为最终波形，包含对应的声码器与重建链路。
+1. <strong>Thinker（Stage 0）</strong>：处理多模态输入和语言生成，产出文本相关表示、隐藏状态或下游条件。
+2. <strong>Talker（Stage 1）</strong>：根据来自 Thinker 的条件自回归地产生 Codec Token 或 Codec Chunk。
+3. <strong>Code2Wav（Stage 2）</strong>：将音频 Codec 表示转换为最终波形，包含对应的声码器与重建链路。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 MiniCPM-o 4.5 三阶段流程"><img width="960" height="600" src="/diagrams/minicpm-three-stage.svg" alt="MiniCPM-o 4.5 Thinker Talker Code2Wav 三阶段推理图" loading="lazy" /></button>
@@ -69,7 +69,7 @@ TDM 用时间分组把并行到来的模态流组织为主干可消费的序列�
 
 ### 需要强调的版本差异
 
-在一些较早的 vLLM-Omni 版本中，可以看到 **Thinker → Talker+Token2Wav** 的两阶段实现；而更新的公开 Pipeline 文档明确描述 **Thinker → Talker → Code2Wav** 三阶段拆分。阅读源码和做性能对比时，必须记录 Commit / Release 版本，不能将两个架构的结果直接混合比较。
+在一些较早的 vLLM-Omni 版本中，可以看到 <strong>Thinker → Talker+Token2Wav</strong> 的两阶段实现；而更新的公开 Pipeline 文档明确描述 <strong>Thinker → Talker → Code2Wav</strong> 三阶段拆分。阅读源码和做性能对比时，必须记录 Commit / Release 版本，不能将两个架构的结果直接混合比较。
 
 源码和公开 Recipe 可参见 [当前三阶段配置](https://github.com/vllm-project/vllm-omni/blob/main/recipes/OpenBMB/MiniCPM-o-4_5.md)。
 
@@ -77,30 +77,35 @@ TDM 用时间分组把并行到来的模态流组织为主干可消费的序列�
 
 vLLM-Omni 复用了部分 vLLM 的运行时思想，但多 Stage 的复杂性要求分清四类职责：
 
-- **Scheduler**：管理一个阶段内部或框架层面的请求推进，决定哪些请求在当前计算批次中执行。
-- **Executor**：将需要运行的模型计算分派给对应 Worker，协调执行资源。
-- **Worker**：表示特定设备与分布式环境上的执行实例，管理与设备相关的上下文。
-- **Model Runner**：准备模型输入，执行 Forward / Decode，并处理与计算图、设备 Kernel、缓存有关的逻辑。
+- <strong>Scheduler</strong>：管理一个阶段内部或框架层面的请求推进，决定哪些请求在当前计算批次中执行。
+- <strong>Executor</strong>：将需要运行的模型计算分派给对应 Worker，协调执行资源。
+- <strong>Worker</strong>：表示特定设备与分布式环境上的执行实例，管理与设备相关的上下文。
+- <strong>Model Runner</strong>：准备模型输入，执行 Forward / Decode，并处理与计算图、设备 Kernel、缓存有关的逻辑。
 
-这些名字是**运行时角色**，不是模型的固定三阶段。Thinker、Talker 和 Code2Wav 可能各有不同的计算与状态需求，因此“有三个 Stage”不等于“有三个 GPU”或“有三套完全相同的 Scheduler”。
+这些名字是<strong>运行时角色</strong>，不是模型的固定三阶段。Thinker、Talker 和 Code2Wav 可能各有不同的计算与状态需求，因此“有三个 Stage”不等于“有三个 GPU”或“有三套完全相同的 Scheduler”。
 
 ### 为什么跨 Stage 路由不能只是直接传 Tensor？
 
-一个请求对应的 Talker Codec Chunk 必须送到**同一个请求关联的** Code2Wav 状态中。流式音频还需要处理边界 Chunk、参考声音条件和请求完成时的缓存清理。如果跨阶段只按执行完成顺序拼接数据，就可能在并发场景破坏请求对应关系。
+一个请求对应的 Talker Codec Chunk 必须送到<strong>同一个请求关联的</strong> Code2Wav 状态中。流式音频还需要处理边界 Chunk、参考声音条件和请求完成时的缓存清理。如果跨阶段只按执行完成顺序拼接数据，就可能在并发场景破坏请求对应关系。
 
 当前公开实现描述了 Talker → Code2Wav 的按请求路由 Chunk 路径；部署配置和 Connector 选择决定具体的内存交付机制。
 
 ## 四、语音推理的延迟来自哪里？
 
-音频生成很容易被一项指标误导：**首个音频 Chunk 延迟**和**完整波形生成总耗时**不是一回事。
+音频生成很容易被一项指标误导：<strong>首个音频 Chunk 延迟</strong>和<strong>完整波形生成总耗时</strong>不是一回事。
 
 一个简化的端到端延迟模型可以写成：
 
-\[
-T_{\text{total}} \approx T_{\text{preprocess}} + T_{\text{thinker}} + T_{\text{talker}} + T_{\text{code2wav}} + T_{\text{handoff}}
-\]
 
-这是便于分解的上界式**串行概念模型**。如果 Talker 可以持续输出 Codec Chunk，Code2Wav 又能在下一个 Chunk 到达前处理上一块，两个阶段可以流水化重叠；完整请求的 Critical Path 不再等于各阶段耗时的简单加和。
+
+$$
+
+T_{\text{total}} \approx T_{\text{preprocess}} + T_{\text{thinker}} + T_{\text{talker}} + T_{\text{code2wav}} + T_{\text{handoff}}
+$$
+
+
+
+这是忽略阶段重叠的<strong>串行概念模型</strong>，不是对含排队、资源竞争等全部服务耗时的严格上界。如果 Talker 可以持续输出 Codec Chunk，Code2Wav 又能在下一个 Chunk 到达前处理上一块，两个阶段可以流水化重叠；完整请求的 Critical Path 不再等于各阶段耗时的简单加和。
 
 ### Talker：Token 依赖与采样效率
 
@@ -132,11 +137,11 @@ Code2Wav 包含音频特征恢复、CFM/DiT 或声码器相关步骤；其关键
 
 在 Ascend 上运行多 Stage 管线时，至少要明确设备支持、NPU Attention Backend、Torch NPU 算子兼容、模型分片与 Graph 执行模式。CPU → NPU 的输入搬运、Stage 间共享内存、异步事件同步和混合精度也可能导致与 CUDA 不同的性能表现。
 
-特别是 **NPUGraph 的 Capture / Replay 地址与形状要求**，不能只把 CUDA 上的执行路径逐字迁移为 NPU 行为。每个 Stage 可以有不同的可捕获范围；当 Python 请求状态、随机过程或动态 Buffer 生命周期不满足要求时，相应部分需要保留 Eager 执行。
+特别是 <strong>NPUGraph 的 Capture / Replay 地址与形状要求</strong>，不能只把 CUDA 上的执行路径逐字迁移为 NPU 行为。每个 Stage 可以有不同的可捕获范围；当 Python 请求状态、随机过程或动态 Buffer 生命周期不满足要求时，相应部分需要保留 Eager 执行。
 
 ## 七、总结：将模型结构与部署配置分离
 
-MiniCPM-o 4.5 不是一条普通 LLM 的连续 Decode：Thinker、Talker 与 Code2Wav 有不同的输入、输出、状态和性能瓶颈。真正的系统设计必须同时明确**模型阶段边界**、**运行时 Worker/Executor 边界**以及**硬件平台边界**。
+MiniCPM-o 4.5 不是一条普通 LLM 的连续 Decode：Thinker、Talker 与 Code2Wav 有不同的输入、输出、状态和性能瓶颈。真正的系统设计必须同时明确<strong>模型阶段边界</strong>、<strong>运行时 Worker/Executor 边界</strong>以及<strong>硬件平台边界</strong>。
 
 无论使用单 GPU 共置还是多 GPU 分离，都应该保持跨阶段的请求关联、正确的缓冲区与同步语义，并分别测量首音频延迟与完整请求吞吐。
 

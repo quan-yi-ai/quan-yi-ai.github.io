@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">在 Eager Mode 下，模型里的逐元素操作往往变成很多独立 Kernel。torch.compile 尝试捕获可编译区域，把算子关系转成图，再针对具体 Shape 与硬件生成代码。它既可能减少内存访问和 Launch 开销，也可能引入冷启动、Guard 和重新编译成本。</p>
 </div>
 
-`torch.compile()` 看似是一次函数包装，但背后至少有两类工作：**捕获程序中可优化的计算关系**，以及**为给定硬件选择合适的算子融合、调度和代码生成路径**。理解它时，应该把前端的 Dynamo 与后端的 Inductor 分开，也要区分训练时的 AOTAutograd 与另一个含义不同的离线 AOT Compile。
+`torch.compile()` 看似是一次函数包装，但背后至少有两类工作：<strong>捕获程序中可优化的计算关系</strong>，以及<strong>为给定硬件选择合适的算子融合、调度和代码生成路径</strong>。理解它时，应该把前端的 Dynamo 与后端的 Inductor 分开，也要区分训练时的 AOTAutograd 与另一个含义不同的离线 AOT Compile。
 
 学习材料包括 Cishoon 的《图解 PyTorch 编译器》系列，以及 [PyTorch Compiler 官方文档](https://docs.pytorch.org/docs/stable/torch.compiler.html)。下文围绕图捕获、Guard、反向传播、融合与执行展开。
 
@@ -25,10 +25,10 @@ lastUpdated: false
 考虑一个简单的逐元素表达式：
 
 
-$
-Y=\operatorname{relu}(X\cdot 2+1)
-$
+$$
 
+Y=\mathrm{relu}(X\cdot 2+1)
+$$
 
 普通 Eager 执行可能在 GPU 上分别发起乘法、加法和 ReLU 计算，并为中间结果分配或写回 Tensor。对于计算量很小的 Pointwise 操作，Kernel Launch 与中间数据的 HBM 读写可能比实际算术更值得优化。
 
@@ -69,7 +69,7 @@ y = fn(x)
 
 图捕获过程中会使用表示 Shape、Dtype 等元信息的代理或 Fake Tensor 机制来推理计算关系；在合适的路径上，无需先对真实大型 Tensor 完成全部 GPU 运算即可描述图结构。
 
-但是**并不是所有 Python 分支、外部 I/O 和自定义副作用都能安全捕获**。遇到不支持的操作时，默认策略可能发生 Graph Break，先编译已捕获区域，再回到 Eager 执行相应 Python 代码。
+但是<strong>并不是所有 Python 分支、外部 I/O 和自定义副作用都能安全捕获</strong>。遇到不支持的操作时，默认策略可能发生 Graph Break，先编译已捕获区域，再回到 Eager 执行相应 Python 代码。
 
 ### Graph Break 并不等于整个程序编译失败
 
@@ -79,7 +79,7 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 
 ## 四、Guards 与 Recompilation：同一个函数为何编译多次？
 
-一个编译版本通常依赖某些假设：输入 Tensor 的 Shape / Dtype、设备、模块属性或相关 Python 状态。**Guard** 会检查当前调用是否还满足这些假设。
+一个编译版本通常依赖某些假设：输入 Tensor 的 Shape / Dtype、设备、模块属性或相关 Python 状态。<strong>Guard</strong> 会检查当前调用是否还满足这些假设。
 
 假设一个函数第一次接收 `[32, 128]`，后续接收 `[64, 128]`。如果当前编译图是针对固定尺寸生成的，而动态 Shape 处理不能覆盖新输入，就可能触发另一轮捕获和编译。
 
@@ -98,7 +98,7 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 
 例如某些高层操作可以分解为一组更基础的算子，而原地修改也需要被转换为具有清晰副作用语义的形式。最终哪些中间结果被保存、哪些计算重算，以及是否存在额外内存开销，会影响训练性能。
 
-**AOTAutograd 与“把编译产物打包部署”的 AOT Compile 不是同一个概念**。后者属于额外的提前编译与部署工作流，具体 API 和稳定性取决于 PyTorch 版本。
+<strong>AOTAutograd 与“把编译产物打包部署”的 AOT Compile 不是同一个概念</strong>。后者属于额外的提前编译与部署工作流，具体 API 和稳定性取决于 PyTorch 版本。
 
 
 <figure class="asb-figure">
@@ -136,7 +136,7 @@ Triton 允许开发者以 Block 为粒度描述索引和张量运算，编译器
 
 ## 七、CUDA Graphs 与编译器的关系
 
-CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dynamo 捕获的 FX Graph 是**两个不同层次的 Graph**：
+CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dynamo 捕获的 FX Graph 是<strong>两个不同层次的 Graph</strong>：
 
 - FX Graph 记录可优化的 PyTorch 算子关系。
 - CUDA Graph Capture / Replay 记录特定 CUDA 工作路径及相关设备地址和执行条件。
@@ -158,11 +158,11 @@ CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dyn
 | Peak Memory / Workspace | 编译模式和图捕获可能增加显存开销 |
 | Correctness / Numeric Drift | 融合与算子重排可能影响浮点数值 |
 
-简单说，**编译器的目标不是让一个模型“被编译过”，而是让相同工作负载在满足正确性约束下更高效地执行**。
+简单说，<strong>编译器的目标不是让一个模型“被编译过”，而是让相同工作负载在满足正确性约束下更高效地执行</strong>。
 
 ## 九、总结
 
-理解 `torch.compile` 可以沿一条主线展开：**Dynamo 捕获图 → Guard 决定复用条件 → AOTAutograd 处理训练图 → Inductor 决定融合与调度 → Triton/其他 Backend 执行 GPU 或 CPU Kernel**。
+理解 `torch.compile` 可以沿一条主线展开：<strong>Dynamo 捕获图 → Guard 决定复用条件 → AOTAutograd 处理训练图 → Inductor 决定融合与调度 → Triton/其他 Backend 执行 GPU 或 CPU Kernel</strong>。
 
 性能问题则需要反向排查：是 Graph Break 太多、Shape 触发反复编译、Kernel Launch 过于分散、Fusion 增大寄存器压力，还是 CUDA Graph 不适用？
 

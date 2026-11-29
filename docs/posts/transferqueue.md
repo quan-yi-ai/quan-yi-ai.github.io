@@ -35,7 +35,7 @@ TransferQueue 解决的不只是“把 Tensor 从 A 传到 B”的问题。它�
 
 分离式架构的挑战不只有节点间传输，还包括把全局样本组织为能够立即消费的 Microbatch，以及对 On-policy 程度和策略版本差异进行管理。
 
-数据管理的难点不仅在于跨设备传输，还在于维护下面这种状态：**同一个 Global Batch 内，某些样本已经产生 Response，某些已经有 Reward，另一些还在生成；训练端需要从中选出所需字段都就绪的样本。**
+数据管理的难点不仅在于跨设备传输，还在于维护下面这种状态：<strong>同一个 Global Batch 内，某些样本已经产生 Response，某些已经有 Reward，另一些还在生成；训练端需要从中选出所需字段都就绪的样本。</strong>
 
 因此，系统需要明确三类职责：谁维护全局样本状态、谁决定哪个任务消费哪些样本、谁负责传输真实 Tensor。TransferQueue 正是在这些边界上提供统一的数据管理机制。
 
@@ -52,7 +52,7 @@ TransferQueue 解决的不只是“把 Tensor 从 A 传到 B”的问题。它�
 
 ## 二、TransferQueue 的控制面与数据面
 
-TransferQueue 将**控制面**与**数据面**分离。控制面由 Controller 跟踪分区、样本索引、各字段的生产/消费状态与 Batch 选择；数据面由 StorageManager 与 StorageUnit 承载字段的存储、读取和传输。Ray 可以承担进程启动、发现等基础设施职责，但频繁的数据读写不等于每次都经过 Ray 对象传输。
+TransferQueue 将<strong>控制面</strong>与<strong>数据面</strong>分离。控制面由 Controller 跟踪分区、样本索引、各字段的生产/消费状态与 Batch 选择；数据面由 StorageManager 与 StorageUnit 承载字段的存储、读取和传输。Ray 可以承担进程启动、发现等基础设施职责，但频繁的数据读写不等于每次都经过 Ray 对象传输。
 
 
 <figure class="asb-figure">
@@ -63,7 +63,7 @@ TransferQueue 将**控制面**与**数据面**分离。控制面由 Controller �
 
 ### 样本索引、字段就绪与消费状态
 
-把一个 Global Batch 看成一张逻辑表：**行是样本索引，列是 Prompt、Response、Reward、Logprobs 等字段**。不同任务接力生产字段，Controller 维护相应状态；真实字段值存放在数据面，而不是把所有 Tensor 都塞进 Metadata。
+把一个 Global Batch 看成一张逻辑表：<strong>行是样本索引，列是 Prompt、Response、Reward、Logprobs 等字段</strong>。不同任务接力生产字段，Controller 维护相应状态；真实字段值存放在数据面，而不是把所有 Tensor 都塞进 Metadata。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大图片：四个样本的字段就绪和消费状态矩阵"><img width="960" height="500" src="/diagrams/tq-sample-lifecycle.svg" alt="四个样本的字段就绪和消费状态矩阵" loading="lazy" /></button>
@@ -76,7 +76,7 @@ TransferQueue 将**控制面**与**数据面**分离。控制面由 Controller �
   <figcaption>字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</figcaption>
 </figure>
 
-例如，某 Trainer 要求字段 `response`、`reward` 和 `logprobs`，那么仅有 Prompt 或 Response 的样本都不能直接满足该请求。**Ready 不是一个笼统的“样本完成”布尔值，而要结合请求字段和消费任务判断。** 消费状态也需要区分 Task，不能把一个任务消费过直接理解成所有下游任务都不可再读。
+例如，某 Trainer 要求字段 `response`、`reward` 和 `logprobs`，那么仅有 Prompt 或 Response 的样本都不能直接满足该请求。<strong>Ready 不是一个笼统的“样本完成”布尔值，而要结合请求字段和消费任务判断。</strong> 消费状态也需要区分 Task，不能把一个任务消费过直接理解成所有下游任务都不可再读。
 
 ## 三、PUT / GET 请求的完整执行路径
 
@@ -84,9 +84,9 @@ TransferQueue 将**控制面**与**数据面**分离。控制面由 Controller �
 
 ### PUT：索引分配、字段存储与状态更新
 
-1. **生产者发起写入**。调用客户端的 `async_put(data, metadata=...)`；当没有 Metadata 时，客户端可以借助 Controller 的 `GET_META(mode="insert")` 获取或分配 Global Index。
-2. **数据面选择 StorageUnit**。SimpleStorageManager 根据全局索引路由，把字段值发送给对应的 StorageUnit。
-3. **控制面更新字段状态**。写入完成后的 Metadata / 生产状态通知使消费者能判断哪些字段已经就绪；要区分实际 Payload 落盘（或落内存）和 Metadata 就绪这两个事件。
+1. <strong>生产者发起写入</strong>。调用客户端的 `async_put(data, metadata=...)`；当没有 Metadata 时，客户端可以借助 Controller 的 `GET_META(mode="insert")` 获取或分配 Global Index。
+2. <strong>数据面选择 StorageUnit</strong>。SimpleStorageManager 根据全局索引路由，把字段值发送给对应的 StorageUnit。
+3. <strong>控制面更新字段状态</strong>。写入完成后的 Metadata / 生产状态通知使消费者能判断哪些字段已经就绪；要区分实际 Payload 落盘（或落内存）和 Metadata 就绪这两个事件。
 
 这里的 `BatchMeta` 不是样本内容本身。它记录索引、字段 Schema 等信息，为后续读写提供依据。
 
@@ -133,7 +133,7 @@ if meta.size:
   <figcaption>示例使用两个 Unit，演示按索引路由和输出位置恢复；不是固定的物理集群拓扑</figcaption>
 </figure>
 
-这段逻辑在 [`_group_by_hash`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py#L291) 中明确可见：一边记录各 Unit 需要的 `global_indexes`，一边保留它们在原 Batch 的 `batch_positions`。**并发读写不仅要搬对数据，还要把它放回正确位置。**
+这段逻辑在 [`_group_by_hash`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py#L291) 中明确可见：一边记录各 Unit 需要的 `global_indexes`，一边保留它们在原 Batch 的 `batch_positions`。<strong>并发读写不仅要搬对数据，还要把它放回正确位置。</strong>
 
 ## 四、基于 DataFlow 的异步任务编排
 
@@ -161,9 +161,9 @@ if meta.size:
 
 ### 策略版本与一步异步约束
 
-DataFlow 让**任务执行时间**更灵活，但不自动保证 On-policy 条件。所谓“一步异步”，通常是让训练使用由上一策略版本生成的数据；它是一种需要明确约束的调度方式，并非 TransferQueue 的默认语义或所有算法都能无条件接受的策略。
+DataFlow 让<strong>任务执行时间</strong>更灵活，但不自动保证 On-policy 条件。所谓“一步异步”，通常是让训练使用由上一策略版本生成的数据；它是一种需要明确约束的调度方式，并非 TransferQueue 的默认语义或所有算法都能无条件接受的策略。
 
-例如要在训练更新模型时继续运行 Rollout，就必须知道每条样本由哪一个策略版本生成，并制定样本准入、权重更新和旧数据清理规则。**数据系统提供状态与交付能力，算法层决定可接受的策略滞后。**
+例如要在训练更新模型时继续运行 Rollout，就必须知道每条样本由哪一个策略版本生成，并制定样本准入、权重更新和旧数据清理规则。<strong>数据系统提供状态与交付能力，算法层决定可接受的策略滞后。</strong>
 
 ### Microbatch 采样与负载均衡
 
@@ -171,7 +171,7 @@ Response 长度不同会造成每个 DP Worker 的 Token 工作量不同。合�
 
 ## 五、存储后端：SimpleStorage 与 MooncakeStore
 
-完成 Batch 选择之后，下一问题是**真实 Tensor 存放在哪里、怎么跨节点交付**。StorageManager 把上层请求与不同 Backend 分开，数据面并不是 Controller 内部的一个普通 Python List。
+完成 Batch 选择之后，下一问题是<strong>真实 Tensor 存放在哪里、怎么跨节点交付</strong>。StorageManager 把上层请求与不同 Backend 分开，数据面并不是 Controller 内部的一个普通 Python List。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大图片：StorageManager 对多个 Backend 暴露统一数据操作"><img width="960" height="480" src="/diagrams/tq-figure-7.svg" alt="StorageManager 对多个 Backend 暴露统一数据操作" loading="lazy" /></button>
@@ -189,7 +189,7 @@ SimpleStorage 是 TransferQueue 常用的基础存储后端，经典路径以 CP
 
 - 优点：依赖相对少、部署与调试成本低；很适合本地调试、功能验证和初期分布式训练。
 - 限制：经典内存路径主要使用 CPU DRAM；跨节点传输、序列化和 Host↔GPU 拷贝可能成为吞吐瓶颈，启用可选 SSD 路径时还需分析磁盘 I/O。
-- **分布式能力**：SimpleStorage 可通过多个 StorageUnit 分担存储与请求，并不局限于单机字典。
+- <strong>分布式能力</strong>：SimpleStorage 可通过多个 StorageUnit 分担存储与请求，并不局限于单机字典。
 
 ### MooncakeStore 的分层存储与远程传输
 
@@ -235,7 +235,7 @@ backend:
 
 ## 六、RDMA、零拷贝与性能验证
 
-分析跨节点数据交付效率，需要分别明确四个问题：**源数据位于哪块内存、有没有中间 Buffer、网络使用哪种协议、最终 Tensor 在哪块设备上供训练消费。**
+分析跨节点数据交付效率，需要分别明确四个问题：<strong>源数据位于哪块内存、有没有中间 Buffer、网络使用哪种协议、最终 Tensor 在哪块设备上供训练消费。</strong>
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Tensor 从生产端到网络、接收端的可能内存路径"><img width="960" height="500" src="/diagrams/tq-memory-path.svg" alt="Tensor 从生产端到网络、接收端的可能内存路径" loading="lazy" /></button>
@@ -259,7 +259,7 @@ TransferQueue 的 Mooncake GDR 文档明确指出：GDR 是可选路径，依赖
 
 性能评估应固定模型、采样数量、响应长度、GPU 数、节点和网络条件，综合观测：Rollout→Trainer 交付延迟（p50/p95）、单位时间可交付样本数、CPU DRAM 峰值、GPU 占用、序列化耗时、网络吞吐和 Trainer 等待数据的空闲时间。还要区分冷启动与稳态，避免把元数据服务启动时间混进每批传输耗时。
 
-后续验证建议将延迟拆成三个层次：Controller Metadata RPC 延迟、Storage Backend 传输延迟，以及从 Rollout 完成到 Trainer 实际可用 Batch 的**端到端交付延迟**。一项后端网络加速不一定等价于训练吞吐同比例提高。
+后续验证建议将延迟拆成三个层次：Controller Metadata RPC 延迟、Storage Backend 传输延迟，以及从 Rollout 完成到 Trainer 实际可用 Batch 的<strong>端到端交付延迟</strong>。一项后端网络加速不一定等价于训练吞吐同比例提高。
 
 ## 七、TransferQueue 核心源码路径
 
@@ -274,13 +274,13 @@ TransferQueue 的 Mooncake GDR 文档明确指出：GDR 是可选路径，依赖
 | 5 | [`simple_storage.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py) | 字段值如何按 Index 真正写入和取回？ |
 | 6 | [`config.yaml`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml) | 实际使用何种 Backend、协议和内存选项？ |
 
-**阅读时要注意版本边界。** 这些路径和行为根据本次查阅的 GitHub 默认分支实现整理；未来重构可能使 Controller 的语言、模块位置和部分接口发生变化。项目代码的提交版本和运行配置决定实际行为。
+<strong>阅读时要注意版本边界。</strong> 这些路径和行为根据本次查阅的 GitHub 默认分支实现整理；未来重构可能使 Controller 的语言、模块位置和部分接口发生变化。项目代码的提交版本和运行配置决定实际行为。
 
 ## 八、总结：TransferQueue 的能力与系统边界
 
 TransferQueue 的核心价值可以归结为三件事：用全局样本索引和字段状态管理生产/消费；让不同计算任务按需组装 Microbatch；使数据路由与具体的 Storage Backend 解耦。
 
-但它**不自动保证**所有 RL 算法的 On-policy 条件，不自动让所有 Backend 具备 GPUDirect 或端到端零拷贝，也不会替代模型权重和优化器状态的显存管理。
+但它<strong>不自动保证</strong>所有 RL 算法的 On-policy 条件，不自动让所有 Backend 具备 GPUDirect 或端到端零拷贝，也不会替代模型权重和优化器状态的显存管理。
 
 ### 样本存储与模型显存管理的区别
 
@@ -299,7 +299,7 @@ TransferQueue 的核心价值可以归结为三件事：用全局样本索引和
 
 ### Controller 与传输层的后续演进
 
-Python Controller 的高并发 Metadata 处理、Rust/PyO3 重构和可插拔传输层的实现分析，参见 [《从TransferQueue重构理解python、cpp、Rust》](/posts/transferqueue-python-cpp-rust)。
+Python Controller 的高并发 Metadata 处理、Rust/PyO3 重构和可插拔传输层的实现分析，参见 [《从 TransferQueue 重构理解 Python、C++ 与 Rust》](/posts/transferqueue-python-cpp-rust)。
 
 ## 参考资料
 

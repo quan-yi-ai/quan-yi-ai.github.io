@@ -16,13 +16,13 @@ lastUpdated: false
   <p class="asb-story-deck">在一个强化学习训练周期里，采样、奖励、环境交互、Actor 更新与权重同步可能使用不同设备和后端。RLinf 如何将这些职责组织成可配置的分布式执行系统？沿源码的 Runner → WorkerGroup → Channel 路径理解。</p>
 </div>
 
-在传统单进程训练代码中，数据输入、模型前向、Loss、反向传播与优化器更新可以写在一个循环里。然而 RL 后训练还涉及 **Rollout 生成、环境交互、Reward 计算、训练模型和推理模型间的权重更新**。各阶段可能运行在不同进程、设备甚至机器上；因此真正复杂的不是单个 GRPO 公式，而是任务生命周期、执行资源和数据流之间的组合关系。
+在传统单进程训练代码中，数据输入、模型前向、Loss、反向传播与优化器更新可以写在一个循环里。然而 RL 后训练还涉及 <strong>Rollout 生成、环境交互、Reward 计算、训练模型和推理模型间的权重更新</strong>。各阶段可能运行在不同进程、设备甚至机器上；因此真正复杂的不是单个 GRPO 公式，而是任务生命周期、执行资源和数据流之间的组合关系。
 
 本文以 [RLinf 开源仓库](https://github.com/RLinf/RLinf) 的配置、Runner、Scheduler 和 Worker 层为依据。讨论的是项目架构与源码阅读路径，不把不同算法配置或后端的能力视为任何环境下都能直接复现的性能结果。
 
 ## 一、RLinf 的分层模型
 
-RLinf 将分布式执行拆成几个相互配合的抽象：**Runner** 负责训练任务的生命周期，**Worker** 表示可远程部署的计算单元，**WorkerGroup** 表示一组并行 Worker，**Channel** 负责轨迹和其他数据交换，**ComponentPlacement** 描述组件的资源放置，**Hybrid Engine** 则连接 FSDP / Megatron 与推理后端。
+RLinf 将分布式执行拆成几个相互配合的抽象：<strong>Runner</strong> 负责训练任务的生命周期，<strong>Worker</strong> 表示可远程部署的计算单元，<strong>WorkerGroup</strong> 表示一组并行 Worker，<strong>Channel</strong> 负责轨迹和其他数据交换，<strong>ComponentPlacement</strong> 描述组件的资源放置，<strong>Hybrid Engine</strong> 则连接 FSDP / Megatron 与推理后端。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="960" height="600" src="/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button>
@@ -52,12 +52,12 @@ RLinf 将分布式执行拆成几个相互配合的抽象：**Runner** 负责训
 
 ### Cluster 与 ComponentPlacement
 
-`Cluster` 负责和 Ray 运行时、节点信息以及硬件资源衔接；`ComponentPlacement` 则将逻辑角色映射到实际资源。原文提到了几种典型部署取舍：
+`Cluster` 负责和 Ray 运行时、节点信息以及硬件资源衔接；`ComponentPlacement` 则将逻辑角色映射到实际资源。常见的部署方式及其取舍包括：
 
-- **COLLOCATED**：不同阶段可以复用相同 GPU，在显存管理和执行切换上承担额外约束。
-- **DISAGGREGATED**：训练和 Rollout 可分离部署，便于独立扩展，但需要处理数据传输与参数同步。
-- **HYBRID**：结合计算与环境硬件的异构部署，尤其适用于部分具身任务。
-- **AUTO**：由相应的动态调度策略决定资源放置，具体可用性依赖版本和配置。
+- <strong>COLLOCATED</strong>：不同阶段可以复用相同 GPU，在显存管理和执行切换上承担额外约束。
+- <strong>DISAGGREGATED</strong>：训练和 Rollout 可分离部署，便于独立扩展，但需要处理数据传输与参数同步。
+- <strong>HYBRID</strong>：结合计算与环境硬件的异构部署，尤其适用于部分具身任务。
+- <strong>AUTO</strong>：由相应的动态调度策略决定资源放置，具体可用性依赖版本和配置。
 
 这些名称代表部署策略，而不是“哪个一定更快”的结论。比较它们需要测量 Rollout 等待、模型切换、通信与 GPU 利用率。
 
@@ -67,7 +67,7 @@ RLinf 将分布式执行拆成几个相互配合的抽象：**Runner** 负责训
 
 `create_group()` → `launch()` → 计算 Rank Placement → 创建远程 Worker → `init_worker()` → 任务执行 → `stop()`。
 
-这条抽象解决的是**分布式计算实体如何被管理**，而不是一个 Trajectory 应包含哪些字段。
+这条抽象解决的是<strong>分布式计算实体如何被管理</strong>，而不是一个 Trajectory 应包含哪些字段。
 
 ## 三、Channel：为什么数据路径不能只靠调用顺序？
 
@@ -75,7 +75,7 @@ RLinf 将分布式执行拆成几个相互配合的抽象：**Runner** 负责训
 
 RLinf 的 `Channel` 提供数据写入、读取和路由等机制，可以管理 Producer / Consumer 关系，并按配置处理异步读写和背压（Backpressure）。具体 API 与行为参见 [Channel 源码](https://github.com/RLinf/RLinf/blob/main/rlinf/scheduler/channel/channel.py)。
 
-**重要的是，Channel 解耦了进程通信，但并没有消除数据契约。** Rollout 产生的 trajectory、token masks、logprobs、reward、group mapping 必须与 Actor / 算法实现的输入 Schema 一致，否则即使通信成功也可能得到错误的 Loss。
+<strong>重要的是，Channel 解耦了进程通信，但并没有消除数据契约。</strong> Rollout 产生的 trajectory、token masks、logprobs、reward、group mapping 必须与 Actor / 算法实现的输入 Schema 一致，否则即使通信成功也可能得到错误的 Loss。
 
 Channel 也不等于一个完整的模型权重同步系统；模型参数由 Hybrid Engine / Weight Syncer 的对应路径处理。
 
@@ -103,7 +103,7 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 ## 五、Hybrid Engine：训练与推理如何交换参数？
 
-训练引擎和推理引擎并不一定使用相同的并行拓扑。例如 Megatron 的 TP/PP/EP 分片与 SGLang/vLLM 的推理布局可能不同；即使参数数值相同，**参数名、张量形状、Shard 和目标 Rank 的映射关系**仍需要明确。
+训练引擎和推理引擎并不一定使用相同的并行拓扑。例如 Megatron 的 TP/PP/EP 分片与 SGLang/vLLM 的推理布局可能不同；即使参数数值相同，<strong>参数名、张量形状、Shard 和目标 Rank 的映射关系</strong>仍需要明确。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 权重同步数据流"><img width="960" height="590" src="/diagrams/rlinf-weight-sync.svg" alt="RLinf 训练权重分片、转换、Rollout Engine 更新的流程" loading="lazy" /></button>
@@ -116,7 +116,7 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 ## 六、阅读和扩展 RLinf 的建议路径
 
-如果目标是实现某项 RL Infra 功能，从**实际入口脚本**向内追踪，往往比先读遍全部目录更有效。
+如果目标是实现某项 RL Infra 功能，从<strong>实际入口脚本</strong>向内追踪，往往比先读遍全部目录更有效。
 
 1. 在 `examples/` 中确定对应任务及 YAML，识别配置和硬件资源假设。
 2. 阅读 [Runner](https://github.com/RLinf/RLinf/tree/main/rlinf/runners) 的 `run()`，找出训练 step 的实际阶段顺序。
@@ -129,9 +129,9 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 ## 七、总结：RLinf 的真正系统边界
 
-RLinf 的核心不是用 Ray 将训练脚本远程执行，而是定义了 **任务级 Runner、计算级 WorkerGroup、数据级 Channel，以及训练/推理后端适配**。它们结合起来才能表达 Reasoning、Agentic Search 与 Embodied RL 等不同运行形态。
+RLinf 的核心不是用 Ray 将训练脚本远程执行，而是定义了 <strong>任务级 Runner、计算级 WorkerGroup、数据级 Channel，以及训练/推理后端适配</strong>。它们结合起来才能表达 Reasoning、Agentic Search 与 Embodied RL 等不同运行形态。
 
-读源码时可以用四个问题检查职责划分：**谁拥有生命周期？谁放置资源？谁拥有 Trajectory 数据？谁决定参数版本何时生效？** 它们对应不同的潜在性能和一致性瓶颈。
+读源码时可以用四个问题检查职责划分：<strong>谁拥有生命周期？谁放置资源？谁拥有 Trajectory 数据？谁决定参数版本何时生效？</strong> 它们对应不同的潜在性能和一致性瓶颈。
 
 ## 参考源码
 

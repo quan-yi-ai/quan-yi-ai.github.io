@@ -18,13 +18,13 @@ lastUpdated: false
 
 多模态生成 Pipeline 可能同时包含自回归（Autoregressive）Token 生成、DiT 迭代式去噪以及 VAE 图像解码。如果仅统计从请求进入 Server 到最终图片返回的时间，即使得到一个可靠的 p95，也仍然不知道瓶颈位于哪里。
 
-本文讨论的是**多阶段生成模型的 Benchmark 方法论**。各模型的阶段划分和数值结论需要以对应实现及真实测量为准，不能仅凭一个总耗时推断优化收益。
+本文讨论的是<strong>多阶段生成模型的 Benchmark 方法论</strong>。各模型的阶段划分和数值结论需要以对应实现及真实测量为准，不能仅凭一个总耗时推断优化收益。
 
 ## 一、为什么文生图 Benchmark 需要拆分阶段？
 
 一个混合 Pipeline 的概念流程可写成：
 
-**Prompt → AR Conditioning / Token Generation → DiT Denoising → VAE Decode → Image Encoding → Serving Response。**
+<strong>Prompt → AR Conditioning / Token Generation → DiT Denoising → VAE Decode → Image Encoding → Serving Response。</strong>
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大文生图分阶段性能链路"><img width="960" height="455" src="/diagrams/multimodal-benchmark-stages.svg" alt="AR、DiT、VAE、Serving 阶段的性能测量范围" /></button>
@@ -48,11 +48,11 @@ lastUpdated: false
 
 测量方法应匹配要回答的问题：
 
-**GPU Kernel / Stage 计算时间**：选择设备 Event 或适当的 Profiler，明确同步边界，避免在每个微小 Kernel 后随意全设备同步改变负载。
+<strong>GPU Kernel / Stage 计算时间</strong>：选择设备 Event 或适当的 Profiler，明确同步边界，避免在每个微小 Kernel 后随意全设备同步改变负载。
 
-**请求端到端延迟**：在 Server 收到请求与完成响应时记录 Wall-Clock Time，包含排队、数据交付、编码和返回。
+<strong>请求端到端延迟</strong>：在 Server 收到请求与完成响应时记录 Wall-Clock Time，包含排队、数据交付、编码和返回。
 
-**阶段跨设备等待**：分别记录 Producer 完成和 Consumer 可开始执行的时刻；跨 Stage 数据搬运与队列等待需要单独计量。
+<strong>阶段跨设备等待</strong>：分别记录 Producer 完成和 Consumer 可开始执行的时刻；跨 Stage 数据搬运与队列等待需要单独计量。
 
 如果某两个 Stage 可并行重叠，不能直接把各阶段单独测量值相加当作请求端到端延迟。
 
@@ -60,10 +60,10 @@ lastUpdated: false
 
 多模态 Benchmark 通常至少需要扫描四个维度：
 
-1. **输出分辨率**：不同尺寸影响 DiT Latent Token 数、VAE 解码内存与像素处理成本。
-2. **去噪迭代步数**：DiT Stage 的多次迭代可能对延迟近似线性贡献，但具体实现还受到缓存/图优化等影响。
-3. **Prompt 长度和模型生成参数**：影响 AR Prefill 和 Decode。
-4. **并发请求数**：改变 Scheduler 排队、Batch 形成与 GPU 利用率。
+1. <strong>输出分辨率</strong>：不同尺寸影响 DiT Latent Token 数、VAE 解码内存与像素处理成本。
+2. <strong>去噪迭代步数</strong>：DiT Stage 的多次迭代可能对延迟近似线性贡献，但具体实现还受到缓存/图优化等影响。
+3. <strong>Prompt 长度和模型生成参数</strong>：影响 AR Prefill 和 Decode。
+4. <strong>并发请求数</strong>：改变 Scheduler 排队、Batch 形成与 GPU 利用率。
 
 此外还应固定 Seed / Sampling 选项、模型权重、Precision、硬件、Runtime Version、Cache Warmup、图形捕获与 Power State。否则很难将 A/B 测量差异归因到某项代码修改。
 
@@ -81,9 +81,9 @@ lastUpdated: false
 
 ## 四、离线与在线 Benchmark 不可混用
 
-**离线生成**通常用于隔离单模型或单 Stage 的执行开销，适合找出固定形状下的 Kernel 瓶颈。
+<strong>离线生成</strong>通常用于隔离单模型或单 Stage 的执行开销，适合找出固定形状下的 Kernel 瓶颈。
 
-**在线 Serving**则必须把请求入队、运行时调度、并发、跨 Stage Connector、响应编码与实际网络返回纳入统计。一个离线 Kernel 优化可能不改变 Serving 的 p95，因为系统瓶颈可能仍在 AR、Queue 或网络层。
+<strong>在线 Serving</strong>则必须把请求入队、运行时调度、并发、跨 Stage Connector、响应编码与实际网络返回纳入统计。一个离线 Kernel 优化可能不改变 Serving 的 p95，因为系统瓶颈可能仍在 AR、Queue 或网络层。
 
 比较两套数据时应明确各自的起止时间戳，避免把不同口径的“Latency”放进同一张表里。
 
@@ -91,11 +91,11 @@ lastUpdated: false
 
 假设优化目标为 DiT Stage 中的一段 Attention Kernel：
 
-**Baseline**：固定模型、生成参数和硬件，执行足够预热和多轮测量，记录分阶段耗时、端到端耗时与显存。
+<strong>Baseline</strong>：固定模型、生成参数和硬件，执行足够预热和多轮测量，记录分阶段耗时、端到端耗时与显存。
 
-**Variant**：仅改变目标 Kernel 或编译选项，其余条件保持一致。验证数值正确性与输出质量在约定范围内。
+<strong>Variant</strong>：仅改变目标 Kernel 或编译选项，其余条件保持一致。验证数值正确性与输出质量在约定范围内。
 
-**分析**：先看 DiT Stage 是否出现稳定收益；再看 Stage 占端到端 Critical Path 的比例；最后看不同并发与分辨率下的 p50/p95 和吞吐是否同步改善。
+<strong>分析</strong>：先看 DiT Stage 是否出现稳定收益；再看 Stage 占端到端 Critical Path 的比例；最后看不同并发与分辨率下的 p50/p95 和吞吐是否同步改善。
 
 如果 DiT Latency 减少而总体吞吐不变，需要检查是否存在 AR Stage、VAE、队列或资源竞争造成的新瓶颈。不要将局部加速比例直接换算为全链路加速比例。
 
@@ -107,7 +107,7 @@ Profiler 本身可能改变调度、同步和缓存行为。应该将短期高�
 
 ## 七、总结
 
-多阶段生成模型的 Benchmark 不能只输出一个端到端耗时。必须回答：**每个 Stage 做什么、什么时候真正完成、请求是否在等待上游、是否存在多个 Stage 的重叠，以及优化收益是否反映到整体用户体验**。
+多阶段生成模型的 Benchmark 不能只输出一个端到端耗时。必须回答：<strong>每个 Stage 做什么、什么时候真正完成、请求是否在等待上游、是否存在多个 Stage 的重叠，以及优化收益是否反映到整体用户体验</strong>。
 
 这一方法同样适用于多模态语音、图像与视频生成 Pipeline，只是具体 Stage 和负载矩阵会变化。
 

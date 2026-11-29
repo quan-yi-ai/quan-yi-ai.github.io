@@ -18,17 +18,22 @@ lastUpdated: false
 
 大模型 RL 后训练中，Rollout 可能由 vLLM/SGLang 完成，而训练在 Megatron 等引擎上执行。算法会反复比较 Old Policy 与 Current Policy 的 Logprob，因此数值差异不只是一个 Benchmark 误差：它可能沿 Token 路由、模型输出和策略损失向后传播。
 
-[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注跨训练与推理引擎的算子级一致性与高性能实现。本文以 MoE Router 为案例，设计一个从最小操作到跨引擎执行的**验证方法论**。其中的分层测试方案是可复用的工程设计，不代表所有测试均已在某个仓库版本中落地。
+[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注跨训练与推理引擎的算子级一致性与高性能实现。本文以 MoE Router 为案例，设计一个从最小操作到跨引擎执行的<strong>验证方法论</strong>。其中的分层测试方案是可复用的工程设计，不代表所有测试均已在某个仓库版本中落地。
 
 ## 一、MoE Router 为什么是敏感节点？
 
 典型 MoE 层首先依据 Router Score 为每个 Token 选择 Top-K Expert，再执行 Expert FFN 并组合输出。
 
-设 Router Logits 为 \(z_e\)，则某些配置会先计算
+设 Router Logits 为 $z_e$，则某些配置会先计算
 
-\[
+
+
+$$
+
 p_e=\frac{\exp(z_e)}{\sum_j\exp(z_j)}
-\]
+$$
+
+
 
 再选择 Top-K Expert。具体模型还可能使用 Sigmoid、Group-Limited Routing、Bias 等不同变体，因此不能把 Softmax Top-K 视为所有 MoE 的统一公式。
 
@@ -60,17 +65,17 @@ p_e=\frac{\exp(z_e)}{\sum_j\exp(z_j)}
 
 固定权重、输入、随机种子和设备配置，多次执行相同 Router，记录 Expert IDs、Score、Top-K Order 等结果的摘要或逐元素比对。
 
-L1 的目的是先排除**同一个实现自身不稳定**。如果不同次运行都不一致，直接定位跨引擎差异会很困难。
+L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果不同次运行都不一致，直接定位跨引擎差异会很困难。
 
 ### L2：Batch / Packing / Padding 不变性
 
 将同一组有效 Token 放入不同 Batch Size、Padding 或 Packing 方案中，比较有效 Token 的 Router 结果。在理论语义不依赖相邻 Token 的 Router 上，改变 Batch 组织不应改变有效 Token 的路由选择；如果模型显式依赖 Batch 统计、Token Group 或其他输入上下文，则需要重新定义测试约束。
 
-例如测试时应保留原始 Token ID 与 Packed Position 的映射，避免把“比较错了位置”误判为数值漂移。
+例如测试时应保留原始样本身份、Token 在样本内的位置与 Packed Position 的映射（词表 Token ID 本身不能唯一标识一次出现），避免把“比较错了位置”误判为数值漂移。
 
 ### L3a：GPU 实现与 CPU Oracle
 
-为 Router 的关键路径构造一个尽可能明确的参考实现（Oracle），确定 Dtype、累加精度、Tie-Breaking、Top-K Order 和输出格式。根据实现设计选择**严格位级**或**容差型**比对，两者不能混用结论。
+为 Router 的关键路径构造一个尽可能明确的参考实现（Oracle），确定 Dtype、累加精度、Tie-Breaking、Top-K Order 和输出格式。根据实现设计选择<strong>严格位级</strong>或<strong>容差型</strong>比对，两者不能混用结论。
 
 对于复杂 GPU Kernel，如果 Oracle 的浮点舍入语义不同，单纯拿默认 PyTorch CPU Softmax 与 GPU FP16 Kernel 要求 Bitwise Equality 可能并不合理。需要先建立真正对应的参考数值规范。
 
@@ -78,7 +83,7 @@ L1 的目的是先排除**同一个实现自身不稳定**。如果不同次运�
 
 在参数、输入、Router 配置与数据布局对齐后，逐层比较 Megatron 与 vLLM 等引擎的结果。应从首个发生分歧的层、Token、Expert 和算子阶段定位，而不只报告最终 Loss 的相对误差。
 
-最终输出差异只能证明“哪里出现了不同”，不能说明原因。**首差分定位**有助于确定最早在哪一层改变了路由选择。
+最终输出差异只能说明执行结果不同，不能定位差异最早出现的层或解释原因。<strong>首差分定位</strong>有助于确定最早在哪一层改变了路由选择。
 
 ## 四、首差分定位需要记录什么？
 
@@ -95,7 +100,9 @@ L1 的目的是先排除**同一个实现自身不稳定**。如果不同次运�
 
 ## 五、负向测试与回归测试
 
-为了验证测试框架真的能发现问题，可以故意引入可控的错误：例如交换两个 Top-K 的顺序、改变 Tie-Breaking、向特定 Expert Score 注入偏差、改变输入 Token Map 或禁用预期的 Mask。
+为了验证测试框架真的能发现问题，可以故意引入可控的错误：例如只交换两个 Top-K Expert ID 而不重排对应权重、违反约定的 Tie-Breaking、向特定 Expert Score 注入偏差、改变输入 Token Map 或禁用预期的 Mask。
+
+若 Expert ID 与对应权重一起重排，且合并语义允许这种置换，就不能仅凭顺序变化判定错误。
 
 负向测试必须同时能回答“为什么失败”以及“第一处失败是什么”。但测试故障注入应限定在隔离环境中，不应进入生产训练或推理计算路径。
 
@@ -107,15 +114,15 @@ L1 的目的是先排除**同一个实现自身不稳定**。如果不同次运�
 
 因此必须区分：
 
-**Correctness Contract**：哪些输出必须严格相等，哪些允许数值容差，哪些只要求相同的 Expert ID？
+<strong>Correctness Contract</strong>：哪些输出必须严格相等，哪些允许数值容差，哪些只要求相同的 Expert ID？
 
-**Performance Contract**：在该 Correctness Contract 下，Kernel Latency、吞吐、显存和尾延迟是否达到目标？
+<strong>Performance Contract</strong>：在该 Correctness Contract 下，Kernel Latency、吞吐、显存和尾延迟是否达到目标？
 
 如果一套验证只追求性能而未定义正确性契约，结果没有足够解释力；反之，脱离合理数值语义的 Bitwise 测试也可能错误地拒绝合法实现。
 
 ## 七、总结
 
-MoE Router 一致性问题的核心是**把模糊的训练/推理漂移变成可复现的最小差异**。从同配置重放、Batch 布局不变性、参考数值实现到跨引擎对照，测试逐层增加约束，直到能够定位首个错误算子或 Token。
+MoE Router 一致性问题的核心是<strong>把模糊的训练/推理漂移变成可复现的最小差异</strong>。从同配置重放、Batch 布局不变性、参考数值实现到跨引擎对照，测试逐层增加约束，直到能够定位首个错误算子或 Token。
 
 这类基础设施的价值不只是多一份单元测试，而是帮助不同计算引擎明确共享的路由语义及其可验证边界。
 

@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">将一个 Python 函数放到多台机器上执行，除了远程调用，还需要决定任务在哪里运行、结果在哪里保存、依赖如何传递，以及 Worker 失败以后怎样恢复。沿一组真实代码追踪 Ray 的分布式执行机制。</p>
 </div>
 
-Ray 的分布式执行模型以三个基础概念为核心：**Task** 负责一次性远程计算，**Actor** 提供持久状态，**ObjectRef** 表示结果引用与数据依赖。理解这三者之后，才能解释 Raylet、GCS、Object Store 和 Ray 在 vLLM 分布式推理中的作用。
+Ray 的分布式执行模型以三个基础概念为核心：<strong>Task</strong> 负责一次性远程计算，<strong>Actor</strong> 提供持久状态，<strong>ObjectRef</strong> 表示结果引用与数据依赖。理解这三者之后，才能解释 Raylet、GCS、Object Store 和 Ray 在 vLLM 分布式推理中的作用。
 
 ## 一、Ray Core：Task、Actor 与 ObjectRef
 
@@ -35,7 +35,7 @@ refs = [square.remote(i) for i in range(4)]
 print(ray.get(refs))  # [0, 1, 4, 9]
 ```
 
-`square.remote(i)` 返回的是一个 **ObjectRef**，而不是函数执行结果，也不是普通任务 ID。Driver 可以先提交多个独立的 Task，再用 `ray.get` 等待结果。这类任务适合数据预处理、独立评估或仿真。远程执行不保证一定与串行运行相比更快；细粒度任务还要考虑调度、序列化和对象传输成本。
+`square.remote(i)` 返回的是一个 <strong>ObjectRef</strong>，而不是函数执行结果，也不是普通任务 ID。Driver 可以先提交多个独立的 Task，再用 `ray.get` 等待结果。这类任务适合数据预处理、独立评估或仿真。远程执行不保证一定与串行运行相比更快；细粒度任务还要考虑调度、序列化和对象传输成本。
 
 ### Actor：有状态的远程执行单元
 
@@ -54,7 +54,7 @@ print(ray.get(counter.inc.remote()))  # 1
 print(ray.get(counter.inc.remote()))  # 2
 ```
 
-Actor 通过远程方法操作自己的状态，适合模型 Worker、持续运行的服务或参数状态。**状态持续存在不等于每个方法都可以并发执行**：普通 Actor、异步 Actor 和并发组的执行语义不一样。
+Actor 通过远程方法操作自己的状态，适合模型 Worker、持续运行的服务或参数状态。<strong>状态持续存在不等于每个方法都可以并发执行</strong>：普通 Actor、异步 Actor 和并发组的执行语义不一样。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray Task Actor 生命周期图"><img width="960" height="495" src="/diagrams/ray-task-actor.svg" alt="Ray Task 一次执行与 Actor 有状态进程对比" /></button>
@@ -77,7 +77,7 @@ ref_b = consume.remote(ref_a)
 print(ray.get(ref_b))  # 6
 ```
 
-顶层传入的 `ObjectRef` 可以建立执行依赖，消费者无需先在 Driver 上获取生产者的数据。Ray 会在依赖就绪后安排执行。在需要逐步获取完成结果时，`ray.wait(refs, num_returns=1)` 返回就绪与未就绪的 **引用列表**，不是直接返回数据对象。
+顶层传入的 `ObjectRef` 可以建立执行依赖，消费者无需先在 Driver 上获取生产者的数据。Ray 会在依赖就绪后安排执行。在需要逐步获取完成结果时，`ray.wait(refs, num_returns=1)` 返回就绪与未就绪的 <strong>引用列表</strong>，不是直接返回数据对象。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray ObjectRef 数据依赖图"><img width="960" height="495" src="/diagrams/ray-object-dag.svg" alt="Ray 的任务数据依赖和 Object Store" loading="lazy" /></button>
@@ -114,7 +114,7 @@ print(ray.get(ref_b))  # 6
 
 Head 节点提供关键控制服务，但 Ray 的调度涉及节点级资源管理、对象依赖和放置约束，并不是每次 Task 都由一个中央服务逐一挑选最优机器。
 
-实际阅读任务调度时，更值得依次考虑：**资源够不够、ObjectRef 依赖是否就绪、数据在哪个节点、Actor 是否有明确的放置约束**。CPU/GPU 资源规格、Placement Group 和节点可用性都可能影响调度结果。
+实际阅读任务调度时，更值得依次考虑：<strong>资源够不够、ObjectRef 依赖是否就绪、数据在哪个节点、Actor 是否有明确的放置约束</strong>。CPU/GPU 资源规格、Placement Group 和节点可用性都可能影响调度结果。
 
 Ray 对资源的分配和执行地点的决定，不等于它同时负责业务框架内部的 GPU Kernel 或 NCCL 数据传输。
 
@@ -156,7 +156,7 @@ GCS 主要管理集群级控制信息，而非保存全部对象数据或提供�
 
 在多 GPU 推理场景中，需要区分分布式资源管理与模型执行两类职责。
 
-**Ray 管理 Worker 的分布式创建与资源放置；vLLM 负责模型加载、执行引擎、TP/PP 策略和所需 GPU 通信的初始化。** GCS 并不参与执行模型的 NCCL AllReduce。
+<strong>Ray 管理 Worker 的分布式创建与资源放置；vLLM 负责模型加载、执行引擎、TP/PP 策略和所需 GPU 通信的初始化。</strong> GCS 并不参与执行模型的 NCCL AllReduce。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray vLLM 资源管理示意"><img width="960" height="495" src="/diagrams/ray-vllm-boundary.svg" alt="Ray 负责 GPU Worker 放置，vLLM 负责模型执行和 NCCL 通信" loading="lazy" /></button>
@@ -172,10 +172,10 @@ GCS 主要管理集群级控制信息，而非保存全部对象数据或提供�
 ray start --head --port=6379
 
 # Node B：用 Head 的真实地址替换占位符
-ray start --address=<HEAD_IP>:6379
+ray start --address="<HEAD_IP>:6379"
 
 # 在能够连接 Ray 集群、访问模型的环境中
-vllm serve <MODEL_PATH> \
+vllm serve "<MODEL_PATH>" \
   --tensor-parallel-size 2 \
   --distributed-executor-backend ray
 ```
@@ -184,9 +184,9 @@ vllm serve <MODEL_PATH> \
 
 启动流程可以拆成三段：
 
-1. **Ray 集群资源检查**：节点是否加入、两张 GPU 是否能被调度，Placement Group 是否能满足资源预留。
-2. **vLLM Worker 初始化**：Worker Actor 是否正确创建，模型权重分片与运行时是否准备好。
-3. **GPU 通信与实际推理**：NCCL 等通信库能否完成初始化，TP Worker 是否能够执行真正的计算。
+1. <strong>Ray 集群资源检查</strong>：节点是否加入、两张 GPU 是否能被调度，Placement Group 是否能满足资源预留。
+2. <strong>vLLM Worker 初始化</strong>：Worker Actor 是否正确创建，模型权重分片与运行时是否准备好。
+3. <strong>GPU 通信与实际推理</strong>：NCCL 等通信库能否完成初始化，TP Worker 是否能够执行真正的计算。
 
 Ray Actor 启动成功，不等于 NCCL 一定可用。vLLM 也存在不使用 Ray 的其他执行后端，选择依赖部署规模和条件。
 
@@ -207,7 +207,7 @@ Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。
 
 假设 vLLM 使用 Ray Executor 启动后一直没有进入服务就绪状态。
 
-首先确认**Ray 是否能发现足够 GPU**。如果资源不够，检查节点、Placement Group、资源占用。如果 GPU 资源已经预留，再检查 Worker Actor 的生命周期；Actor 启动失败应重点查看其日志。如果 Actor 已运行，但停在模型初始化或集合通信阶段，再分析 vLLM 和 NCCL 的日志。
+首先确认<strong>Ray 是否能发现足够 GPU</strong>。如果资源不够，检查节点、Placement Group、资源占用。如果 GPU 资源已经预留，再检查 Worker Actor 的生命周期；Actor 启动失败应重点查看其日志。如果 Actor 已运行，但停在模型初始化或集合通信阶段，再分析 vLLM 和 NCCL 的日志。
 
 这样可以将资源调度、Actor 生命周期和模型初始化问题分别定位。Dashboard 的具体入口和可用指标会因版本以及监控部署而变化。
 
@@ -219,10 +219,10 @@ Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。
 
 可以用四个问题划定职责：
 
-1. **算力资源在哪里？** Ray 等运行时负责节点/Worker 管理与资源放置。
-2. **计算怎么执行？** 训练或推理框架负责模型计算与具体的并行实现。
-3. **数据存在哪里？** 对象存储、样本存储和模型参数存储各有所有权。
-4. **业务什么时候能消费数据？** 这属于算法、数据就绪与上层调度语义。
+1. <strong>算力资源在哪里？</strong> Ray 等运行时负责节点/Worker 管理与资源放置。
+2. <strong>计算怎么执行？</strong> 训练或推理框架负责模型计算与具体的并行实现。
+3. <strong>数据存在哪里？</strong> 对象存储、样本存储和模型参数存储各有所有权。
+4. <strong>业务什么时候能消费数据？</strong> 这属于算法、数据就绪与上层调度语义。
 
 如果明确了这几条边界，就更容易判断究竟是调度开销、对象传输、GPU 通信还是训练/推理算法造成的性能问题。
 
@@ -230,7 +230,7 @@ Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。
 
 读懂 Ray 的一条主线是：
 
-**Driver 提交 Task / 创建 Actor → ObjectRef 连接依赖 → Raylet 与 GCS 管理资源和控制信息 → Worker 执行计算 → Object Store 支撑对象访问。**
+<strong>Driver 提交 Task / 创建 Actor → ObjectRef 连接依赖 → Raylet 与 GCS 管理资源和控制信息 → Worker 执行计算 → Object Store 支撑对象访问。</strong>
 
 对应的工程问题也很具体：资源不足还是任务依赖没就绪？Actor 失败还是 GPU 通信失败？对象传输代价是否过大？故障恢复是否会重复外部副作用？
 
@@ -244,4 +244,4 @@ Ray 提供统一的分布式执行与资源管理抽象；模型计算、专用�
 
 [vLLM Distributed Serving](https://docs.vllm.ai/en/latest/serving/distributed_serving/) · [Ray GitHub](https://github.com/ray-project/ray) · [vLLM GitHub](https://github.com/vllm-project/vllm)
 
-本文的 SVG 是教学图解，不代表性能 Profiling 或完整网络拓扑。部署命令、Actor 调度细节和故障恢复能力需结合实际的 Ray / vLLM 版本与环境检查。
+任务依赖图与资源拓扑需要分别分析，性能瓶颈则需通过运行时指标定位。部署命令、Actor 调度细节和故障恢复能力需结合实际的 Ray / vLLM 版本与环境检查。

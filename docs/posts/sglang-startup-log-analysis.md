@@ -16,14 +16,14 @@ lastUpdated: false
   <p class="asb-story-deck">模型加载为什么只花很短时间，CUDA Graph 却要逐个捕获不同形状？KV Cache 的预留容量如何影响可接纳请求？当 Hugging Face 连接失败时，哪些错误应当阻止启动，哪些只影响可选配置？沿同一份启动记录逐段分析。</p>
 </div>
 
-本文分析一份具体的启动记录：2026 年 9 月 8 日，单张 **RTX 5090（32 GB）** 上启动 **Qwen/Qwen3-0.6B**，使用的命令为：
+本文分析一份具体的启动记录：2026 年 9 月 8 日，单张 <strong>RTX 5090（32 GB）</strong> 上启动 <strong>Qwen/Qwen3-0.6B</strong>，使用的命令为：
 
 ```bash
 sglang serve --model-path Qwen/Qwen3-0.6B \
   --host 0.0.0.0 --port 30000
 ```
 
-日志数值属于这一台设备、这一模型和当时的软件配置，**不是所有 SGLang 版本的固定默认值**。以下会区分日志中明确出现的事实与基于推理框架机制的解释，避免将一次运行记录误当成普遍结论。
+日志数值属于这一台设备、这一模型和当时的软件配置，<strong>不是所有 SGLang 版本的固定默认值</strong>。以下会区分日志中明确出现的事实与基于推理框架机制的解释，避免将一次运行记录误当成普遍结论。
 
 ## 一、从启动过程看 SGLang 的主要工作
 
@@ -46,7 +46,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 [20:51:25] server_args={'model_path': 'Qwen/Qwen3-0.6B', ...}
 ```
 
-这里有两个重要信息。首先，未指定 Attention Backend 时，当时版本和环境选择了 FlashInfer；**这不是所有 GPU、模型或新版 SGLang 都必然选择 FlashInfer 的保证**。其次，`server_args` 记录最终生效的配置，应该比“我以为命令行参数是什么”更值得信任。
+这里有两个重要信息。首先，未指定 Attention Backend 时，当时版本和环境选择了 FlashInfer；<strong>这不是所有 GPU、模型或新版 SGLang 都必然选择 FlashInfer 的保证</strong>。其次，`server_args` 记录最终生效的配置，应该比“我以为命令行参数是什么”更值得信任。
 
 本次日志中有以下参数：
 
@@ -82,9 +82,9 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
              avail mem=29.53 GB, mem usage=1.18 GB.
 ```
 
-在该次运行中，权重加载阶段约 **0.34 秒**，记录的显存变化与 0.6B 参数规模和 BF16 存储量级相符。但不能把它直接解释成“任意 0.6B 模型都能在 0.34 秒内加载”：本地 Snapshot、文件格式、权重切片、磁盘缓存和初始化逻辑都会影响耗时。
+在该次运行中，权重加载阶段约 <strong>0.34 秒</strong>，记录的显存变化与 0.6B 参数规模和 BF16 存储量级相符。但不能把它直接解释成“任意 0.6B 模型都能在 0.34 秒内加载”：本地 Snapshot、文件格式、权重切片、磁盘缓存和初始化逻辑都会影响耗时。
 
-本次还有 `Parameter lm_head.weight not found in params_dict` 相关日志，服务仍继续运行。在共享输出层/Embedding 权重的模型上，这可能是预期行为；**遇到相同文本应当结合模型结构和后续权重校验判断**，不能把这一告警一概视为永远可忽略。
+本次还有 `Parameter lm_head.weight not found in params_dict` 相关日志，服务仍继续运行。在共享输出层/Embedding 权重的模型上，这可能是预期行为；<strong>遇到相同文本应当结合模型结构和后续权重校验判断</strong>，不能把这一告警一概视为永远可忽略。
 
 ## 四、KV Cache 分配：为什么它比模型权重更占显存？
 
@@ -97,7 +97,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 [20:51:35] Memory pool end. avail mem=3.36 GB
 ```
 
-也就是说，日志记录的 K 与 V Cache 各约 **12.82 GB**，合计约 **25.64 GB**；与权重的 1.18 GB 相比，KV Cache 占了明显更大的显存比例。
+也就是说，日志记录的 K 与 V Cache 各约 <strong>12.82 GB</strong>，合计约 <strong>25.64 GB</strong>；与权重的 1.18 GB 相比，KV Cache 占了明显更大的显存比例。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 显存账本"><img width="960" height="425" src="/diagrams/sglang-gpu-budget.svg" alt="日志中模型权重、KV Cache K/V 和其他显存资源的占用关系" loading="lazy" /></button>
@@ -106,7 +106,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 ### 240120 个 Token 等于 240120 个并发请求吗？
 
-**不是。** `#tokens: 240120` 表示这份 KV Cache 的 Token 容量量级；一个请求可能占用上千 Token，多个请求还有不同长度的历史上下文、前缀缓存共享及临时工作区开销。能够同时运行多少请求，受每请求 KV 占用、模型结构、调度策略和剩余显存共同制约。
+<strong>不是。</strong> `#tokens: 240120` 表示这份 KV Cache 的 Token 容量量级；一个请求可能占用上千 Token，多个请求还有不同长度的历史上下文、前缀缓存共享及临时工作区开销。能够同时运行多少请求，受每请求 KV 占用、模型结构、调度策略和剩余显存共同制约。
 
 同理，`max_running_requests=3001` 是调度配置上限，不等于 3001 条请求都能在内存和算力条件下同时执行。
 
@@ -131,7 +131,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 CUDA Graph 允许将适用的 GPU 调用序列捕获后重复 Replay，从而减少重复启动大量 Kernel 的 CPU 提交开销。特别是在短序列 Decode 或小 Batch 下，这类开销有可能占据较大比例。
 
-本次配置对 Prefill 捕获了多档 Token Shape，对 Decode 捕获了多档 Batch Size。**具体形状列表是该运行的配置结果**；不同版本、模型、显存预算与执行模式可能采用不同的 Graph 策略。
+本次配置对 Prefill 捕获了多档 Token Shape，对 Decode 捕获了多档 Batch Size。<strong>具体形状列表是该运行的配置结果</strong>；不同版本、模型、显存预算与执行模式可能采用不同的 Graph 策略。
 
 CUDA Graph 的重要限制包括设备地址稳定、可捕获操作集合、Buffer 生命周期和某些动态形状问题。Graph Capture 成功也不能直接推出推理吞吐提升了固定倍数，需要在相同真实负载上比较 Graph On/Off。
 
@@ -158,7 +158,7 @@ HTTP 服务随后开始监听并完成启动检查：
 [20:51:42] The server is fired up and ready to roll!
 ```
 
-这里最有价值的是把**端口已经监听**与**模型请求真的能够被服务处理**区分开。前者只说明 Web Server 启动，后者还需要模型执行和必要的调度初始化成功。部分启动脚本会进行内部预热或探活请求，具体做法依赖版本。
+这里最有价值的是把<strong>端口已经监听</strong>与<strong>模型请求真的能够被服务处理</strong>区分开。前者只说明 Web Server 启动，后者还需要模型执行和必要的调度初始化成功。部分启动脚本会进行内部预热或探活请求，具体做法依赖版本。
 
 ## 七、Hugging Face 网络错误为何会拖慢冷启动？
 
@@ -170,7 +170,7 @@ HTTP 服务随后开始监听并完成启动检查：
 export HF_HUB_OFFLINE=1
 ```
 
-在缓存文件完整的情况下，Hugging Face 离线模式可以阻止部分远程 Hub 查询，使加载逻辑直接使用本地资源。但**如果权重、Tokenizer 或配置尚未缓存完整，离线模式也可能导致启动失败**。因此它适用于已有完整本地模型资源、网络访问不稳定的场景，不是所有启动故障的通用解决方案。
+在缓存文件完整的情况下，Hugging Face 离线模式可以阻止部分远程 Hub 查询，使加载逻辑直接使用本地资源。但<strong>如果权重、Tokenizer 或配置尚未缓存完整，离线模式也可能导致启动失败</strong>。因此它适用于已有完整本地模型资源、网络访问不稳定的场景，不是所有启动故障的通用解决方案。
 
 另一种方式是使用真实存在的本地模型目录作为 `--model-path`，并确认相关子文件完整。
 
@@ -187,9 +187,9 @@ export HF_HUB_OFFLINE=1
 
 ## 九、总结：把日志当作资源与状态转换的证据
 
-一份启动日志可以揭示推理服务的配置、硬件资源预算、模型权重、KV Cache、Graph Capture、调度与 HTTP 服务的不同生命周期。但每个字段都需要放在**具体版本、模型、硬件和时间范围**内解释。
+一份启动日志可以揭示推理服务的配置、硬件资源预算、模型权重、KV Cache、Graph Capture、调度与 HTTP 服务的不同生命周期。但每个字段都需要放在<strong>具体版本、模型、硬件和时间范围</strong>内解释。
 
-这个案例最有代表性的观察是：**0.6B 模型的权重不是占用最多显存的部分，KV Cache 才是主要资源；Graph Capture 则是一项可能显著影响冷启动时间的准备工作。** 这也解释了为什么排查“启动慢”和“并发吞吐低”往往需要分别观察。
+这个案例最有代表性的观察是：<strong>0.6B 模型的权重不是占用最多显存的部分，KV Cache 才是主要资源；Graph Capture 则是一项可能显著影响冷启动时间的准备工作。</strong> 这也解释了为什么排查“启动慢”和“并发吞吐低”往往需要分别观察。
 
 ## 参考资料
 

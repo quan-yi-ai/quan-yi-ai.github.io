@@ -16,13 +16,13 @@ lastUpdated: false
   <p class="asb-story-deck">在多轮 Agent 强化学习中，模型需要反复选择动作、调用工具、读取环境反馈并继续生成。一次 Rollout 的长度不再固定，这改变了 Batch 组织、GPU 利用率、样本就绪条件和模型版本同步的工程权衡。</p>
 </div>
 
-传统文本 RL 后训练常以一条 Prompt → Response 为最直观的数据单位。但 Agent 任务可能包含多个 Tool Call、不同长度的观察反馈与多轮推理。此时一个“样本”不再只是一段最终文本，**它更像具有状态与时间结构的 Trajectory**。
+传统文本 RL 后训练常以一条 Prompt → Response 为最直观的数据单位。但 Agent 任务可能包含多个 Tool Call、不同长度的观察反馈与多轮推理。此时一个“样本”不再只是一段最终文本，<strong>它更像具有状态与时间结构的 Trajectory</strong>。
 
 ## 一、从 RLHF / RLVR 过渡到 Agentic RL
 
 RLHF 常使用人类偏好或奖励模型来指导策略更新；RLVR 强调可验证的奖励信号，例如代码测试、数学答案匹配或其他程序化判定。二者是奖励来源和训练配方的维度，不能简单把 RLHF、RLVR 和 Agentic RL 当成互斥的三个系统版本。
 
-Agentic RL 更突出的是**策略与外部环境的交互过程**：模型动作影响未来观察，轨迹长度和执行耗时随环境变化。奖励既可能来自最终任务成功，也可能包含工具调用成本、阶段性检查和其他约束。
+Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>：模型动作影响未来观察，轨迹长度和执行耗时随环境变化。奖励既可能来自最终任务成功，也可能包含工具调用成本、阶段性检查和其他约束。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Agentic RL 多轮工具交互图"><img width="960" height="605" src="/diagrams/agentic-tool-loop.svg" alt="Agentic RL Prompt Policy Tool Environment Trajectory Reward 数据流" /></button>
@@ -43,7 +43,7 @@ Agentic RL 更突出的是**策略与外部环境的交互过程**：模型动�
 | Reward / Terminal State | 判断任务收益和终止条件 |
 | Loss / Attention Mask | 区分可训练 Token、观察 Token 和 Padding |
 
-这里最重要的是**数据所有权和 Loss Mask**。例如工具返回的网页文本可能是模型下一轮推理的输入，但并不是策略自己采样出的 Action Token。如果不区分两者，就可能在优化时把环境观察错误地当成模型动作。
+这里最重要的是<strong>数据所有权和 Loss Mask</strong>。例如工具返回的网页文本可能是模型下一轮推理的输入，但并不是策略自己采样出的 Action Token。如果不区分两者，就可能在优化时把环境观察错误地当成模型动作。
 
 ## 三、长尾轨迹为何会制造 Rollout Bubble？
 
@@ -51,9 +51,9 @@ Agentic RL 更突出的是**策略与外部环境的交互过程**：模型动�
 
 这种现象可以从两个层次分析：
 
-**计算长尾**：不同样本的 Token 数和工具调用次数差异大，导致 GPU 推理批次难以平衡。
+<strong>计算长尾</strong>：不同样本的 Token 数和工具调用次数差异大，导致 GPU 推理批次难以平衡。
 
-**环境长尾**：工具 API、搜索服务或外部模拟环境的等待时间与 GPU Decode 无关，增加 GPU 的空闲时间。
+<strong>环境长尾</strong>：工具 API、搜索服务或外部模拟环境的等待时间与 GPU Decode 无关；并发不足或框架同步等待整批时，这些等待可能使 GPU 空闲。
 
 简单增大 Batch 可能提高 GPU 推理效率，也可能放大整批等待时间。解决方案需要在吞吐、实时交付与训练稳定性间取舍。
 
@@ -61,9 +61,9 @@ Agentic RL 更突出的是**策略与外部环境的交互过程**：模型动�
 
 可以将典型的执行方式粗略分为：
 
-- **同步迭代**：Rollout 收集足够的本轮样本后训练，再完成权重更新进入下一轮。数据版本边界较清楚，但可能受慢轨迹影响。
-- **部分/流式 Rollout**：轨迹或部分任务完成后即可交付消费者，让 Trainer 更早获得可用数据。
-- **训推分离的异步运行**：Rollout 和 Trainer 使用独立资源，并由数据系统、任务编排与权重同步机制协调各自速度。
+- <strong>同步迭代</strong>：Rollout 收集足够的本轮样本后训练，再完成权重更新进入下一轮。数据版本边界较清楚，但可能受慢轨迹影响。
+- <strong>部分/流式 Rollout</strong>：完整轨迹或满足训练条件的子任务完成后即可交付消费者，让 Trainer 更早获得可用数据。未结束的轨迹片段还需要算法明确截断、续接、回报与 bootstrap 语义，不能只因片段已经到达就直接训练。若交付的是截断轨迹，算法还需定义回报、bootstrap、终止标记与续接规则；部分就绪不自动等于可以训练。
+- <strong>训推分离的异步运行</strong>：Rollout 和 Trainer 使用独立资源，并由数据系统、任务编排与权重同步机制协调各自速度。
 
 流式数据交付并不自动解决长尾。对于一个 GRPO Group，如果训练算法要求同 Prompt 的多个 Response 一起计算组内优势，那么单条轨迹先完成不代表 Group 已经可以直接用于训练。
 
@@ -81,7 +81,7 @@ Agentic RL 更突出的是**策略与外部环境的交互过程**：模型动�
 
 ### 策略版本与 Staleness
 
-异步系统里，Rollout 生成样本时使用的策略 \(\pi_{\theta_v}\) 可能落后于当前 Trainer 策略 \(\pi_{\theta_{v+k}}\)。这里的陈旧度 \(k\) 不是仅用于日志的计数，它会影响 Importance Sampling Ratio 和训练稳定性。
+异步系统里，Rollout 生成样本时使用的策略 $\pi_{\theta_v}$ 可能落后于当前 Trainer 策略 $\pi_{\theta_{v+k}}$。这里的陈旧度 $k$ 不是仅用于日志的计数，它会影响 Importance Sampling Ratio 和训练稳定性。
 
 因此，系统需要明确记录生成版本、模型权重更新时间、样本允许的最大 Staleness，以及必要时的丢弃、重采样或算法修正策略。不能仅通过“所有 Worker 已经收到新权重”判断历史 Buffer 中的数据可无条件用于训练。
 
@@ -114,7 +114,7 @@ Agentic RL 更突出的是**策略与外部环境的交互过程**：模型动�
 
 ## 七、总结：算法、数据与执行必须三层解耦
 
-Agentic RL 系统同时管理**动态环境交互、模型训练和异步样本交付**。算法决定什么是有效 Trajectory、如何计算 Advantage；数据系统负责字段与状态；分布式运行时负责执行实体和资源放置。
+Agentic RL 系统同时管理<strong>动态环境交互、模型训练和异步样本交付</strong>。算法决定什么是有效 Trajectory、如何计算 Advantage；数据系统负责字段与状态；分布式运行时负责执行实体和资源放置。
 
 理解这些边界之后，才能有针对性地优化等待气泡、工具调用长尾、权重更新与 GPU 利用率，而不只是把同步训练循环搬到更多机器上。
 

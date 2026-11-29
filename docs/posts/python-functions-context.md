@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">装饰器、闭包、生成器与上下文管理器看起来属于不同语法，但它们都围绕一个核心展开：Python 如何保存环境、延后执行，以及在明确的边界内管理状态与资源。</p>
 </div>
 
-要理解 Python 的装饰器和生成器，不必先背一长串 `@`、`yield` 和 `with` 的用法。先回答一个更根本的问题：**一个函数在执行前、暂停中以及调用结束后，哪些状态仍然存活？**
+要理解 Python 的装饰器和生成器，不必先背一长串 `@`、`yield` 和 `with` 的用法。先回答一个更根本的问题：<strong>一个函数在执行前、暂停中以及调用结束后，哪些状态仍然存活？</strong>
 
 ## 一、函数是一等对象，装饰器才有意义
 
@@ -30,7 +30,7 @@ alias = greet
 print(alias("Python"))
 ```
 
-装饰器利用了这一点：**接收一个函数对象，返回一个可调用对象，并把原来的函数名重新绑定到返回值**。
+装饰器利用了这一点：<strong>接收一个函数对象，返回一个可调用对象，并把原来的函数名重新绑定到返回值</strong>。
 
 ```python
 from functools import wraps
@@ -62,7 +62,11 @@ def work(x):
 ### 带参数装饰器为什么多一层？
 
 ```python
+from functools import wraps
+
 def retry(times=3):
+    if times < 1:
+        raise ValueError("times must be positive")
     def decorate(fn):
         @wraps(fn)
         def wrapper(*args, **kwargs):
@@ -100,7 +104,7 @@ print(counter())  # 1
 print(counter())  # 2
 ```
 
-`make_counter()` 已经返回，但 `inc` 仍引用了外部作用域的 `count`。闭包就是**函数对象与其词法环境绑定**的机制；并非所有外层局部变量都会永远保留，关键在于被内部函数捕获及其引用生命周期。
+`make_counter()` 已经返回，但 `inc` 仍引用了外部作用域的 `count`。闭包就是<strong>函数对象与其词法环境绑定</strong>的机制；并非所有外层局部变量都会永远保留，关键在于被内部函数捕获及其引用生命周期。
 
 `nonlocal` 的作用是在嵌套作用域中修改已存在的外层绑定。如果只是读取自由变量，则不一定需要 `nonlocal`。
 
@@ -108,7 +112,7 @@ print(counter())  # 2
 
 ## 三、生成器：函数如何暂停并恢复？
 
-普通函数调用会沿执行路径运行直到返回或抛出异常。生成器函数在函数体中使用 `yield` 后，**调用时通常先创建生成器对象，而不是立刻执行函数体**。
+普通函数调用会沿执行路径运行直到返回或抛出异常。生成器函数在函数体中使用 `yield` 后，<strong>调用时通常先创建生成器对象，而不是立刻执行函数体</strong>。
 
 ```python
 def numbers():
@@ -123,7 +127,7 @@ print(next(g))  # produce 1, 然后得到 1
 
 每次 `next(g)` 推进到下一个 `yield`，执行帧中的局部变量与控制位置被保留，以便下次继续。生成器是迭代器，但不是所有迭代器都由生成器函数创建。
 
-如果生成器执行到 `return`，下一次请求值会触发 `StopIteration`；`return value` 的值可通过相关机制获得，但它不是一次普通的 `yield value`。
+当一次 `next()` 或 `send()` 调用把生成器推进到 `return` 时，这次调用就会抛出 `StopIteration`；`return value` 的值保存在异常的 `value` 属性中，也可以由 `yield from` 表达式取得。它不是一次普通的 `yield value`。
 
 ### Generator 与 Coroutine 不等价
 
@@ -171,6 +175,8 @@ with Managed():
     print("using resource")
 ```
 
+如果 `__enter__()` 自身抛出异常，代码块不会执行，`__exit__()` 也不会被自动调用；获取了一部分资源后的回滚，需要由进入逻辑自己负责。
+
 这里的“退出”不意味着一定在函数调用之后立即释放所有对象，真正发生的操作由上下文管理器的实现决定；例如文件关闭与数据库事务提交/回滚是不同语义。
 
 
@@ -184,6 +190,8 @@ with Managed():
 有些资源的获取和释放需要执行 I/O，例如建立网络连接、提交异步数据库事务或关闭远程 Session。此时使用实现了 `__aenter__`、`__aexit__` 的异步上下文管理器：
 
 ```python
+import asyncio
+
 class AsyncResource:
     async def __aenter__(self):
         await asyncio.sleep(0)
@@ -206,7 +214,7 @@ class AsyncResource:
 | `with` | 资源作用域 | 作用域结束或异常 | 文件、锁、事务 |
 | `async with` | 可异步进入/退出的资源作用域 | `await` 式收尾 | 网络、异步连接 |
 
-这些语法不是为了让代码看起来更 Pythonic，而是帮助程序明确**状态由谁持有、操作什么时候执行，以及异常发生时谁负责收尾**。
+这些语法不是为了让代码看起来更 Pythonic，而是帮助程序明确<strong>状态由谁持有、操作什么时候执行，以及异常发生时谁负责收尾</strong>。
 
 ## 参考资料
 

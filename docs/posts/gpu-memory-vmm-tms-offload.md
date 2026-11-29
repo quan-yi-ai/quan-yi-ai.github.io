@@ -18,7 +18,7 @@ lastUpdated: false
 
 一次 Rollout 结束后，训练 Actor 需要恢复参数和优化器继续更新；下一次 Rollout 开始前，它又要把显存让给推理引擎。参数、Adam 历史统计、梯度和临时激活有不同的生命周期，不能用一次“把所有 Tensor 搬到 CPU”概括。
 
-本文聚焦**训练 Actor 的状态管理**。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[《GPU 显存管理全栈导读》](/posts/gpu-memory-full-stack)。
+本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[《GPU 显存管理全栈导读》](/posts/gpu-memory-full-stack)。
 
 ## 一、先确定卸载需要保留什么
 
@@ -43,9 +43,9 @@ TMS 是第三方库，CUDA VMM 是底层接口。两者提供的地址管理能�
 
 这里需要区分：
 
-1. **必须持久保存的状态**：模型参数、FP32 Master Weights、Adam 的动量和二阶矩等。
-2. **适当训练边界可丢弃的状态**：已经完成消费的 Gradient Buffer 与可重新计算的部分临时工作区。
-3. **必须清除引用才能释放的状态**：某些持有 Autograd Graph 引用的 Cache、Dispatcher Buffer 或延迟释放对象。
+1. <strong>必须持久保存的状态</strong>：模型参数、FP32 Master Weights、Adam 的动量和二阶矩等。
+2. <strong>适当训练边界可丢弃的状态</strong>：已经完成消费的 Gradient Buffer 与可重新计算的部分临时工作区。
+3. <strong>必须清除引用才能释放的状态</strong>：某些持有 Autograd Graph 引用的 Cache、Dispatcher Buffer 或延迟释放对象。
 
 并非所有这三类内存都应使用同一套备份策略。
 
@@ -66,7 +66,7 @@ Relax 的 [Selective CPU Offload PR #85](https://github.com/redai-studio/Relax/p
 | 已消费的 Grad Buffer | 可以释放旧值 | 重新分配并清零 |
 | 持有旧 Graph 的临时 Cache | 清理引用 | 按需重建 |
 
-该表表示案例中可采用的处理策略，而不是所有 Megatron 训练步骤都能在任意时刻安全卸载梯度。**梯度累积未结束时随意释放 Gradient Buffer 会破坏训练正确性。**
+该表表示案例中可采用的处理策略，而不是所有 Megatron 训练步骤都能在任意时刻安全卸载梯度。<strong>梯度累积未结束时随意释放 Gradient Buffer 会破坏训练正确性。</strong>
 
 ### 为什么要特别处理 Flat Buffer？
 
@@ -170,7 +170,7 @@ else:
 | 旧值恢复 | 需对应备份/重建配置 | 显式选择和拷回必须保留的状态 |
 | 风险 | Allocator 兼容性、映射状态、Hook 覆盖 | Flat Buffer 假设、优化器完整性、CPU RAM 峰值 |
 
-特别需要注意 `expandable_segments`：它可能使用 CUDA 虚拟内存相关机制缓解动态形状下的碎片问题；某些 TMS 预加载 Hook 与这种分配路径的组合存在兼容限制。**这不是“VMM 与 expandable_segments 在原理上不兼容”**，而是特定实现对分配路径追踪与资源所有权的支持问题。
+特别需要注意 `expandable_segments`：它可能使用 CUDA 虚拟内存相关机制缓解动态形状下的碎片问题；某些 TMS 预加载 Hook 与这种分配路径的组合存在兼容限制。<strong>这不是“VMM 与 expandable_segments 在原理上不兼容”</strong>，而是特定实现对分配路径追踪与资源所有权的支持问题。
 
 ## 六、沿调用链验证正确性与性能
 
