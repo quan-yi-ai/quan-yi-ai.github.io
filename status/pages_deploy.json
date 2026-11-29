@@ -30,13 +30,13 @@
         "http_status": 200,
         "updated_heading": true,
         "old_editorial_heading_absent": true,
-        "figure_count": 1
+        "figure_count": 2
       },
       "parallel": {
         "http_status": 200,
         "updated_heading": true,
         "old_editorial_heading_absent": true,
-        "figure_count": 9
+        "figure_count": 11
       }
     },
     "migrated_articles": {
@@ -68,7 +68,7 @@
       "agentic-rl-infrastructure": {
         "status": 200,
         "article_header": true,
-        "figures": 2
+        "figures": 3
       },
       "gpu-memory-vmm-tms-offload": {
         "status": 200,
@@ -78,7 +78,7 @@
       "pytorch-compiler-illustrated": {
         "status": 200,
         "article_header": true,
-        "figures": 3
+        "figures": 4
       },
       "speculative-decoding-guide": {
         "status": 200,
@@ -88,12 +88,12 @@
       "rlkernel-moe-router-consistency": {
         "status": 200,
         "article_header": true,
-        "figures": 1
+        "figures": 2
       },
       "multimodal-generation-benchmark": {
         "status": 200,
         "article_header": true,
-        "figures": 1
+        "figures": 2
       },
       "sglang-startup-log-analysis": {
         "status": 200,
@@ -103,8 +103,8 @@
     },
     "migrated_articles_all_ok": true
   },
-  "run_id": "46274671577",
-  "source_sha": "51c4ce7bc76212c2926faf95c9ca779c64fdeba3",
+  "run_id": "46275802636",
+  "source_sha": "52bcc874f0d004ab8bfc0742522cf449f11f3429",
   "build": "success",
   "deploy": "success",
   "result": "success"
