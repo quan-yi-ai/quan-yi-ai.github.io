@@ -56,6 +56,14 @@ lastUpdated: false
 
 如果某两个 Stage 可并行重叠，不能直接把各阶段单独测量值相加当作请求端到端延迟。
 
+下图把 CPU 提交与设备执行放在同一条概念时间轴上。设备上的 Event 必须放在需要测量的工作两侧，并在读取结果前确保其完成；多 Stream 还需要覆盖相应依赖。
+
+
+<figure class="asb-figure">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与请求端到端计时边界"><img width="1120" height="560" src="/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与请求端到端计时边界" loading="lazy" /></button>
+  <figcaption>CPU 提交区间、设备执行区间和请求端到端区间回答不同的问题；比较前必须固定各自的起止边界。</figcaption>
+</figure>
+
 ## 三、建立一个有辨识力的负载矩阵
 
 多模态 Benchmark 通常至少需要扫描四个维度：

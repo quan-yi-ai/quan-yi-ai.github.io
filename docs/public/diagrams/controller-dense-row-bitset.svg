@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="620" viewBox="0 0 1120 620" role="img" aria-labelledby="title desc">
+<title id="title">大 Global Index，怎样映射到紧凑状态？</title><desc id="desc">抽象数据结构示例：展示 Dense Row 与位图的关系，不规定上游位图的实际字节编码。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#61717b"/></marker></defs>
+<rect width="1120" height="620" rx="20" fill="#f8fafb"/>
+<g font-family="PingFang SC,Microsoft YaHei,Arial,sans-serif">
+<text x="34" y="48" font-size="29" fill="#1b3544" font-weight="600" text-anchor="start">大 Global Index，怎样映射到紧凑状态？</text>
+<text x="34" y="81" font-size="17" fill="#61717b" font-weight="400" text-anchor="start">抽象数据结构示例：展示 Dense Row 与位图的关系，不规定上游位图的实际字节编码。</text>
+<rect x="34" y="113" width="430" height="189" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="144" font-size="21" fill="#386b9d" font-weight="600" text-anchor="start">稀疏逻辑索引 → 活跃 Row</text>
+<text x="52" y="174" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">258048   →   row 0</text>
+<text x="52" y="201" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">258051   →   row 1</text>
+<text x="52" y="228" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">262143   →   row 2</text>
+<path d="M464 207 L570 207" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="612" y="135" font-size="18" fill="#1b3544" font-weight="600" text-anchor="start">row 0</text>
+<text x="788" y="135" font-size="18" fill="#1b3544" font-weight="600" text-anchor="start">row 1</text>
+<text x="964" y="135" font-size="18" fill="#1b3544" font-weight="600" text-anchor="start">row 2</text>
+<text x="470" y="197" font-size="16" fill="#17796e" font-weight="400" text-anchor="start">字段已齐备</text>
+<rect x="600" y="161" width="122" height="54" rx="10" fill="#deefeb" stroke="#d6e0e5"/>
+<text x="661" y="197" font-size="24" fill="#17796e" font-weight="600" text-anchor="middle">1</text>
+<rect x="776" y="161" width="122" height="54" rx="10" fill="#edf1f3" stroke="#d6e0e5"/>
+<text x="837" y="197" font-size="24" fill="#17796e" font-weight="600" text-anchor="middle">0</text>
+<rect x="952" y="161" width="122" height="54" rx="10" fill="#deefeb" stroke="#d6e0e5"/>
+<text x="1013" y="197" font-size="24" fill="#17796e" font-weight="600" text-anchor="middle">1</text>
+<text x="470" y="271" font-size="16" fill="#ac7329" font-weight="400" text-anchor="start">此任务已消费</text>
+<rect x="600" y="235" width="122" height="54" rx="10" fill="#deefeb" stroke="#d6e0e5"/>
+<text x="661" y="271" font-size="24" fill="#ac7329" font-weight="600" text-anchor="middle">1</text>
+<rect x="776" y="235" width="122" height="54" rx="10" fill="#edf1f3" stroke="#d6e0e5"/>
+<text x="837" y="271" font-size="24" fill="#ac7329" font-weight="600" text-anchor="middle">0</text>
+<rect x="952" y="235" width="122" height="54" rx="10" fill="#edf1f3" stroke="#d6e0e5"/>
+<text x="1013" y="271" font-size="24" fill="#ac7329" font-weight="600" text-anchor="middle">0</text>
+<text x="34" y="401" font-size="16" fill="#386b9d" font-weight="400" text-anchor="start">本次可选</text>
+<rect x="600" y="365" width="122" height="54" rx="10" fill="#edf1f3" stroke="#d6e0e5"/>
+<text x="661" y="401" font-size="24" fill="#386b9d" font-weight="600" text-anchor="middle">0</text>
+<rect x="776" y="365" width="122" height="54" rx="10" fill="#edf1f3" stroke="#d6e0e5"/>
+<text x="837" y="401" font-size="24" fill="#386b9d" font-weight="600" text-anchor="middle">0</text>
+<rect x="952" y="365" width="122" height="54" rx="10" fill="#deefeb" stroke="#d6e0e5"/>
+<text x="1013" y="401" font-size="24" fill="#386b9d" font-weight="600" text-anchor="middle">1</text>
+<text x="600" y="333" font-size="21" fill="#1b3544" font-weight="600" text-anchor="start">可选 = 已齐备 AND NOT 已消费</text>
+<rect x="34" y="466" width="1052" height="94" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="497" font-size="21" fill="#17796e" font-weight="600" text-anchor="start">扫描范围由状态组织方式决定</text>
+<text x="52" y="527" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">这里仅 3 个活跃 Row；无需仅因 Global Index 很大，就扫描从 0 到 262143 的全部槽位。</text>
+<text x="34" y="595" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">真实实现还要按分区、请求字段、任务和 Sampler 维护状态；图中三个 bit 不是完整协议。</text>
+</g></svg>

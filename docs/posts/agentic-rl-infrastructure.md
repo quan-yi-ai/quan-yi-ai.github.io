@@ -62,11 +62,18 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 可以将典型的执行方式粗略分为：
 
 - <strong>同步迭代</strong>：Rollout 收集足够的本轮样本后训练，再完成权重更新进入下一轮。数据版本边界较清楚，但可能受慢轨迹影响。
-- <strong>部分/流式 Rollout</strong>：完整轨迹或满足训练条件的子任务完成后即可交付消费者，让 Trainer 更早获得可用数据。未结束的轨迹片段还需要算法明确截断、续接、回报与 bootstrap 语义，不能只因片段已经到达就直接训练。若交付的是截断轨迹，算法还需定义回报、bootstrap、终止标记与续接规则；部分就绪不自动等于可以训练。
+- <strong>部分/流式 Rollout</strong>：完整轨迹或满足训练条件的子任务完成后即可交付消费者，让 Trainer 更早获得可用数据。未结束的轨迹片段还需要算法明确截断、续接、回报与 bootstrap 语义，不能只因片段已经到达就直接训练。
 - <strong>训推分离的异步运行</strong>：Rollout 和 Trainer 使用独立资源，并由数据系统、任务编排与权重同步机制协调各自速度。
 
 流式数据交付并不自动解决长尾。对于一个 GRPO Group，如果训练算法要求同 Prompt 的多个 Response 一起计算组内优势，那么单条轨迹先完成不代表 Group 已经可以直接用于训练。
 
+
+
+
+<figure class="asb-figure">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：两组 Prompt Response 的轨迹完成状态与 Group 就绪判断"><img width="1120" height="600" src="/diagrams/agentic-group-readiness.svg" alt="两组 Prompt Response 的轨迹完成状态与 Group 就绪判断" loading="lazy" /></button>
+  <figcaption>P0 仍缺一个 Response，P1 已完整。Group 齐备之后，还需经过策略版本、窗口和采样规则的准入判断。</figcaption>
+</figure>
 
 ### Windowed FIFO：允许窗口内先完成先消费
 

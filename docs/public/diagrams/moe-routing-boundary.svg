@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="590" viewBox="0 0 1120 590" role="img" aria-labelledby="title desc">
+<title id="title">分数差很小，选中的专家却可能不同</title><desc id="desc">Top-1 教学例子：数值容差检查与离散 Expert ID 检查需要分别进行。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#61717b"/></marker></defs>
+<rect width="1120" height="590" rx="20" fill="#f8fafb"/>
+<g font-family="PingFang SC,Microsoft YaHei,Arial,sans-serif">
+<text x="34" y="48" font-size="29" fill="#1b3544" font-weight="600" text-anchor="start">分数差很小，选中的专家却可能不同</text>
+<text x="34" y="81" font-size="17" fill="#61717b" font-weight="400" text-anchor="start">Top-1 教学例子：数值容差检查与离散 Expert ID 检查需要分别进行。</text>
+<rect x="34" y="112" width="500" height="186" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="143" font-size="21" fill="#17796e" font-weight="600" text-anchor="start">实现 A：同一 token、同一层</text>
+<text x="52" y="173" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">Expert 0     0.5001     ← 被选中</text>
+<text x="52" y="200" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">Expert 1     0.4999</text>
+<text x="52" y="227" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">最大分数略高，执行 Expert 0</text>
+<rect x="586" y="112" width="500" height="186" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="604" y="143" font-size="21" fill="#ad514b" font-weight="600" text-anchor="start">实现 B：同一 token、同一层</text>
+<text x="604" y="173" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">Expert 0     0.4999</text>
+<text x="604" y="200" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">Expert 1     0.5001     ← 被选中</text>
+<text x="604" y="227" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">微小偏移跨过排序边界</text>
+<path d="M284 299 L284 334" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M836 299 L836 334" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="34" y="344" width="500" height="92" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="375" font-size="21" fill="#386b9d" font-weight="600" text-anchor="start">连续数值比较</text>
+<text x="52" y="405" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">最大绝对差 = 0.0002</text>
+<rect x="586" y="344" width="500" height="92" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="604" y="375" font-size="21" fill="#ad514b" font-weight="600" text-anchor="start">离散选择比较</text>
+<text x="604" y="405" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">Top-1：Expert 0 ≠ Expert 1</text>
+<rect x="34" y="459" width="1052" height="77" rx="10" fill="#fff6e8" stroke="#d6e0e5"/>
+<text x="54" y="490" font-size="19" fill="#ac7329" font-weight="600" text-anchor="start">先对齐身份，再比较：</text>
+<text x="54" y="518" font-size="18" fill="#1b3544" font-weight="400" text-anchor="start">(sample_id, token_position, layer_id) → 对应的分数、专家编号和路由权重</text>
+<text x="34" y="565" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">这里不是完全相等时的 tie-breaking；分数有序但足够接近，也可能改变选择。</text>
+</g></svg>

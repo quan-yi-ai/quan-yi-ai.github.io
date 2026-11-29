@@ -73,6 +73,14 @@ RFC #220 指出了几个具体瓶颈：
 
 RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row，并以 u64 Bitset 维护状态。与按最大索引跨度扫描 Tensor 相比，位图操作可以利用按机器字批量处理的方式，并减少索引稀疏度对工作量的影响。
 
+下面只用三个活跃样本说明映射。位图按 row 0、1、2 展开，不表示机器字的高低位顺序；真实实现还会合并本次请求需要的多个字段状态。
+
+
+<figure class="asb-figure">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系"><img width="1120" height="620" src="/diagrams/controller-dense-row-bitset.svg" alt="稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系" loading="lazy" /></button>
+  <figcaption>逻辑索引与状态槽位分开后，可以围绕活跃 Row 维护位图；候选样本还要排除当前任务已消费的项。</figcaption>
+</figure>
+
 理解这组性能结果的关键在于：<strong>如果新旧实现的数据结构、编解码与并发模型都不同，就不能把全部收益归因于“语言从 Python 换成 Rust”。</strong>
 
 ## 四　Controller 性能测试与结果分析

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="740" viewBox="0 0 1120 740" role="img" aria-labelledby="title desc">
+<title id="title">TP + SP：Token 分片 → 聚集 → 计算 → 归约分片</title><desc id="desc">沿用正文 B=2、S=4096、H=4096、TP=2；形状以 [B, S, H] 的逻辑顺序展示。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#61717b"/></marker></defs>
+<rect width="1120" height="740" rx="20" fill="#f8fafb"/>
+<g font-family="PingFang SC,Microsoft YaHei,Arial,sans-serif">
+<text x="34" y="48" font-size="29" fill="#1b3544" font-weight="600" text-anchor="start">TP + SP：Token 分片 → 聚集 → 计算 → 归约分片</text>
+<text x="34" y="81" font-size="17" fill="#61717b" font-weight="400" text-anchor="start">沿用正文 B=2、S=4096、H=4096、TP=2；形状以 [B, S, H] 的逻辑顺序展示。</text>
+<text x="34" y="143" font-size="20" fill="#1b3544" font-weight="600" text-anchor="start">① Norm / 残差附近</text>
+<rect x="402" y="113" width="332" height="78" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="418" y="143" font-size="20" fill="#386b9d" font-weight="600" text-anchor="start">[2, 2048, 4096]</text>
+<text x="418" y="173" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">rank 0：前半 Token</text>
+<rect x="754" y="113" width="332" height="78" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="770" y="143" font-size="20" fill="#386b9d" font-weight="600" text-anchor="start">[2, 2048, 4096]</text>
+<text x="770" y="173" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">rank 1：后半 Token</text>
+<text x="34" y="301" font-size="20" fill="#1b3544" font-weight="600" text-anchor="start">② AllGather 后</text>
+<rect x="402" y="271" width="332" height="78" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="418" y="301" font-size="20" fill="#386b9d" font-weight="600" text-anchor="start">[2, 4096, 4096]</text>
+<text x="418" y="331" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">两卡都有完整 Token</text>
+<rect x="754" y="271" width="332" height="78" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="770" y="301" font-size="20" fill="#386b9d" font-weight="600" text-anchor="start">[2, 4096, 4096]</text>
+<text x="770" y="331" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">各自计算本地特征分片</text>
+<text x="34" y="459" font-size="20" fill="#1b3544" font-weight="600" text-anchor="start">③ Row Parallel 后</text>
+<rect x="402" y="429" width="332" height="78" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="418" y="459" font-size="20" fill="#386b9d" font-weight="600" text-anchor="start">[2, 4096, 4096]</text>
+<text x="418" y="489" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">相同输出位置的部分和</text>
+<rect x="754" y="429" width="332" height="78" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="770" y="459" font-size="20" fill="#386b9d" font-weight="600" text-anchor="start">[2, 4096, 4096]</text>
+<text x="770" y="489" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">两卡数值不同，需要求和</text>
+<text x="34" y="617" font-size="20" fill="#1b3544" font-weight="600" text-anchor="start">④ ReduceScatter 后</text>
+<rect x="402" y="587" width="332" height="78" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="418" y="617" font-size="20" fill="#386b9d" font-weight="600" text-anchor="start">[2, 2048, 4096]</text>
+<text x="418" y="647" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">已归约的前半 Token</text>
+<rect x="754" y="587" width="332" height="78" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="770" y="617" font-size="20" fill="#386b9d" font-weight="600" text-anchor="start">[2, 2048, 4096]</text>
+<text x="770" y="647" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">已归约的后半 Token</text>
+<text x="34" y="230" font-size="17" fill="#17796e" font-weight="400" text-anchor="start">AllGather</text>
+<path d="M568 194 L568 258" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M920 194 L920 258" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="34" y="388" font-size="17" fill="#17796e" font-weight="400" text-anchor="start">本地列并行 → 激活 → 行并行</text>
+<path d="M568 352 L568 416" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M920 352 L920 416" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="34" y="546" font-size="17" fill="#17796e" font-weight="400" text-anchor="start">ReduceScatter：先求和，再分 Token</text>
+<path d="M568 510 L568 574" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M920 510 L920 574" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="34" y="715" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">这里的 SP 复用 TP 组，并不新增一个需要乘入 GPU 总数的独立并行维度。</text>
+</g></svg>

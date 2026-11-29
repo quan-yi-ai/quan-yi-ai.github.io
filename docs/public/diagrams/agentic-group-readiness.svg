@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="600" viewBox="0 0 1120 600" role="img" aria-labelledby="title desc">
+<title id="title">轨迹已完成，Group 就一定能训练吗？</title><desc id="desc">假设算法要求同一 Prompt 的两个 Response 齐备，才能计算组内相对优势。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#61717b"/></marker></defs>
+<rect width="1120" height="600" rx="20" fill="#f8fafb"/>
+<g font-family="PingFang SC,Microsoft YaHei,Arial,sans-serif">
+<text x="34" y="48" font-size="29" fill="#1b3544" font-weight="600" text-anchor="start">轨迹已完成，Group 就一定能训练吗？</text>
+<text x="34" y="81" font-size="17" fill="#61717b" font-weight="400" text-anchor="start">假设算法要求同一 Prompt 的两个 Response 齐备，才能计算组内相对优势。</text>
+<text x="35" y="133" font-size="18" fill="#1b3544" font-weight="600" text-anchor="start">轨迹</text>
+<text x="210" y="133" font-size="18" fill="#1b3544" font-weight="600" text-anchor="start">生成 / 等待</text>
+<text x="841" y="133" font-size="18" fill="#1b3544" font-weight="600" text-anchor="start">快照时刻的状态</text>
+<text x="35" y="195" font-size="19" fill="#1b3544" font-weight="400" text-anchor="start">P0 / R0</text>
+<rect x="210" y="168" width="200" height="38" rx="10" fill="#deefeb" stroke="#d6e0e5"/>
+<text x="841" y="195" font-size="18" fill="#17796e" font-weight="400" text-anchor="start">完成</text>
+<text x="35" y="265" font-size="19" fill="#1b3544" font-weight="400" text-anchor="start">P0 / R1</text>
+<rect x="210" y="238" width="570" height="38" rx="10" fill="#fff0d6" stroke="#d6e0e5"/>
+<text x="841" y="265" font-size="18" fill="#ac7329" font-weight="400" text-anchor="start">仍在执行 / 等待</text>
+<text x="35" y="335" font-size="19" fill="#1b3544" font-weight="400" text-anchor="start">P1 / R0</text>
+<rect x="210" y="308" width="240" height="38" rx="10" fill="#deefeb" stroke="#d6e0e5"/>
+<text x="841" y="335" font-size="18" fill="#17796e" font-weight="400" text-anchor="start">完成</text>
+<text x="35" y="405" font-size="19" fill="#1b3544" font-weight="400" text-anchor="start">P1 / R1</text>
+<rect x="210" y="378" width="320" height="38" rx="10" fill="#deefeb" stroke="#d6e0e5"/>
+<text x="841" y="405" font-size="18" fill="#17796e" font-weight="400" text-anchor="start">完成</text>
+<path d="M780 149 L780 428" fill="none" stroke="#61717b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="780" y="452" font-size="16" fill="#61717b" font-weight="400" text-anchor="middle">观察快照</text>
+<rect x="34" y="471" width="500" height="61" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="502" font-size="21" fill="#ac7329" font-weight="600" text-anchor="start">P0 Group：不完整，暂不可交付</text>
+<rect x="586" y="471" width="500" height="61" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="604" y="502" font-size="21" fill="#17796e" font-weight="600" text-anchor="start">P1 Group：完整，可参与准入判断</text>
+<text x="34" y="575" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">就绪之后仍要检查策略版本、窗口与采样规则；完整 Group 不代表无条件立即训练。</text>
+</g></svg>

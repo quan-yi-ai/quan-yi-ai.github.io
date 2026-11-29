@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560" role="img" aria-labelledby="title desc">
+<title id="title">CPU 提交结束，不等于设备计算结束</title><desc id="desc">同一条时间轴上的概念示例；长度只表达先后关系，不代表实测毫秒。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#61717b"/></marker></defs>
+<rect width="1120" height="560" rx="20" fill="#f8fafb"/>
+<g font-family="PingFang SC,Microsoft YaHei,Arial,sans-serif">
+<text x="34" y="48" font-size="29" fill="#1b3544" font-weight="600" text-anchor="start">CPU 提交结束，不等于设备计算结束</text>
+<text x="34" y="81" font-size="17" fill="#61717b" font-weight="400" text-anchor="start">同一条时间轴上的概念示例；长度只表达先后关系，不代表实测毫秒。</text>
+<text x="35" y="150" font-size="20" fill="#1b3544" font-weight="600" text-anchor="start">CPU</text>
+<text x="35" y="245" font-size="20" fill="#1b3544" font-weight="600" text-anchor="start">设备 Stream</text>
+<path d="M170 164 L1070 164" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M170 260 L1070 260" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="210" y="118" width="140" height="35" rx="10" fill="#deebf6" stroke="#d6e0e5"/>
+<text x="280" y="142" font-size="17" fill="#386b9d" font-weight="400" text-anchor="middle">提交算子</text>
+<rect x="460" y="214" width="420" height="35" rx="10" fill="#deefeb" stroke="#d6e0e5"/>
+<text x="670" y="238" font-size="17" fill="#17796e" font-weight="400" text-anchor="middle">排队之后才开始真正执行</text>
+<path d="M210 172 L210 286" fill="none" stroke="#61717b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="210" y="309" font-size="16" fill="#61717b" font-weight="400" text-anchor="middle">t0</text>
+<path d="M350 172 L350 286" fill="none" stroke="#61717b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="350" y="309" font-size="16" fill="#61717b" font-weight="400" text-anchor="middle">t1</text>
+<path d="M460 172 L460 286" fill="none" stroke="#61717b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="460" y="309" font-size="16" fill="#61717b" font-weight="400" text-anchor="middle">设备开始</text>
+<path d="M880 172 L880 286" fill="none" stroke="#61717b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="880" y="309" font-size="16" fill="#61717b" font-weight="400" text-anchor="middle">设备完成</text>
+<path d="M210 347 L350 347" fill="none" stroke="#61717b" stroke-width="2"/>
+<text x="280" y="375" font-size="17" fill="#386b9d" font-weight="400" text-anchor="middle">CPU 提交区间</text>
+<path d="M460 347 L880 347" fill="none" stroke="#61717b" stroke-width="2"/>
+<text x="670" y="375" font-size="17" fill="#17796e" font-weight="400" text-anchor="middle">设备 Event 计时区间</text>
+<rect x="34" y="409" width="1052" height="91" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="440" font-size="21" fill="#ac7329" font-weight="600" text-anchor="start">请求端到端：从约定的客户端或服务端起点，到相应响应终点</text>
+<text x="52" y="470" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">包含哪些排队、传输、计算和编码开销，必须先固定测量边界。</text>
+<text x="34" y="535" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">异步提交可让 CPU 与设备重叠工作；不能把 t1 − t0 当成设备计算耗时。</text>
+</g></svg>

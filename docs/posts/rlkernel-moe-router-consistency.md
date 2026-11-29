@@ -39,6 +39,14 @@ $$
 
 当两个 Expert 的分数非常接近时，浮点误差、Reduce 顺序、Tie-Breaking 或 Tensor Layout 的变化都可能导致 Top-K 选择改变。选中 Expert 的变化会进一步改变该层的 FFN 输出，即使差异最初只有几个 ULP。
 
+以两个专家的 Top-1 选择为例，微小分数偏移就可能跨过排序边界。图中没有出现完全相等的分数，因此它说明的是近似值的排序敏感性，不是精确平分时的 Tie-Breaking。
+
+
+<figure class="asb-figure">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：近似分数跨过 Top-1 边界，导致 Expert ID 改变"><img width="1120" height="590" src="/diagrams/moe-routing-boundary.svg" alt="近似分数跨过 Top-1 边界，导致 Expert ID 改变" loading="lazy" /></button>
+  <figcaption>分数的最大绝对差只有 0.0002，Top-1 却选择了不同专家。数值容差与离散选择需要分别检查。</figcaption>
+</figure>
+
 ## 二、为什么跨引擎会产生差异？
 
 常见差异来源包括：

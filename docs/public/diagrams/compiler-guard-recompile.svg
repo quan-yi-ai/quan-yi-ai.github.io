@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="620" viewBox="0 0 1120 620" role="img" aria-labelledby="title desc">
+<title id="title">Guard：什么条件下能复用同一份编译结果？</title><desc id="desc">固定形状专门化的简化示例；动态形状能否覆盖新输入，取决于已有编译版本。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#61717b"/></marker></defs>
+<rect width="1120" height="620" rx="20" fill="#f8fafb"/>
+<g font-family="PingFang SC,Microsoft YaHei,Arial,sans-serif">
+<text x="34" y="48" font-size="29" fill="#1b3544" font-weight="600" text-anchor="start">Guard：什么条件下能复用同一份编译结果？</text>
+<text x="34" y="81" font-size="17" fill="#61717b" font-weight="400" text-anchor="start">固定形状专门化的简化示例；动态形状能否覆盖新输入，取决于已有编译版本。</text>
+<rect x="34" y="112" width="330" height="105" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="143" font-size="21" fill="#386b9d" font-weight="600" text-anchor="start">第一次调用</text>
+<text x="52" y="173" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">x.shape = [32, 128]</text>
+<text x="52" y="200" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">捕获并编译版本 A</text>
+<rect x="414" y="112" width="672" height="105" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="432" y="143" font-size="21" fill="#386b9d" font-weight="600" text-anchor="start">版本 A 的适用条件</text>
+<text x="432" y="173" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">形状、dtype、device、相关 Python 状态等 Guard</text>
+<text x="432" y="200" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">本例假设 A 只接受第一维为 32 的输入</text>
+<path d="M364 165 L414 165" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="34" y="279" width="330" height="105" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="310" font-size="21" fill="#ac7329" font-weight="600" text-anchor="start">下一次调用</text>
+<text x="52" y="340" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">读取当前输入与状态</text>
+<text x="52" y="367" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">检查可用版本的 Guard</text>
+<rect x="492" y="260" width="594" height="106" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="510" y="291" font-size="21" fill="#17796e" font-weight="600" text-anchor="start">命中适用版本</text>
+<text x="510" y="321" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">例如 [32, 128]，且其他 Guard 也成立</text>
+<text x="510" y="348" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">复用该版本，无须重新捕获</text>
+<rect x="492" y="414" width="594" height="126" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="510" y="445" font-size="21" fill="#ad514b" font-weight="600" text-anchor="start">所有已缓存版本都不适用</text>
+<text x="510" y="475" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">例如 [64, 128]，固定形状版本 A 不覆盖</text>
+<text x="510" y="502" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">在编译策略允许时捕获 / 编译新版本</text>
+<text x="510" y="529" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">触及限制或不支持时，行为依配置而定</text>
+<path d="M364 330 H424 V313 H492" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M424 330 V477 H492" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="34" y="595" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">形状相同也不保证命中：设备、dtype 或 Python 状态等变化仍可能使 Guard 失败。</text>
+</g></svg>

@@ -83,6 +83,13 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 
 假设一个函数第一次接收 `[32, 128]`，后续接收 `[64, 128]`。如果当前编译图是针对固定尺寸生成的，而动态 Shape 处理不能覆盖新输入，就可能触发另一轮捕获和编译。
 
+
+
+<figure class="asb-figure">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：Guard 命中复用与未命中时重新捕获编译"><img width="1120" height="620" src="/diagrams/compiler-guard-recompile.svg" alt="Guard 命中复用与未命中时重新捕获编译" loading="lazy" /></button>
+  <figcaption>已有编译版本都不适用时，才需要考虑新的捕获与编译；动态形状版本可能覆盖多个尺寸。</figcaption>
+</figure>
+
 这意味着动态请求较多的推理服务，需要同时关心：
 
 - Guard 检查本身的开销。

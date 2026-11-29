@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="title desc">
+<title id="title">EP：按专家派发，再按原 Token 合并</title><desc id="desc">Top-2 示例：rank 0 持有 E0/E1，rank 1 持有 E2/E3；权重只用于说明数据归属。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#61717b"/></marker></defs>
+<rect width="1120" height="630" rx="20" fill="#f8fafb"/>
+<g font-family="PingFang SC,Microsoft YaHei,Arial,sans-serif">
+<text x="34" y="48" font-size="29" fill="#1b3544" font-weight="600" text-anchor="start">EP：按专家派发，再按原 Token 合并</text>
+<text x="34" y="81" font-size="17" fill="#61717b" font-weight="400" text-anchor="start">Top-2 示例：rank 0 持有 E0/E1，rank 1 持有 E2/E3；权重只用于说明数据归属。</text>
+<rect x="34" y="119" width="310" height="144" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="150" font-size="21" fill="#386b9d" font-weight="600" text-anchor="start">路由结果</text>
+<text x="52" y="180" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">Token A → E0: 0.6 / E2: 0.4</text>
+<text x="52" y="207" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">Token B → E1: 0.3 / E2: 0.7</text>
+<rect x="430" y="112" width="300" height="120" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="448" y="143" font-size="21" fill="#17796e" font-weight="600" text-anchor="start">rank 0</text>
+<text x="448" y="173" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">E0 处理 Token A</text>
+<text x="448" y="200" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">E1 处理 Token B</text>
+<rect x="430" y="288" width="300" height="120" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="448" y="319" font-size="21" fill="#17796e" font-weight="600" text-anchor="start">rank 1</text>
+<text x="448" y="349" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">E2 处理 Token A 与 B</text>
+<text x="448" y="376" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">E3 本例无输入</text>
+<path d="M344 172 H430" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M344 211 H384 V348 H430" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="347" y="302" font-size="16" fill="#61717b" font-weight="400" text-anchor="middle">Dispatch</text>
+<rect x="808" y="119" width="278" height="289" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="826" y="150" font-size="21" fill="#386b9d" font-weight="600" text-anchor="start">按 Token 归位</text>
+<text x="826" y="180" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">A：收回 E0(A)、E2(A)</text>
+<text x="826" y="207" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">使用 A 的路由权重</text>
+<text x="826" y="234" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">B：收回 E1(B)、E2(B)</text>
+<text x="826" y="261" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">使用 B 的路由权重</text>
+<text x="826" y="288" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">每个 Token 得到一个输出</text>
+<path d="M730 172 H808" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M730 348 H808" fill="none" stroke="#61717b" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="770" y="275" font-size="16" fill="#61717b" font-weight="400" text-anchor="middle">Combine</text>
+<rect x="34" y="469" width="1052" height="96" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="500" font-size="21" fill="#ac7329" font-weight="600" text-anchor="start">传输顺序可以改变，Token 身份不能丢失</text>
+<text x="52" y="530" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">Dispatch 的分桶 / 重排必须保留逆映射；Combine 按原始位置及对应权重恢复输出。</text>
+<text x="34" y="605" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">实际通信包含本地与远程路径，受容量、padding、专家 TP、负载不均和实现选择影响。</text>
+</g></svg>

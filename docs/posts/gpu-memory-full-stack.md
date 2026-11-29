@@ -143,6 +143,13 @@ Block 记录创建它的 `stream`，默认只能在<strong>同一 stream</strong
 使用完毕后才会复用这块显存。否则可能出现「显存已被复用、旧 kernel 仍在读取」的数据竞争。`record_stream` 负责避免过早复用，不负责建立生产者与消费者的数据依赖；跨 stream 读取前还需适当的 `wait_stream` / event 同步。
 这与 pause 前必须先 synchronize 是同一个道理：<strong>异步执行下，回收显存前必须确认不再有人使用</strong>。
 
+
+
+<figure class="asb-figure">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：跨 Stream 数据等待与 Tensor 存储生命周期的两条约束"><img width="1120" height="580" src="/diagrams/gpu-stream-lifetime.svg" alt="跨 Stream 数据等待与 Tensor 存储生命周期的两条约束" loading="lazy" /></button>
+  <figcaption>等待生产者保证读到正确数据；登记消费 Stream 或显式管理生命周期，避免仍被使用的数据遭到不安全复用。</figcaption>
+</figure>
+
 ### 2.5 释放后重新分配，为何不能依赖原地址
 
 普通存活 Tensor 的地址不会因为缓存池 split/merge 就被随意移动。问题出在<strong>销毁存储再重新分配</strong>：原来的 block 可能被其他请求占用，segment 也可能被归还驱动，因此新分配不能保证得到原 `ptr`。
