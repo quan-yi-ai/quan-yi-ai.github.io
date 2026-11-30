@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rl-posttraining-frameworks" tabindex="-1">大模型 RL 后训练框架：算法数据流与系统架构</h1>
-  <p class="asb-story-subtitle">从 PPO / GRPO 的共性数据路径理解训推解耦与权重同步</p>
+  <p class="asb-story-subtitle"><strong>从 PPO / GRPO 的共性数据路径理解训推解耦与权重同步</strong></p>
   <p class="asb-story-deck">后训练框架真正需要管理的，不只是 Actor 的 Loss，而是 Prompt、Rollout、Reward、Logprob、Advantage 和策略版本在不同 GPU 和 Worker 之间的流动。先看算法必需的字段，再讨论共置、分离、同步与异步。</p>
 </div>
 

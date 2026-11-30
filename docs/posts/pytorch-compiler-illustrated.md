@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="pytorch-compiler" tabindex="-1">图解 PyTorch 编译器：从 Dynamo 到 Inductor 与 Triton</h1>
-  <p class="asb-story-subtitle">torch.compile 如何从 Python 程序生成更少、更高效的 GPU Kernel？</p>
+  <p class="asb-story-subtitle"><strong>torch.compile 如何从 Python 程序生成更少、更高效的 GPU Kernel？</strong></p>
   <p class="asb-story-deck">在 Eager Mode 下，模型里的逐元素操作往往变成很多独立 Kernel。torch.compile 尝试捕获可编译区域，把算子关系转成图，再针对具体 Shape 与硬件生成代码。它既可能减少内存访问和 Launch 开销，也可能引入冷启动、Guard 和重新编译成本。</p>
 </div>
 

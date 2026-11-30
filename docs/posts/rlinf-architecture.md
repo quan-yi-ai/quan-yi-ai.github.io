@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rlinf-architecture" tabindex="-1">RLinf：从 Runner、WorkerGroup 到 Agentic RL 执行链路</h1>
-  <p class="asb-story-subtitle">分布式 RL 如何连接任务编排、模型计算与环境交互</p>
+  <p class="asb-story-subtitle"><strong>分布式 RL 如何连接任务编排、模型计算与环境交互</strong></p>
   <p class="asb-story-deck">在一个强化学习训练周期里，采样、奖励、环境交互、Actor 更新与权重同步可能使用不同设备和后端。RLinf 如何将这些职责组织成可配置的分布式执行系统？沿源码的 Runner → WorkerGroup → Channel 路径理解。</p>
 </div>
 

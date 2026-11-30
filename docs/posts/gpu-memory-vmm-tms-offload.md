@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="gpu-memory-management" tabindex="-1">RL 训练状态卸载：从 TMS 到 Selective CPU Offload</h1>
-  <p class="asb-story-subtitle">参数要保存，梯度可重建：训练状态如何安全地离开 GPU？</p>
+  <p class="asb-story-subtitle"><strong>参数要保存，梯度可重建：训练状态如何安全地离开 GPU？</strong></p>
   <p class="asb-story-deck">从一次共置训练的 Sleep/Wake 出发，沿 Megatron 共享存储、优化器状态和权重同步路径，理解为什么显存卸载既需要底层机制，也需要训练语义。</p>
 </div>
 

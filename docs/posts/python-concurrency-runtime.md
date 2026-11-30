@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="python并发模型" tabindex="-1">Python 并发模型：从 asyncio、GIL 到多进程</h1>
-  <p class="asb-story-subtitle">协程、线程和进程，究竟分别在解决什么瓶颈？</p>
+  <p class="asb-story-subtitle"><strong>协程、线程和进程，究竟分别在解决什么瓶颈？</strong></p>
   <p class="asb-story-deck">并发不是把所有任务都变快。一次 await 为什么能让其他任务继续运行？GIL 限制了什么？线程池与进程池在 CPU 计算和 I/O 等待上有什么本质差异？从执行权、状态与资源所有权三个角度理解 Python 的并发模型。</p>
 </div>
 

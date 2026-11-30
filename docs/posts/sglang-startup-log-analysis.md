@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="sglang-startup-logs" tabindex="-1">SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache</h1>
-  <p class="asb-story-subtitle">用一份真实启动日志理解推理服务的资源与执行初始化</p>
+  <p class="asb-story-subtitle"><strong>用一份真实启动日志理解推理服务的资源与执行初始化</strong></p>
   <p class="asb-story-deck">模型加载为什么只花很短时间，CUDA Graph 却要逐个捕获不同形状？KV Cache 的预留容量如何影响可接纳请求？当 Hugging Face 连接失败时，哪些错误应当阻止启动，哪些只影响可选配置？沿同一份启动记录逐段分析。</p>
 </div>
 

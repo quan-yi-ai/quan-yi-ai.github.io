@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rlkernel-consistency" tabindex="-1">RL-Kernel：MoE Router 的训推数值一致性如何验证？</h1>
-  <p class="asb-story-subtitle">从 Token 路由差异到逐层可定位的跨引擎验证</p>
+  <p class="asb-story-subtitle"><strong>从 Token 路由差异到逐层可定位的跨引擎验证</strong></p>
   <p class="asb-story-deck">训练引擎与推理引擎即使使用相同权重，也不总会得到逐比特一致的数值结果。对 MoE Router 而言，浮点舍入与 Top-K 边界附近的微小偏差可能改变被选中的专家。如何建立可重复、可解释、可追责的验证基础设施？</p>
 </div>
 

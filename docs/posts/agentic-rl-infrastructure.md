@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="agentic-rl-infrastructure" tabindex="-1">Agentic RL Infrastructure：从单轮 Rollout 到多轮环境交互</h1>
-  <p class="asb-story-subtitle">动态轨迹、长尾等待与策略陈旧度如何改变后训练系统</p>
+  <p class="asb-story-subtitle"><strong>动态轨迹、长尾等待与策略陈旧度如何改变后训练系统</strong></p>
   <p class="asb-story-deck">在多轮 Agent 强化学习中，模型需要反复选择动作、调用工具、读取环境反馈并继续生成。一次 Rollout 的长度不再固定，这改变了 Batch 组织、GPU 利用率、样本就绪条件和模型版本同步的工程权衡。</p>
 </div>
 

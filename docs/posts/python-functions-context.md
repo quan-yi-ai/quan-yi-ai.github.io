@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="python-function-protocols" tabindex="-1">Python 函数对象与资源协议：闭包、装饰器、生成器和 with</h1>
-  <p class="asb-story-subtitle">从“函数也是对象”到暂停、恢复和资源收尾</p>
+  <p class="asb-story-subtitle"><strong>从“函数也是对象”到暂停、恢复和资源收尾</strong></p>
   <p class="asb-story-deck">装饰器、闭包、生成器与上下文管理器看起来属于不同语法，但它们都围绕一个核心展开：Python 如何保存环境、延后执行，以及在明确的边界内管理状态与资源。</p>
 </div>
 

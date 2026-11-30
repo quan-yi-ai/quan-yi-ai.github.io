@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="并行方式" tabindex="-1">并行方式</h1>
-  <p class="asb-story-subtitle">Transformer 并行方式与 Attention 实现</p>
+  <p class="asb-story-subtitle"><strong>Transformer 并行方式与 Attention 实现</strong></p>
   <p class="asb-story-deck">如何把一个 Transformer 拆到多张 GPU 上？沿着每个张量的切分轴，理解 TP、DP、PP、SP、CP、EP 的计算分工、跨卡依赖和通信代价。</p>
 </div>
 
