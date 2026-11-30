@@ -1,5 +1,5 @@
 ---
-title: RL 训推共卡时，如何复用显存？
+title: RL 训推共卡的显存复用机制
 description: 从 PyTorch 显存分配器和 CUDA VMM 出发，追踪 SGLang、vLLM 如何释放和恢复显存，以及 slime、verl 如何编排训练与 rollout 共卡。
 sidebar: false
 aside: right
@@ -13,7 +13,7 @@ lastUpdated: false
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
 </div>
 
-# RL 训推共卡时，如何复用显存？
+# RL 训推共卡的显存复用机制
 
 在训练与推理共用 GPU 的 RL 系统里，Rollout 希望把显存留给 KV cache，训练又需要激活、梯度和优化器状态。如何让一个阶段暂时交出显存，同时避免下一阶段重建全部资源？
 
