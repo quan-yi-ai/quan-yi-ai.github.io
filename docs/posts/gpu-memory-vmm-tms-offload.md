@@ -38,12 +38,37 @@ lastUpdated: false
 
 ## 二、先确定卸载需要保留什么
 
-| 问题 | TMS 的 VMM 路径 | Selective CPU Offload |
-| --- | --- | --- |
-| 如何释放设备资源 | 暂时解除受管分配的物理映射 | 按训练语义搬移状态，释放相应存储 |
-| 如何处理地址 | 保留受管虚拟地址，恢复时重新映射 | 不承诺重新分配后获得原设备地址 |
-| 如何保留内容 | 根据 region 的 CPU backup 等配置保存 | 显式保存参数和优化器状态，丢弃可重建内容 |
-| 谁判断哪些状态必须保存 | 上层选择 region、tag 与备份策略 | 训练框架依据 Buffer 与优化器语义选择 |
+<table align="center">
+<thead>
+<tr>
+<th>问题</th>
+<th>TMS 的 VMM 路径</th>
+<th>Selective CPU Offload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>如何释放设备资源</td>
+<td>暂时解除受管分配的物理映射</td>
+<td>按训练语义搬移状态，释放相应存储</td>
+</tr>
+<tr>
+<td>如何处理地址</td>
+<td>保留受管虚拟地址，恢复时重新映射</td>
+<td>不承诺重新分配后获得原设备地址</td>
+</tr>
+<tr>
+<td>如何保留内容</td>
+<td>根据 region 的 CPU backup 等配置保存</td>
+<td>显式保存参数和优化器状态，丢弃可重建内容</td>
+</tr>
+<tr>
+<td>谁判断哪些状态必须保存</td>
+<td>上层选择 region、tag 与备份策略</td>
+<td>训练框架依据 Buffer 与优化器语义选择</td>
+</tr>
+</tbody>
+</table>
 
 TMS 是第三方库，CUDA VMM 是底层接口。两者提供的地址管理能力，不会自动判断一个梯度是否已被消费，也不会替训练循环选择正确的暂停时刻。
 
@@ -59,18 +84,49 @@ TMS 是第三方库，CUDA VMM 是底层接口。两者提供的地址管理能�
 
 Relax 的 [Selective CPU Offload PR #85](https://github.com/redai-studio/Relax/pull/85) 提供了理解该问题的工程案例（[代码快照](https://github.com/redai-studio/Relax/blob/2b11c80d57cb283f6e968f9d892bee420d54dc01/relax/backends/megatron/weight_update/train_offload.py)）：不只在底层追踪哪些字节被分配，还尝试根据 Megatron 训练状态的语义，选择需要备份和可以重建的 Buffer。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Selective CPU Offload 数据路径"><img width="700" height="514" src="../public/diagrams/gpu-selective-offload.svg" alt="Selective Offload 将必须保留的状态备份到 CPU，并释放可重建状态" loading="lazy" /></button>
   <figcaption>选择性卸载强调“保存什么、丢弃什么、什么时候能重新分配”，而不只是让显存占用下降。</figcaption>
 </figure>
+</div>
 
-| 状态 | Sleep 阶段 | Wake 阶段 |
-| --- | --- | --- |
-| Param Flat Buffer | 复制到 CPU，释放/缩小对应 GPU Storage | 重建 GPU Storage 并拷回 |
-| FP32 Master Parameters | 保存优化器需要的精度状态 | 搬回训练设备 |
-| Adam Moments | 保存历史统计 | 搬回设备供下一次更新 |
-| 已消费的 Grad Buffer | 可以释放旧值 | 重新分配并清零 |
-| 持有旧 Graph 的临时 Cache | 清理引用 | 按需重建 |
+<table align="center">
+<thead>
+<tr>
+<th>状态</th>
+<th>Sleep 阶段</th>
+<th>Wake 阶段</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Param Flat Buffer</td>
+<td>复制到 CPU，释放/缩小对应 GPU Storage</td>
+<td>重建 GPU Storage 并拷回</td>
+</tr>
+<tr>
+<td>FP32 Master Parameters</td>
+<td>保存优化器需要的精度状态</td>
+<td>搬回训练设备</td>
+</tr>
+<tr>
+<td>Adam Moments</td>
+<td>保存历史统计</td>
+<td>搬回设备供下一次更新</td>
+</tr>
+<tr>
+<td>已消费的 Grad Buffer</td>
+<td>可以释放旧值</td>
+<td>重新分配并清零</td>
+</tr>
+<tr>
+<td>持有旧 Graph 的临时 Cache</td>
+<td>清理引用</td>
+<td>按需重建</td>
+</tr>
+</tbody>
+</table>
 
 该表表示案例中可采用的处理策略，而不是所有 Megatron 训练步骤都能在任意时刻安全卸载梯度。<strong>梯度累积未结束时随意释放 Gradient Buffer 会破坏训练正确性。</strong>
 
@@ -89,10 +145,12 @@ saved_size = flat_param_buffer.untyped_storage().nbytes()
 
 恢复时也必须把值送回正确的存储位置，并确保任何异步 H2D 已完成。仅保存一个 CPU View 的指针，并不能让所有已被清空的设备 Tensor 自动恢复正常。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 700px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：Flat Buffer 和 CPU 参数视图的对应关系"><img width="700" height="328" src="../public/diagrams/gpu-flat-buffer-views.svg" alt="多个 Parameter 共享 GPU Flat Buffer，CPU backup 中的对应切片提供卸载期间的参数视图" loading="lazy" /></button>
   <figcaption>备份按 Flat Buffer 复制，参数视图通过相同偏移关联 CPU 切片；恢复时保持参数与共享存储的关系。</figcaption>
 </figure>
+</div>
 
 ### Pinned Memory 与同步代价
 
@@ -168,13 +226,42 @@ else:
 
 ## 五、TMS 与 Selective Offload 各有什么限制？
 
-| 维度 | TMS 类方案 | Selective Training-State Offload |
-| --- | --- | --- |
-| 控制粒度 | 按受管分配与 Hook/Region 跟踪 | 按训练状态和 Buffer 语义选择 |
-| 核心机制 | 分配拦截、VMM、Pause/Resume | CPU Backup、Storage 生命周期、训练状态恢复 |
-| 保留地址 | 可以作为设计目标 | 不一定保留底层相同 VA |
-| 旧值恢复 | 需对应备份/重建配置 | 显式选择和拷回必须保留的状态 |
-| 风险 | Allocator 兼容性、映射状态、Hook 覆盖 | Flat Buffer 假设、优化器完整性、CPU RAM 峰值 |
+<table align="center">
+<thead>
+<tr>
+<th>维度</th>
+<th>TMS 类方案</th>
+<th>Selective Training-State Offload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>控制粒度</td>
+<td>按受管分配与 Hook/Region 跟踪</td>
+<td>按训练状态和 Buffer 语义选择</td>
+</tr>
+<tr>
+<td>核心机制</td>
+<td>分配拦截、VMM、Pause/Resume</td>
+<td>CPU Backup、Storage 生命周期、训练状态恢复</td>
+</tr>
+<tr>
+<td>保留地址</td>
+<td>可以作为设计目标</td>
+<td>不一定保留底层相同 VA</td>
+</tr>
+<tr>
+<td>旧值恢复</td>
+<td>需对应备份/重建配置</td>
+<td>显式选择和拷回必须保留的状态</td>
+</tr>
+<tr>
+<td>风险</td>
+<td>Allocator 兼容性、映射状态、Hook 覆盖</td>
+<td>Flat Buffer 假设、优化器完整性、CPU RAM 峰值</td>
+</tr>
+</tbody>
+</table>
 
 特别需要注意 `expandable_segments`：它可能使用 CUDA 虚拟内存相关机制缓解动态形状下的碎片问题；某些 TMS 预加载 Hook 与这种分配路径的组合存在兼容限制。<strong>这不是“VMM 与 expandable_segments 在原理上不兼容”</strong>，而是特定实现对分配路径追踪与资源所有权的支持问题。
 
@@ -184,14 +271,47 @@ else:
 
 ### 正确性：单轮恢复不够，还要连续训练
 
-| 验证点 | 对照方式 | 能发现的问题 |
-| --- | --- | --- |
-| 参数与优化器旧值 | offload 前保存小规模参考，reload 后逐项对比 | 参数恢复但 master weights 或 Adam 状态丢失 |
-| Buffer 别名关系 | 检查参数 View 的偏移、形状与共享存储关系 | 数值暂时相同，但后续更新写入错误位置 |
-| 梯度生命周期 | 在完成 optimizer step、允许清零的边界执行卸载 | 梯度累积尚未结束就丢弃数据 |
-| Sleep 期间的权重读取 | 从 CPU View 读取并与参考参数比较 | 读到零 Storage 或上一轮备份 |
-| 多轮恢复 | 固定输入和随机状态，对比不卸载与卸载后的连续更新 | 第二轮起 CPU View 过期、状态漂移或持续泄漏 |
-| 异步执行与通信 | 覆盖实际 H2D/D2H、通信和 Graph 配置 | 拷贝未完成就读取，或组件仍持有旧地址 |
+<table align="center">
+<thead>
+<tr>
+<th>验证点</th>
+<th>对照方式</th>
+<th>能发现的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>参数与优化器旧值</td>
+<td>offload 前保存小规模参考，reload 后逐项对比</td>
+<td>参数恢复但 master weights 或 Adam 状态丢失</td>
+</tr>
+<tr>
+<td>Buffer 别名关系</td>
+<td>检查参数 View 的偏移、形状与共享存储关系</td>
+<td>数值暂时相同，但后续更新写入错误位置</td>
+</tr>
+<tr>
+<td>梯度生命周期</td>
+<td>在完成 optimizer step、允许清零的边界执行卸载</td>
+<td>梯度累积尚未结束就丢弃数据</td>
+</tr>
+<tr>
+<td>Sleep 期间的权重读取</td>
+<td>从 CPU View 读取并与参考参数比较</td>
+<td>读到零 Storage 或上一轮备份</td>
+</tr>
+<tr>
+<td>多轮恢复</td>
+<td>固定输入和随机状态，对比不卸载与卸载后的连续更新</td>
+<td>第二轮起 CPU View 过期、状态漂移或持续泄漏</td>
+</tr>
+<tr>
+<td>异步执行与通信</td>
+<td>覆盖实际 H2D/D2H、通信和 Graph 配置</td>
+<td>拷贝未完成就读取，或组件仍持有旧地址</td>
+</tr>
+</tbody>
+</table>
 
 比较训练结果时采用适合精度与算子的误差标准；存在随机性或非确定性算子时，不应把位级一致作为所有配置的通用要求。
 

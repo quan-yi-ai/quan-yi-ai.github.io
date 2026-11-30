@@ -25,19 +25,46 @@ lastUpdated: false
 
 <strong>Prompt → AR Conditioning / Token Generation → DiT Denoising → VAE Decode → Image Encoding → Serving Response。</strong>
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大文生图分阶段性能链路"><img width="720" height="341" src="../public/diagrams/multimodal-benchmark-stages.svg" alt="AR、DiT、VAE、Serving 阶段的性能测量范围" /></button>
   <figcaption>测量范围应覆盖 AR、DiT、VAE 与服务层之间的数据交付和同步开销。</figcaption>
 </figure>
+</div>
 
 三个核心模型阶段的性能特性不同：
 
-| Stage | 代表性工作负载 | 需要重点观察 |
-| --- | --- | --- |
-| AR | 自回归生成 Token / Conditioning | Prefill、Decode、KV Cache、Batch 策略 |
-| DiT | 对 Latent 反复执行 Transformer / Denoising | 迭代步数、Kernel、Attention、Graph 与形状 |
-| VAE | Latent 解码成图像像素 | Conv / Upsample、显存峰值与图像尺寸 |
-| Serving | 数据路由、图片编码与响应 | Queue Wait、Serialization、网络返回 |
+<table align="center">
+<thead>
+<tr>
+<th>Stage</th>
+<th>代表性工作负载</th>
+<th>需要重点观察</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR</td>
+<td>自回归生成 Token / Conditioning</td>
+<td>Prefill、Decode、KV Cache、Batch 策略</td>
+</tr>
+<tr>
+<td>DiT</td>
+<td>对 Latent 反复执行 Transformer / Denoising</td>
+<td>迭代步数、Kernel、Attention、Graph 与形状</td>
+</tr>
+<tr>
+<td>VAE</td>
+<td>Latent 解码成图像像素</td>
+<td>Conv / Upsample、显存峰值与图像尺寸</td>
+</tr>
+<tr>
+<td>Serving</td>
+<td>数据路由、图片编码与响应</td>
+<td>Queue Wait、Serialization、网络返回</td>
+</tr>
+</tbody>
+</table>
 
 不能把 Stage 级 GPU Kernel 总耗时直接与端到端耗时画等号；队列等待、CPU 预处理、数据拷贝、设备同步和并行 Overlap 会改变 Critical Path。
 
@@ -60,10 +87,12 @@ lastUpdated: false
 下图把 CPU 提交与设备执行放在同一条概念时间轴上。设备上的 Event 必须放在需要测量的工作两侧，并在读取结果前确保其完成；多 Stream 还需要覆盖相应依赖。
 
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 800px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与服务端和客户端的计时边界"><img width="800" height="436" src="../public/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与服务端和客户端的计时边界" loading="lazy" /></button>
   <figcaption>设备 Event 记录 Stream 内的执行区间。服务端到响应交付为止，客户端到读完响应为止。各自使用同一侧的时钟计算耗时。</figcaption>
 </figure>
+</div>
 
 ## 三、建立一个有辨识力的负载矩阵
 
@@ -78,16 +107,48 @@ lastUpdated: false
 
 ### 哪些指标值得保留？
 
-| 指标 | 用途 |
-| --- | --- |
-| 客户端端到端 p50 / p95 / p99 | 客户端观测的典型延迟和尾延迟 |
-| 服务端请求耗时 p50 / p95 / p99 | 服务端排队、执行和响应交付的总体耗时 |
-| Stage AR / DiT / VAE Latency | 对比不同模型阶段的成本 |
-| Requests/s 或 Images/s | 稳态总体吞吐 |
-| Queue Time | 观察排队与 Batch 形成 |
-| GPU HBM / 主机内存峰值 | 识别尺寸与并发导致的内存风险 |
-| GPU Kernel Launch 数 | 判断是否存在 Launch-Heavy 小算子 |
-| 同步和复制时间 | 检查跨 Stage 传输的隐含成本 |
+<table align="center">
+<thead>
+<tr>
+<th>指标</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>客户端端到端 p50 / p95 / p99</td>
+<td>客户端观测的典型延迟和尾延迟</td>
+</tr>
+<tr>
+<td>服务端请求耗时 p50 / p95 / p99</td>
+<td>服务端排队、执行和响应交付的总体耗时</td>
+</tr>
+<tr>
+<td>Stage AR / DiT / VAE Latency</td>
+<td>对比不同模型阶段的成本</td>
+</tr>
+<tr>
+<td>Requests/s 或 Images/s</td>
+<td>稳态总体吞吐</td>
+</tr>
+<tr>
+<td>Queue Time</td>
+<td>观察排队与 Batch 形成</td>
+</tr>
+<tr>
+<td>GPU HBM / 主机内存峰值</td>
+<td>识别尺寸与并发导致的内存风险</td>
+</tr>
+<tr>
+<td>GPU Kernel Launch 数</td>
+<td>判断是否存在 Launch-Heavy 小算子</td>
+</tr>
+<tr>
+<td>同步和复制时间</td>
+<td>检查跨 Stage 传输的隐含成本</td>
+</tr>
+</tbody>
+</table>
 
 ## 四、离线与在线 Benchmark 不可混用
 

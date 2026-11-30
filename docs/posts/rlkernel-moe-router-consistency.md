@@ -41,32 +41,69 @@ $$
 以两个专家的 Top-1 选择为例，微小分数偏移就可能跨过排序边界。图中没有出现完全相等的分数，因此它说明的是近似值的排序敏感性，不是精确平分时的 Tie-Breaking。
 
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 670px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：近似分数跨过 Top-1 边界，导致 Expert ID 改变"><img width="670" height="353" src="../public/diagrams/moe-routing-boundary.svg" alt="近似分数跨过 Top-1 边界，导致 Expert ID 改变" loading="lazy" /></button>
   <figcaption>分数的最大绝对差只有 0.0002，Top-1 却选择了不同专家。数值容差与离散选择需要分别检查。</figcaption>
 </figure>
+</div>
 
 ## 二、为什么跨引擎会产生差异？
 
 常见差异来源包括：
 
-| 层次 | 变化来源 | 可能导致的结果 |
-| --- | --- | --- |
-| 输入布局 | Padding、Packing、Token 排列 | Router 看到的有效 Token 集不一致 |
-| 浮点实现 | FP32 / BF16 / FP16、Reduction 顺序 | Score 在近似值范围内偏移 |
-| Kernel 调度 | Block Size、Warp、设备架构 | 非结合浮点运算的结果变化 |
-| Top-K | 排序算法、稳定性和 Tie-Breaking | Expert ID 或顺序变化 |
-| Expert Combine | Weighted Sum、累加次序 | 输出与梯度差异 |
-| 框架语义 | 训练和推理的附加 Bias / Mask | 业务逻辑不一致 |
+<table align="center">
+<thead>
+<tr>
+<th>层次</th>
+<th>变化来源</th>
+<th>可能导致的结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>输入布局</td>
+<td>Padding、Packing、Token 排列</td>
+<td>Router 看到的有效 Token 集不一致</td>
+</tr>
+<tr>
+<td>浮点实现</td>
+<td>FP32 / BF16 / FP16、Reduction 顺序</td>
+<td>Score 在近似值范围内偏移</td>
+</tr>
+<tr>
+<td>Kernel 调度</td>
+<td>Block Size、Warp、设备架构</td>
+<td>非结合浮点运算的结果变化</td>
+</tr>
+<tr>
+<td>Top-K</td>
+<td>排序算法、稳定性和 Tie-Breaking</td>
+<td>Expert ID 或顺序变化</td>
+</tr>
+<tr>
+<td>Expert Combine</td>
+<td>Weighted Sum、累加次序</td>
+<td>输出与梯度差异</td>
+</tr>
+<tr>
+<td>框架语义</td>
+<td>训练和推理的附加 Bias / Mask</td>
+<td>业务逻辑不一致</td>
+</tr>
+</tbody>
+</table>
 
 要判断某种差异是否属于 Bug，必须先定义“相同输入与配置”的约束。不同数据精度、不同 Router 语义却要求 Bitwise Equality，本身就不构成合理的测试目标。
 
 ## 三、由浅入深的四层验证
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 730px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 MoE Router 训推验证分层图"><img width="730" height="441" src="../public/diagrams/rlkernel-verification.svg" alt="确定性重放、Batch 不变性、CPU 参考实现和跨引擎一致性四层验证" /></button>
   <figcaption>从单实现稳定性开始，逐步增加对输入布局、参考语义和跨引擎环境的约束。</figcaption>
 </figure>
+</div>
 
 ### L1：同配置重复执行
 

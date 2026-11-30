@@ -32,19 +32,23 @@ $$
 
 普通 Eager 执行可能在 GPU 上分别发起乘法、加法和 ReLU 计算，并为中间结果分配或写回 Tensor。对于计算量很小的 Pointwise 操作，Kernel Launch 与中间数据的 HBM 读写可能比实际算术更值得优化。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 680px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 PyTorch 算子融合示意"><img width="680" height="418" src="../public/diagrams/compiler-fusion.svg" alt="Eager 多算子与融合 Kernel 的内存访问路径" loading="lazy" /></button>
   <figcaption>融合允许中间计算在一个 Kernel 中完成，避免部分中间 Tensor 的物化和额外 Launch。</figcaption>
 </figure>
+</div>
 
 但并不是所有操作都能无条件融合。涉及不同数据依赖、特殊 Reduction、外部副作用、同步或资源约束的算子可能需要独立执行。编译器必须保证计算语义与可接受的数值误差边界。
 
 ## 二、torch.compile 的整体流水线
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 680px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 PyTorch 编译器全流程"><img width="680" height="524" src="../public/diagrams/compiler-stack.svg" alt="TorchDynamo、AOTAutograd、Inductor 和 Triton 之间的关系" loading="lazy" /></button>
   <figcaption>Dynamo 负责捕获可编译区域；AOTAutograd 处理训练所需计算图；Inductor 执行优化与目标代码生成。</figcaption>
 </figure>
+</div>
 
 一个简化的入口如下：
 
@@ -85,10 +89,12 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 
 
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：Guard 命中复用与未命中时重新捕获编译"><img width="760" height="421" src="../public/diagrams/compiler-guard-recompile.svg" alt="Guard 命中复用与未命中时重新捕获编译" loading="lazy" /></button>
   <figcaption>已有编译版本都不适用时，才需要考虑新的捕获与编译；动态形状版本可能覆盖多个尺寸。</figcaption>
 </figure>
+</div>
 
 这意味着动态请求较多的推理服务，需要同时关心：
 
@@ -108,10 +114,12 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 <strong>AOTAutograd 与“把编译产物打包部署”的 AOT Compile 不是同一个概念</strong>。后者属于额外的提前编译与部署工作流，具体 API 和稳定性取决于 PyTorch 版本。
 
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：矩阵乘加法 ReLU 与逐行求和的前反向图"><img width="820" height="370" src="../public/images/figures/pytorch-compiler-illustrated-01.jpg" alt="矩阵乘加法 ReLU 与逐行求和的前反向图" loading="lazy" /></button>
   <figcaption>矩阵乘、ReLU 和逐行求和的前反向对应关系：反向需要前向保存的输入与 ReLU 掩码。来源：<a href="https://www.bilibili.com/video/BV149h16QE7p">B 站 Cishoon《图解 PyTorch 编译器》</a>视频画面。</figcaption>
 </figure>
+</div>
 
 ### 联合图如何决定保存与重算
 
@@ -156,14 +164,40 @@ CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dyn
 
 评估一个编译优化时，应分别记录：
 
-| 指标 | 重要原因 |
-| --- | --- |
-| Cold Compile Time | 首次编译可能远高于正常推理时间 |
-| Steady-State Latency | 决定是否有真实运行时收益 |
-| Recompile / Guard Frequency | 动态输入时影响吞吐与尾延迟 |
-| GPU Kernel 数和 Launch 开销 | 判断是否减少碎片化的小算子 |
-| Peak Memory / Workspace | 编译模式和图捕获可能增加显存开销 |
-| Correctness / Numeric Drift | 融合与算子重排可能影响浮点数值 |
+<table align="center">
+<thead>
+<tr>
+<th>指标</th>
+<th>重要原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cold Compile Time</td>
+<td>首次编译可能远高于正常推理时间</td>
+</tr>
+<tr>
+<td>Steady-State Latency</td>
+<td>决定是否有真实运行时收益</td>
+</tr>
+<tr>
+<td>Recompile / Guard Frequency</td>
+<td>动态输入时影响吞吐与尾延迟</td>
+</tr>
+<tr>
+<td>GPU Kernel 数和 Launch 开销</td>
+<td>判断是否减少碎片化的小算子</td>
+</tr>
+<tr>
+<td>Peak Memory / Workspace</td>
+<td>编译模式和图捕获可能增加显存开销</td>
+</tr>
+<tr>
+<td>Correctness / Numeric Drift</td>
+<td>融合与算子重排可能影响浮点数值</td>
+</tr>
+</tbody>
+</table>
 
 简单说，<strong>编译器的目标不是让一个模型“被编译过”，而是让相同工作负载在满足正确性约束下更高效地执行</strong>。
 

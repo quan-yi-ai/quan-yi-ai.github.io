@@ -24,10 +24,12 @@ LLM 每生成一个 token，都要等上一步的结果。如果先猜出接下�
 
 **分数可以一起算，提交必须从左到右。** 如果 A 通过、B 被拒绝，就提交 A，然后在 B 的位置生成校正 token。验证 C 用的是包含 B 的前缀，前缀已经改变，所以 C 和它之后的草稿一起作废。若 A、B、C 全部通过，标准流程还可以从目标模型在 $P+\mathrm{ABC}$ 下得到的分布再抽一个 token。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 680px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大投机解码 Draft Verify 流程"><img width="680" height="425" src="../public/diagrams/speculative-verify.svg" alt="轻量 Draft 提议 Token，目标模型并行验证并决定接受或拒绝" /></button>
   <figcaption>目标模型批量计算候选位置的分数，验证仍按顺序决定可以提交的前缀。</figcaption>
 </figure>
+</div>
 
 加速来自减少目标模型的串行前向次数。尤其在小 batch 下，如果一次验证几个候选的成本低于逐个运行目标模型，而且能接受足够长的前缀，这笔额外的起草开销就有机会省回来。下一节先回答：**草稿可以来自另一个分布，提交的结果还能和目标模型一致吗？**
 
@@ -55,10 +57,12 @@ q(x)a(x)+\rho r(x)=\min(p(x),q(x))+[p(x)-q(x)]_+=p(x).
 $$
 当 $q(x)=0$ 时，接受路径对这个 $x$ 的贡献为零，公式中的 $p(x)/q(x)$ 无需计算。若 $p=q$，所有候选都通过，无需校正。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 400px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：接受拒绝采样保持目标分布的手写推导"><img width="400" height="533" src="../public/images/figures/speculative-decoding-guide-01.jpg" alt="接受拒绝采样保持目标分布的手写推导" loading="lazy" /></button>
   <figcaption>单 Token 的接受质量为 min(p(t), q(t))，拒绝后的校正路径补回 max(0, p(t)−q(t))。</figcaption>
 </figure>
+</div>
 
 把这条规则用于每一步，就得到与目标模型相同的条件分布。实现需要拿到草稿**实际使用**的 $q$，并让 $p$ 与所配置的目标采样策略一致。即使分布一致，同一个 seed 下的文本仍可能不同，因为随机数的使用顺序可以变化。
 
@@ -71,17 +75,39 @@ $$
 $$
 $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全接受时额外采出的目标 token。比较大小两个草稿器，假设验证和管理成本都为 8 ms：
 
-| 草稿器 | 起草耗时 | 平均提交 token 数 | 每个提交 token 的耗时 |
-| --- | ---: | ---: | ---: |
-| 小草稿器 | 2 ms | 2 | 5.00 ms |
-| 大草稿器 | 8 ms | 3 | 5.33 ms |
+<table align="center">
+<thead>
+<tr>
+<th>草稿器</th>
+<th align="right">起草耗时</th>
+<th align="right">平均提交 token 数</th>
+<th align="right">每个提交 token 的耗时</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>小草稿器</td>
+<td align="right">2 ms</td>
+<td align="right">2</td>
+<td align="right">5.00 ms</td>
+</tr>
+<tr>
+<td>大草稿器</td>
+<td align="right">8 ms</td>
+<td align="right">3</td>
+<td align="right">5.33 ms</td>
+</tr>
+</tbody>
+</table>
 
 大草稿器每轮多交付一个 token，耗时却涨得更多。**草稿器规模和长度都要按提交成本来选。** 参数更多可能提高预测质量，也会增加计算与访存。加长草稿同样会增加工作量，越靠后的候选越依赖之前的位置全部通过。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大投机解码性能取舍图"><img width="700" height="452" src="../public/diagrams/speculative-tradeoff.svg" alt="Draft 长度、接受长度、目标验证成本与实际加速收益关系" loading="lazy" /></button>
   <figcaption>Draft 成本、接受长度与目标验证成本共同决定收益，不能只根据接受率比较方法。</figcaption>
 </figure>
+</div>
 
 草稿器的设计就在改变这个比值：从哪里拿候选、一次能提出多少，以及为这些候选要付多少起草成本。
 
@@ -89,14 +115,51 @@ $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全
 
 按**候选是否来自专门学习的草稿器**，可以分成两类。一类使用独立小模型或附加在目标模型上的预测模块。另一类直接复用文本或目标模型已有的计算路径。两类都要提出候选，所以下面用「无额外草稿器」指代后一类。
 
-| 大类 | 方案 | 候选从哪里来 |
-| --- | --- | --- |
-| 有学习型草稿器 | 独立 Draft Model | 用一份较小的自回归模型逐 token 起草 |
-| 有学习型草稿器 | Medusa、MTP | 用接在目标模型上的预测头或预测模块起草 |
-| 有学习型草稿器 | EAGLE 系列 | 轻量网络利用目标模型特征提出后续候选 |
-| 有学习型草稿器 | DFlash、DSpark | 一次主干前向提出一块候选，DSpark 再加入轻量位置依赖与验证预算控制 |
-| 无额外草稿器 | N-gram、后缀匹配 | 从已有文本检索相似片段，取其后续 token |
-| 无额外草稿器 | Draft & Verify、Lookahead | 复用目标模型的跳层路径或迭代计算来构造候选 |
+<table align="center">
+<thead>
+<tr>
+<th>大类</th>
+<th>方案</th>
+<th>候选从哪里来</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>有学习型草稿器</td>
+<td>独立 Draft Model</td>
+<td>用一份较小的自回归模型逐 token 起草</td>
+</tr>
+<tr>
+<td>有学习型草稿器</td>
+<td>Medusa、MTP</td>
+<td>用接在目标模型上的预测头或预测模块起草</td>
+</tr>
+<tr>
+<td>有学习型草稿器</td>
+<td>EAGLE 系列</td>
+<td>轻量网络利用目标模型特征提出后续候选</td>
+</tr>
+<tr>
+<td>有学习型草稿器</td>
+<td>DFlash、DSpark</td>
+<td>一次主干前向提出一块候选，DSpark 再加入轻量位置依赖与验证预算控制</td>
+</tr>
+<tr>
+<td>无额外草稿器</td>
+<td>N-gram、后缀匹配</td>
+<td>从已有文本检索相似片段，取其后续 token</td>
+</tr>
+<tr>
+<td>无额外草稿器</td>
+<td>
+
+Draft & Verify、Lookahead
+
+</td>
+<td>复用目标模型的跳层路径或迭代计算来构造候选</td>
+</tr>
+</tbody>
+</table>
 
 按来源分组之后，还可以问**草稿是逐步生成，还是一次提出多个位置**。这个区别决定了起草要等几次前向。下面先看不需要额外草稿器的两种做法，再看学习型草稿器怎样处理位置之间的依赖。
 
@@ -112,10 +175,12 @@ Medusa 在共享隐藏状态上增加多个未来位置预测头。各头共享�
 
 候选会组织成一棵经过筛选的树。验证时，Tree Attention 让每个节点只读取自己的祖先，避免混用不同分支的上文。Medusa 的 typical acceptance 有自己的接受策略，不能直接套用第二节的分布保持证明。[Medusa 论文](https://arxiv.org/abs/2401.10774)
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 590px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：Medusa 共享主干隐藏状态和多个预测头"><img width="590" height="486" src="../public/images/figures/speculative-decoding-guide-02.png" alt="Medusa 共享主干隐藏状态和多个预测头" loading="lazy" /></button>
   <figcaption>Medusa 多头预测与候选组合。来源：<a href="https://github.com/FasterDecoding/Medusa">Medusa 项目</a>。</figcaption>
 </figure>
+</div>
 
 ### MTP：把前一预测深度的表示接入下一深度
 
@@ -125,10 +190,12 @@ $$
 z_i^k=M_k[\mathrm{RMSNorm}(h_i^{k-1});\mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k}))],
 \qquad h^k=\mathrm{TRM}_k(z^k).
 $$
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 710px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V3 MTP 模块的深度与 Token 索引"><img width="710" height="436" src="../public/diagrams/speculative-mtp-depth.svg" alt="DeepSeek-V3 MTP 模块的深度与 Token 索引" loading="lazy" /></button>
   <figcaption>固定位置 i，额外预测深度 k 将目标推进到 t_(i+k+1)。依据 <a href="https://arxiv.org/html/2412.19437v2#S2.SS2">DeepSeek-V3 §2.2</a>。</figcaption>
 </figure>
+</div>
 
 MTP 模块与主模型共享嵌入和输出头。训练时接入的是真实 token，起草时接入的是候选 token。草稿越长，越多位置会依赖先前的预测，接受长度和额外计算需要一起测量。
 
@@ -136,17 +203,21 @@ MTP 模块与主模型共享嵌入和输出头。训练时接入的是真实 tok
 
 原始 EAGLE 的轻量模块在目标模型的特征空间里往前预测。只知道上一位置的特征时，下一个 token 仍可能走向不同分支。EAGLE 把已经选中的 token 也传给草稿器，让预测沿实际选中的分支继续。[EAGLE 论文](https://arxiv.org/abs/2401.15077)
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 800px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：EAGLE 论文比较四种草稿生成机制"><img width="800" height="362" src="../public/images/figures/speculative-decoding-guide-04.png" alt="EAGLE 论文比较四种草稿生成机制" loading="lazy" /></button>
   <figcaption>Speculative Sampling、Lookahead、Medusa 与原始 EAGLE 的机制对照。图中附带的 Lookahead 注释应结合前文的 Jacobi 迭代理解；它仍运行目标网络。来源：<a href="https://arxiv.org/html/2401.15077v3#S3">EAGLE 原论文</a>。</figcaption>
 </figure>
+</div>
 
 例如已确认前缀是「I love」，目标模型下一步采样出 cats。草稿器拿到 love 对应的特征和已经选中的 cats，预测 cats 对应的特征，再提出后续候选 eat。这样，草稿器即使没有目标模型算出的 cats 特征，也知道续写应当沿 cats 这条分支走。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 700px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：EAGLE 偏移 Token 与预测特征的对应关系"><img width="700" height="438" src="../public/diagrams/speculative-eagle-shift.svg" alt="EAGLE 偏移 Token 与预测特征的对应关系" loading="lazy" /></button>
   <figcaption>原始 EAGLE 的偏移条件与两步草稿示例；一条分支只展示索引关系，实际实现可生成树形候选。</figcaption>
 </figure>
+</div>
 
 ### DFlash / DSpark：并行主干与轻量位置依赖
 
@@ -154,10 +225,12 @@ MTP 模块与主模型共享嵌入和输出头。训练时接入的是真实 tok
 
 DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一个候选修正后一个位置。它还预测候选被接受的概率，让调度器决定要验证多长的前缀。[DSpark](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dspark/)
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：DSpark 并行块串行修正与前缀调度"><img width="760" height="548" src="../public/images/figures/speculative-decoding-guide-06.png" alt="DSpark 并行块串行修正与前缀调度" loading="lazy" /></button>
   <figcaption>并行块提供初始 Logits，轻量顺序修正建立位置依赖，调度器选择送入目标模型的候选前缀。来源：<a href="https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dspark/">DSpark / Speculators</a>。</figcaption>
 </figure>
+</div>
 
 ## 五、上线时怎么验证正确性和收益？
 
@@ -165,12 +238,32 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 比较性能时，固定目标模型、硬件、解码参数和负载，先看每次目标前向平均提交多少 token，再拆起草耗时、验证耗时、吞吐、尾延迟和显存峰值：
 
-| 观察结果 | 优先检查 |
-| --- | --- |
-| 接受率高，生成仍慢 | 草稿网络或调度开销是否过高 |
-| 草稿变长，收益下降 | 后段候选能否通过，以及验证是否算了太多最终会丢弃的位置 |
-| QPS 升高，收益下降 | 普通解码是否已充分利用 GPU，以及验证候选是否挤占了 batch 容量 |
-| 显存增加明显 | 草稿缓存、候选 KV、验证工作区和 CUDA Graph 缓冲区 |
+<table align="center">
+<thead>
+<tr>
+<th>观察结果</th>
+<th>优先检查</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>接受率高，生成仍慢</td>
+<td>草稿网络或调度开销是否过高</td>
+</tr>
+<tr>
+<td>草稿变长，收益下降</td>
+<td>后段候选能否通过，以及验证是否算了太多最终会丢弃的位置</td>
+</tr>
+<tr>
+<td>QPS 升高，收益下降</td>
+<td>普通解码是否已充分利用 GPU，以及验证候选是否挤占了 batch 容量</td>
+</tr>
+<tr>
+<td>显存增加明显</td>
+<td>草稿缓存、候选 KV、验证工作区和 CUDA Graph 缓冲区</td>
+</tr>
+</tbody>
+</table>
 
 如果接受长度已经够用，继续加大草稿器未必划算。可以优先减少低收益验证，或者让起草和校验少等一会儿。
 
@@ -184,10 +277,12 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 对单条请求，传统流程是 **起草候选块 → 验证并提交 → 下一轮起草**。目标模型要等当前候选，下一轮起草又要等已确认的前缀。DFlash 缩短的是起草阶段本身，下面的做法减少的是两个阶段之间的等待。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：传统串行 Draft Verify 与跨阶段重叠时序对比"><img width="780" height="393" src="../public/diagrams/speculative-draft-verify-overlap.svg" alt="传统串行 Draft Verify 与跨阶段重叠时序对比" loading="lazy" /></button>
   <figcaption>目标验证当前草稿时，草稿器按候选前缀继续生成。只有该前缀通过验证，后续草稿才可复用。</figcaption>
 </figure>
+</div>
 
 [PEARL](https://arxiv.org/abs/2408.11850)利用了两个可以提前执行的位置：
 
@@ -202,11 +297,28 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 权重切换和候选被拒绝都会影响 KV Cache。各自影响的状态如下。
 
-| 事件 | 要重新处理哪些状态 |
-| --- | --- |
-| 目标模型拒绝候选 | 回滚不再属于已确认前缀的 Draft / Target 候选状态，保留匹配的前缀 |
-| 草稿器切换权重版本 | 若更新影响生成 KV 的投影或上游隐藏状态，对应旧草稿 KV 不能直接当成新版本的 KV。通常从已确认前缀重算，或让在途请求继续用旧版本 |
-| 只更新输出头 | 如果生成各层 KV 的路径都没变，之前的草稿 KV 仍可复用。新的候选分布按新头重新计算 |
+<table align="center">
+<thead>
+<tr>
+<th>事件</th>
+<th>要重新处理哪些状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>目标模型拒绝候选</td>
+<td>回滚不再属于已确认前缀的 Draft / Target 候选状态，保留匹配的前缀</td>
+</tr>
+<tr>
+<td>草稿器切换权重版本</td>
+<td>若更新影响生成 KV 的投影或上游隐藏状态，对应旧草稿 KV 不能直接当成新版本的 KV。通常从已确认前缀重算，或让在途请求继续用旧版本</td>
+</tr>
+<tr>
+<td>只更新输出头</td>
+<td>如果生成各层 KV 的路径都没变，之前的草稿 KV 仍可复用。新的候选分布按新头重新计算</td>
+</tr>
+</tbody>
+</table>
 
 只更新草稿器时，目标模型权重和已确认前缀仍相同，目标 KV 可以继续复用。尚未验证的候选仍要使用它**被提出时的实际分布**。工程上可以为在途请求固定版本，也可以在一轮结束后切换版本，再重建受影响的缓存。评估在线更新时，把权重同步与缓存重建的耗时一起算进去。
 

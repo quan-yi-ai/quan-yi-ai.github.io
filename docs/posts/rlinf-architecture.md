@@ -24,19 +24,50 @@ lastUpdated: false
 
 沿这次更新看组件分工：Runner 推进任务生命周期，WorkerGroup 启动并管理一组 Worker，ComponentPlacement 决定它们在哪些设备上运行。轨迹经 Channel 交给下游，训练端与推理端的模型状态衔接由 Hybrid Engine 等后端组件支持。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="760" height="475" src="../public/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button>
   <figcaption>配置定义资源和任务，Runner 组织执行阶段，WorkerGroup 与 Channel 承载分布式计算及数据路径。</figcaption>
 </figure>
+</div>
 
 一个有用的阅读框架是将系统分成四层：
 
-| 层次 | 代表组件 | 核心问题 |
-| --- | --- | --- |
-| 任务配置 | Hydra YAML、`rlinf/config.py` | 这一任务允许哪些算法、模型和部署组合？ |
-| 生命周期控制 | Runner | 何时启动 Rollout、何时计算 Reward、何时更新 Actor？ |
-| 执行与放置 | Cluster、Placement、WorkerGroup | 哪些 Worker 在哪些 GPU / 节点运行？ |
-| 数据和计算 | Channel、Actor、Rollout、Hybrid Engine | Trajectory 怎样传输？训练权重怎样更新到推理端？ |
+<table align="center">
+<thead>
+<tr>
+<th>层次</th>
+<th>代表组件</th>
+<th>核心问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>任务配置</td>
+<td>
+
+Hydra YAML、`rlinf/config.py`
+
+</td>
+<td>这一任务允许哪些算法、模型和部署组合？</td>
+</tr>
+<tr>
+<td>生命周期控制</td>
+<td>Runner</td>
+<td>何时启动 Rollout、何时计算 Reward、何时更新 Actor？</td>
+</tr>
+<tr>
+<td>执行与放置</td>
+<td>Cluster、Placement、WorkerGroup</td>
+<td>哪些 Worker 在哪些 GPU / 节点运行？</td>
+</tr>
+<tr>
+<td>数据和计算</td>
+<td>Channel、Actor、Rollout、Hybrid Engine</td>
+<td>Trajectory 怎样传输？训练权重怎样更新到推理端？</td>
+</tr>
+</tbody>
+</table>
 
 不要把每层都归结为 Ray 的功能。Ray 负责部分分布式执行与资源管理，而 RLinf 自己定义了 RL 任务生命周期、Batch Schema、Channel 和后端适配语义。
 
@@ -105,10 +136,12 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 训练引擎和推理引擎并不一定使用相同的并行拓扑。例如 Megatron 的 TP/PP/EP 分片与 SGLang/vLLM 的推理布局可能不同；即使参数数值相同，<strong>参数名、张量形状、Shard 和目标 Rank 的映射关系</strong>仍需要明确。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 权重同步数据流"><img width="710" height="436" src="../public/diagrams/rlinf-weight-sync.svg" alt="RLinf 训练权重分片、转换、Rollout Engine 更新的流程" loading="lazy" /></button>
   <figcaption>权重同步的核心不是发起一次复制，而是跨训练与推理数据布局正确映射、传输和应用模型版本。</figcaption>
 </figure>
+</div>
 
 典型问题包括：训练侧的 Shard 如何聚合或分桶；Rollout 侧采用何种 TP/PP；更新期间旧模型是否仍在生成；何时允许下一批 Rollout 使用新策略；以及共置部署时是否需要 Offload / Onload。
 

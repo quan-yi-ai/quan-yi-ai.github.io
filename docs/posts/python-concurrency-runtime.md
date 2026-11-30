@@ -24,17 +24,48 @@ lastUpdated: false
 
 <strong>并发（Concurrency）</strong> 关注多个任务在一段时间内交替推进；<strong>并行（Parallelism）</strong> 关注多个计算在同一时刻真正运行。一个事件循环可以在单线程中并发处理多个网络请求，但并不会因此让一段纯 Python CPU 密集型循环占用多个 CPU Core。
 
-| 场景 | 核心开销 | 常见策略 |
-| --- | --- | --- |
-| 同时等待多个 HTTP / Socket 请求 | I/O 等待 | `asyncio`、异步网络库 |
-| 调用可能释放 GIL 的 C 扩展或执行阻塞 I/O | 执行与 I/O 调度 | Thread / ThreadPool |
-| 大量纯 Python CPU 运算（传统带 GIL 构建） | CPU 执行 | 多进程、原生代码、可并行后端 |
-| 长期维护模型与业务状态的服务 | 状态与生命周期 | 进程、线程、Actor 或服务组件 |
+<table align="center">
+<thead>
+<tr>
+<th>场景</th>
+<th>核心开销</th>
+<th>常见策略</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>同时等待多个 HTTP / Socket 请求</td>
+<td>I/O 等待</td>
+<td>
 
+`asyncio`、异步网络库
+
+</td>
+</tr>
+<tr>
+<td>调用可能释放 GIL 的 C 扩展或执行阻塞 I/O</td>
+<td>执行与 I/O 调度</td>
+<td>Thread / ThreadPool</td>
+</tr>
+<tr>
+<td>大量纯 Python CPU 运算（传统带 GIL 构建）</td>
+<td>CPU 执行</td>
+<td>多进程、原生代码、可并行后端</td>
+</tr>
+<tr>
+<td>长期维护模型与业务状态的服务</td>
+<td>状态与生命周期</td>
+<td>进程、线程、Actor 或服务组件</td>
+</tr>
+</tbody>
+</table>
+
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Python 并发模型对比"><img width="710" height="359" src="../public/diagrams/python-concurrency-comparison.svg" alt="asyncio、线程和多进程的执行与隔离方式" loading="lazy" /></button>
   <figcaption>不同工具所管理的是不同层次：事件循环、操作系统线程与独立进程。</figcaption>
 </figure>
+</div>
 
 ## 二、asyncio：单线程如何处理多个等待中的任务？
 
@@ -64,10 +95,12 @@ asyncio.run(main())
 
 `await` 等待尚未就绪的 I/O 或其他可等待对象时，当前协程可以挂起。事件循环随即调度其他就绪任务；原任务收到完成通知后再继续。如果结果已经就绪，`await` 可以直接返回，当前任务未必会让出执行权。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Event Loop 调度图"><img width="620" height="313" src="../public/diagrams/python-event-loop-flow.svg" alt="Event Loop 在 I/O 等待期间调度其他协程执行" loading="lazy" /></button>
   <figcaption>这里的并发来自等待期间切换任务，而不是在一个线程中同时执行两段 Python 字节码。</figcaption>
 </figure>
+</div>
 
 一个重要的细节是：**`async def` 里的代码并不会自动非阻塞**。如果在异步函数里调用 `time.sleep(2)` 或执行耗时的同步计算，就会堵住运行它的事件循环线程。应将其替换为异步 I/O，或适当移交线程池/进程池。
 
@@ -119,10 +152,12 @@ async def main():
 asyncio.run(main())
 ```
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Python TaskGroup 结构化并发图"><img width="650" height="328" src="../public/diagrams/python-structured-concurrency.svg" alt="TaskGroup 子任务生命周期、错误传播和取消机制" loading="lazy" /></button>
   <figcaption>结构化并发关注的是任务所属范围与异常处理，不只是让几个函数同时启动。</figcaption>
 </figure>
+</div>
 
 ## 四、GIL 限制了什么，又没有限制什么？
 
@@ -132,10 +167,12 @@ CPython 会先把 Python 源码编译成字节码，再由解释器执行。理�
 
 但 GIL 并不是“线程完全没有用”的意思。线程等待 Socket、磁盘 I/O 时可以让其他线程运行；某些原生扩展进行计算时也会释放 GIL，使多个线程有机会真正并行。PyTorch、NumPy 的部分操作还可能使用自身的原生线程池或设备端并行执行。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Python GIL 与进程并行图"><img width="650" height="328" src="../public/diagrams/python-gil-execution.svg" alt="传统带 GIL 的 CPython 线程与多进程并行的区别" loading="lazy" /></button>
   <figcaption>GIL 的作用范围与具体 Python 构建有关；多进程拥有独立解释器与内存空间。</figcaption>
 </figure>
+</div>
 
 <strong>版本边界：</strong> Python 3.13 起已有可选的 free-threaded CPython 构建，它与传统带 GIL 的构建在并行能力与兼容性方面不同。因此，“所有 Python 线程都不可能并行运行 Python 代码”不再是无需限定的普遍结论。
 
@@ -187,13 +224,42 @@ if __name__ == "__main__":
 
 但多进程会引入进程启动、数据序列化、IPC、对象复制与内存占用等成本；小任务可能因为这些开销反而更慢。不同操作系统和 Python 版本的默认进程启动方式也有区别，因此示例采用 `if __name__ == "__main__":` 保护入口。
 
-| 维度 | 线程池 | 进程池 |
-| --- | --- | --- |
-| 地址空间 | 同一进程内共享 | 默认相互隔离 |
-| 数据传递 | 可共享对象，需同步 | 通常经 IPC、序列化或显式共享内存 |
-| 传统 CPython 纯 Python CPU 任务 | 易受 GIL 限制 | 可以在多核并行执行 |
-| 启动与管理开销 | 通常较低 | 通常较高 |
-| 适合的工作负载 | 阻塞 I/O、原生扩展等 | 可分割的 CPU 密集任务 |
+<table align="center">
+<thead>
+<tr>
+<th>维度</th>
+<th>线程池</th>
+<th>进程池</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>地址空间</td>
+<td>同一进程内共享</td>
+<td>默认相互隔离</td>
+</tr>
+<tr>
+<td>数据传递</td>
+<td>可共享对象，需同步</td>
+<td>通常经 IPC、序列化或显式共享内存</td>
+</tr>
+<tr>
+<td>传统 CPython 纯 Python CPU 任务</td>
+<td>易受 GIL 限制</td>
+<td>可以在多核并行执行</td>
+</tr>
+<tr>
+<td>启动与管理开销</td>
+<td>通常较低</td>
+<td>通常较高</td>
+</tr>
+<tr>
+<td>适合的工作负载</td>
+<td>阻塞 I/O、原生扩展等</td>
+<td>可分割的 CPU 密集任务</td>
+</tr>
+</tbody>
+</table>
 
 <span id="七、实践中的选择准则" aria-hidden="true"></span>
 

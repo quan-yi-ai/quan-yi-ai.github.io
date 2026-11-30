@@ -22,19 +22,38 @@ TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《T
 
 [TransferQueue](https://github.com/Ascend/TransferQueue) 的两项重构分别对应这两步：Rust Controller 处理高频元数据请求，PayloadTransfer 为 SimpleStorage 提供可替换的传输接口。下文先看控制面为什么受限，再讨论语言选型和数据面接口各自解决什么问题。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="790" height="367" src="../public/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue 控制面与数据面两条重构路线的架构图" /></button>
   <figcaption>同一条数据管道中，控制元数据的流转与 Tensor Payload 的传输不是同一件事。</figcaption>
 </figure>
+</div>
 
 ## 一　TransferQueue 的控制面与数据面
 
 系统里有两类容易混淆的流量：
 
-| 路径 | 传递什么 | 关注什么 |
-| --- | --- | --- |
-| 控制面（Controller） | 样本就绪状态、索引、批次元数据、消费状态、KV 元数据请求等 | 高频 RPC、状态更新、并发调度、编码和尾延迟 |
-| 数据面（Storage） | Tensor、字符串等实际字段值 | 传输吞吐、内存布局、缓冲区生命周期、跨节点复制 |
+<table align="center">
+<thead>
+<tr>
+<th>路径</th>
+<th>传递什么</th>
+<th>关注什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>控制面（Controller）</td>
+<td>样本就绪状态、索引、批次元数据、消费状态、KV 元数据请求等</td>
+<td>高频 RPC、状态更新、并发调度、编码和尾延迟</td>
+</tr>
+<tr>
+<td>数据面（Storage）</td>
+<td>Tensor、字符串等实际字段值</td>
+<td>传输吞吐、内存布局、缓冲区生命周期、跨节点复制</td>
+</tr>
+</tbody>
+</table>
 
 按照 [Rust Controller RFC #220](https://github.com/Ascend/TransferQueue/issues/220) 的描述，Ray 的主要作用是启动、发现和配置 Controller Actor；Controller 客户端与存储组件取得 Endpoint 后，运行时的元数据 RPC 可以直接经 ZMQ 通信。存储后端则在另一条路径上移动实际 Payload。
 
@@ -76,10 +95,12 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 下面只用三个活跃样本说明映射。位图按 row 0、1、2 展开，不表示机器字的高低位顺序；真实实现还会合并本次请求需要的多个字段状态。
 
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系"><img width="760" height="421" src="../public/diagrams/controller-dense-row-bitset.svg" alt="稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系" loading="lazy" /></button>
   <figcaption>逻辑索引与状态槽位分开后，可以围绕活跃 Row 维护位图；候选样本还要排除当前任务已消费的项。</figcaption>
 </figure>
+</div>
 
 理解这组性能结果的关键在于：<strong>如果新旧实现的数据结构、编解码与并发模型都不同，就不能把全部收益归因于“语言从 Python 换成 Rust”。</strong>
 
@@ -87,10 +108,30 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 [PR #223](https://github.com/Ascend/TransferQueue/pull/223) 已于 2026 年 11 月 25 日合入（提交 `72f9672232c6`），Rust Controller 仍为显式启用的可选后端。其描述提供了 Controller-only ZMQ Metadata RPC 的测试结果。在其报告的 <strong>128 并发连接、Mixed Profile、Closed-loop</strong> 场景下：
 
-| 索引场景 | Python Controller | Rust Controller | 报告的吞吐提升 |
-| --- | ---: | ---: | ---: |
-| Dense，index span = 4,096 | 1,917 req/s | 65,819 req/s | 34.3× |
-| Sparse，index span = 262,144 | 158 req/s | 66,786 req/s | 421.6× |
+<table align="center">
+<thead>
+<tr>
+<th>索引场景</th>
+<th align="right">Python Controller</th>
+<th align="right">Rust Controller</th>
+<th align="right">报告的吞吐提升</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dense，index span = 4,096</td>
+<td align="right">1,917 req/s</td>
+<td align="right">65,819 req/s</td>
+<td align="right">34.3×</td>
+</tr>
+<tr>
+<td>Sparse，index span = 262,144</td>
+<td align="right">158 req/s</td>
+<td align="right">66,786 req/s</td>
+<td align="right">421.6×</td>
+</tr>
+</tbody>
+</table>
 
 该测试使用 Xeon 6986P-C，将 Controller 固定到 4 个物理核，8 个负载进程放在同一 NUMA 节点的另外 8 个核上；活跃样本为 4,096、字段为 16、Batch Size 为 32，预热 10 秒后测量 30 秒。
 
@@ -104,11 +145,36 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 三种语言的讨论应该落到真实的组件边界，而不是做脱离工作负载的排行榜。
 
-| 维度 | Python | C++ | Rust |
-| --- | --- | --- | --- |
-| 典型优势 | RL 生态、Ray 集成、快速试验 | 原生库生态、硬件/通信接口、成熟性能工程工具链 | 原生执行、所有权系统、并发状态管理 |
-| 需要关注 | CPU 热路径、对象与序列化开销、GIL 适用边界 | 内存与资源生命周期、并发安全维护成本 | 学习曲线、绑定/构建复杂度、异步与跨语言交互 |
-| 本案例中的角色 | 已存在的 Controller / Actor 外壳 | 值得作为选型对照，但没有同条件 Controller Benchmark | PR 中的原生 Controller 热路径 |
+<table align="center">
+<thead>
+<tr>
+<th>维度</th>
+<th>Python</th>
+<th>C++</th>
+<th>Rust</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>典型优势</td>
+<td>RL 生态、Ray 集成、快速试验</td>
+<td>原生库生态、硬件/通信接口、成熟性能工程工具链</td>
+<td>原生执行、所有权系统、并发状态管理</td>
+</tr>
+<tr>
+<td>需要关注</td>
+<td>CPU 热路径、对象与序列化开销、GIL 适用边界</td>
+<td>内存与资源生命周期、并发安全维护成本</td>
+<td>学习曲线、绑定/构建复杂度、异步与跨语言交互</td>
+</tr>
+<tr>
+<td>本案例中的角色</td>
+<td>已存在的 Controller / Actor 外壳</td>
+<td>值得作为选型对照，但没有同条件 Controller Benchmark</td>
+<td>PR 中的原生 Controller 热路径</td>
+</tr>
+</tbody>
+</table>
 
 <strong>上述测试不能证明 Rust 在相同工作负载下比 C++ 更快。</strong> 它只能说明 TransferQueue 选择了 Rust 作为该控制面重构方案的一部分，以及这一实现组合在 PR 测试条件下报告了怎样的性能。
 

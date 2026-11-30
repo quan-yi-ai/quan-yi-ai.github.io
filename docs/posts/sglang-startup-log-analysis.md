@@ -28,10 +28,12 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 启动不仅是加载一份模型权重，还包括解析配置、创建 Worker、初始化分布式上下文、分配 KV Cache、执行 Graph Capture、初始化调度和 HTTP 接口。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 730px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 启动阶段图"><img width="730" height="437" src="../public/diagrams/sglang-startup-stages.svg" alt="SGLang 配置、Distributed、权重、KV Cache、CUDA Graph 和 HTTP 服务初始化" /></button>
   <figcaption>启动阶段之间存在依赖，但细节和顺序受版本、执行后端与功能开关影响。</figcaption>
 </figure>
+</div>
 
 可以粗略将运行时职责分为三部分：Tokenizer Manager 处理请求进入和 Token 编解码等工作；Scheduler 负责请求调度、Batch 与相关模型执行管理；Detokenizer Manager 负责生成结果的解码与输出。并不是每个日志行都能直接对应一个独立的 OS 进程或一个固定组件。
 
@@ -49,13 +51,62 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 本次日志中有以下参数：
 
-| 参数 | 日志中的值 | 影响 |
-| --- | --- | --- |
-| `mem_fraction_static` | 0.874 | 控制部分静态显存预留的资源预算 |
-| `context_len` | 40960 | 模型配置与运行时约束下的上下文长度 |
-| `chunked_prefill_size` | 2048 | Chunked Prefill 切分规模 |
-| `max_running_requests` | 3001 | 调度层的配置上限，不等于 GPU 真能同时容纳这么多长请求 |
-| `schedule_policy` | fcfs | 采用的请求调度策略 |
+<table align="center">
+<thead>
+<tr>
+<th>参数</th>
+<th>日志中的值</th>
+<th>影响</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+
+`mem_fraction_static`
+
+</td>
+<td>0.874</td>
+<td>控制部分静态显存预留的资源预算</td>
+</tr>
+<tr>
+<td>
+
+`context_len`
+
+</td>
+<td>40960</td>
+<td>模型配置与运行时约束下的上下文长度</td>
+</tr>
+<tr>
+<td>
+
+`chunked_prefill_size`
+
+</td>
+<td>2048</td>
+<td>Chunked Prefill 切分规模</td>
+</tr>
+<tr>
+<td>
+
+`max_running_requests`
+
+</td>
+<td>3001</td>
+<td>调度层的配置上限，不等于 GPU 真能同时容纳这么多长请求</td>
+</tr>
+<tr>
+<td>
+
+`schedule_policy`
+
+</td>
+<td>fcfs</td>
+<td>采用的请求调度策略</td>
+</tr>
+</tbody>
+</table>
 
 启动时还检测到了模型对应的 Reasoning / Tool Parser 配置，使后续服务能够处理适当的生成与解析语义。
 
@@ -98,10 +149,12 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 也就是说，日志记录的 K 与 V Cache 各约 <strong>12.82 GB</strong>，合计约 <strong>25.64 GB</strong>；与权重的 1.18 GB 相比，KV Cache 占了明显更大的显存比例。
 
+<div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 630px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 显存账本"><img width="630" height="279" src="../public/diagrams/sglang-gpu-budget.svg" alt="日志中模型权重、KV Cache K/V 和其他显存资源的占用关系" loading="lazy" /></button>
   <figcaption>数字来自这次 RTX 5090 启动记录，不是 SGLang 通用的显存划分比例。</figcaption>
 </figure>
+</div>
 
 ### 240120 个 Token 等于 240120 个并发请求吗？
 
@@ -175,14 +228,51 @@ export HF_HUB_OFFLINE=1
 
 ## 八、看到这些日志时，应该怎么判断？
 
-| 日志现象 | 优先检查 | 不应立刻下的结论 |
-| --- | --- | --- |
-| Attention Backend 自动选择 | 实际设备与后端支持 | 所有版本都使用相同 Backend |
-| `lm_head.weight` 缺失提示 | 是否 Shared / Tied Weights | 任何缺失权重都可忽略 |
-| KV Cache 容量较大 | KV Token 数、剩余显存 | 请求并发数必然等于 Cache Token 数 |
-| CUDA Graph Capture 较慢 | Captured Shapes / Warmup 配置 | 所有模型启动都会同样慢 |
-| HF 网络请求超时 | 本地缓存完整性和离线配置 | 模型本体一定损坏 |
-| HTTP Server 已监听 | 模型执行健康检查 | 服务已经能正确处理所有推理请求 |
+<table align="center">
+<thead>
+<tr>
+<th>日志现象</th>
+<th>优先检查</th>
+<th>不应立刻下的结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Attention Backend 自动选择</td>
+<td>实际设备与后端支持</td>
+<td>所有版本都使用相同 Backend</td>
+</tr>
+<tr>
+<td>
+
+`lm_head.weight` 缺失提示
+
+</td>
+<td>是否 Shared / Tied Weights</td>
+<td>任何缺失权重都可忽略</td>
+</tr>
+<tr>
+<td>KV Cache 容量较大</td>
+<td>KV Token 数、剩余显存</td>
+<td>请求并发数必然等于 Cache Token 数</td>
+</tr>
+<tr>
+<td>CUDA Graph Capture 较慢</td>
+<td>Captured Shapes / Warmup 配置</td>
+<td>所有模型启动都会同样慢</td>
+</tr>
+<tr>
+<td>HF 网络请求超时</td>
+<td>本地缓存完整性和离线配置</td>
+<td>模型本体一定损坏</td>
+</tr>
+<tr>
+<td>HTTP Server 已监听</td>
+<td>模型执行健康检查</td>
+<td>服务已经能正确处理所有推理请求</td>
+</tr>
+</tbody>
+</table>
 
 ## 九、总结：把日志当作资源与状态转换的证据
 
