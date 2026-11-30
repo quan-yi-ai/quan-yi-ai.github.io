@@ -8,7 +8,7 @@
 - <strong>[SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache](./sglang-startup-log-analysis.md)</strong> — 基于一次真实单卡启动记录，拆解权重、KV Pool、Graph 与离线加载排障。
 - <strong>[多模态文生图性能基准：如何测量 AR、DiT 与 VAE？](./multimodal-generation-benchmark.md)</strong> — 分阶段 Profiler、负载 Sweep、端到端延迟与可复现 A/B 测试。
 - <strong>[RL-Kernel：MoE Router 的训推数值一致性如何验证？](./rlkernel-moe-router-consistency.md)</strong> — 确定性、Batch 不变性、CPU Oracle 与跨引擎首差分定位。
-- <strong>[投机解码：从无损验证到 EAGLE、MTP 与并行草稿](./speculative-decoding-guide.md)</strong> — 接受/拒绝采样、草稿器设计和性能模型。
+- <strong>[投机解码如何加速 LLM 生成？](./speculative-decoding-guide.md)</strong> — 接受/拒绝采样、草稿器设计和性能模型。
 - <strong>[图解 PyTorch 编译器：从 Dynamo 到 Inductor 与 Triton](./pytorch-compiler-illustrated.md)</strong> — FX Graph、Guard、AOTAutograd、融合与 CUDA Graph。
 - <strong>[RL 训练状态卸载：从 TMS 到 Selective CPU Offload](./gpu-memory-vmm-tms-offload.md)</strong> — Megatron Flat Buffer、优化器状态、CPU View 与恢复正确性。
 - <strong>[Agentic RL Infrastructure：从单轮 Rollout 到多轮环境交互](./agentic-rl-infrastructure.md)</strong> — 工具调用、轨迹长尾、异步采样和 Staleness。

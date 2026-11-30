@@ -1,5 +1,5 @@
 ---
-title: 投机解码：从无损验证到 EAGLE、MTP 与并行草稿
+title: 投机解码如何加速 LLM 生成？
 description: 解释投机解码怎样批量验证候选 token、保持目标分布，以及草稿器的分类、阶段重叠和在线更新。
 sidebar: false
 aside: right
@@ -11,10 +11,12 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="speculative-decoding" tabindex="-1">投机解码：从无损验证到 EAGLE、MTP 与并行草稿</h1>
+  <h1 id="speculative-decoding" tabindex="-1">投机解码如何加速 LLM 生成？</h1>
 </div>
 
-CPU 执行到条件分支时，可以先猜走哪条路，提前执行预测路径上的指令。等分支结果确定，再提交正确路径，或丢弃猜错的工作。**先猜，再决定能不能提交**，就是这里借用的思路。
+LLM 逐 token 生成时，下一步要等当前 token 确定后才能开始。想让生成更快，能不能在结果还没确定时，先把后面几步的工作提前做一部分？
+
+CPU 遇到条件分支时就用了这个思路：先预测走哪条路径并提前执行，等实际分支确定后，再提交正确路径上的指令，丢弃走错路径的工作。
 
 <figure class="asb-figure">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 分支投机示意"><img width="780" height="128" src="../public/diagrams/speculative-cpu-analogy.svg" alt="CPU 先预测和执行分支，解析分支后提交正确路径或丢弃错误路径" loading="lazy" /></button>
@@ -22,9 +24,9 @@ CPU 执行到条件分支时，可以先猜走哪条路，提前执行预测路�
 
 ## 一、草稿与验证：加速的基本结构
 
-普通自回归解码要先确定当前 token，才能计算下一个 token 的分布。投机解码先用成本较低的方法提出一段候选，再由目标模型在一次前向中为多个候选位置计算分布。候选前缀通过验证时，一次目标模型前向就可能提交多个 token。
+投机解码（Speculative Decoding）把这条思路用到 token 生成：先用成本较低的方法提出一段候选，这一步叫 **Draft**。有了候选序列，目标模型就能用一次带因果 mask 的前向，为多个候选位置计算各自的分布，这一步叫 **Verify**。
 
-设目标模型的下一个 token 分布为 $p(\cdot)$，草稿来源给出的候选分布为 $q(\cdot)$。Draft 先提出候选，Target 根据每个候选前缀计算相应位置的目标分布，验证规则再决定哪些 token 可以提交、何时需要校正。草稿可以来自小模型，也可以来自匹配历史文本等方法。下一节的证明以能取得实际提议分布的经典随机采样为例。
+例如草稿提出 A、B、C。目标模型可以在一次前向中算出验证这些位置所需的分数，但仍按顺序决定提交到哪里。如果 A 通过、B 被拒绝，就提交 A 并在 B 的位置做校正。C 是在假设 B 成立的前缀上算出来的，这时要丢弃。如果三个候选都通过，就能用一次目标模型前向提交多个 token。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大投机解码 Draft Verify 流程"><img width="960" height="600" src="../public/diagrams/speculative-verify.svg" alt="轻量 Draft 提议 Token，目标模型并行验证并决定接受或拒绝" /></button>
@@ -35,7 +37,7 @@ CPU 执行到条件分支时，可以先猜走哪条路，提前执行预测路�
 
 ## 二、无损性：为什么 Draft 分布不同也能保持目标分布？
 
-以标准随机采样的一个候选 Token $x\sim q$ 为例，经典 Speculative Sampling 会以
+设目标模型的下一 token 分布为 $p(\cdot)$，草稿实际使用的提议分布为 $q(\cdot)$。对于候选 $x\sim q$，经典 Speculative Sampling 会以
 
 
 $$
