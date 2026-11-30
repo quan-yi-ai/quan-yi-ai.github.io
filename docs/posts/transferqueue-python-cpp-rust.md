@@ -12,7 +12,7 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">从 TransferQueue 重构理解 Python、C++ 与 Rust</h1>
-  <p class="asb-story-subtitle">从 RL 数据管道的控制面、数据面到编程语言选型</p>
+  <p class="asb-story-subtitle"><strong>从 RL 数据管道的控制面、数据面到编程语言选型</strong></p>
   <p class="asb-story-deck">为什么一个以 Python 为主的 RL 数据基础设施，会考虑用 Rust 重构高频控制路径，并为 SimpleStorage 引入可插拔的传输层？关键不只是语言运行速度，而是瓶颈位置、状态表示与模块边界。</p>
 </div>
 
