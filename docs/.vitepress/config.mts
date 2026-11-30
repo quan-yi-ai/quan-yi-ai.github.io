@@ -5,7 +5,24 @@ export default defineConfig({
   title: 'AI Systems & Beyond',
   description: 'Exploring Artificial Intelligence, Systems, and Beyond.',
   cleanUrls: true,
-  markdown: { math: true },
+  markdown: {
+    math: true,
+    config(md) {
+      // GitHub resolves article links from docs/posts. VitePress serves public files at the site root.
+      md.core.ruler.after('inline', 'article_repository_paths', state => {
+        const rewriteHtml = (html: string) => html
+          .replace(/(\bsrc=")\.\.\/public\/((?:diagrams|images)\/[^"]+)"/g, '$1/$2"')
+          .replace(/(\bhref=")\.\/([a-z0-9-]+)\.md(?=["#])/g, (_, attr, name) =>
+            attr + (name === 'index' ? '/posts/' : '/posts/' + name))
+        for (const token of state.tokens) {
+          if (token.type === 'html_block') token.content = rewriteHtml(token.content)
+          for (const child of token.children ?? []) {
+            if (child.type === 'html_inline') child.content = rewriteHtml(child.content)
+          }
+        }
+      })
+    }
+  },
   themeConfig: {
     siteTitle: 'AI Systems & Beyond',
     nav: [

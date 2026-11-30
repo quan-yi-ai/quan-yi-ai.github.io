@@ -10,7 +10,7 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="gpu-memory-management" tabindex="-1">RL 训练状态卸载：从 TMS 到 Selective CPU Offload</h1>
   <p class="asb-story-subtitle">参数要保存，梯度可重建：训练状态如何安全地离开 GPU？</p>
   <p class="asb-story-deck">从一次共置训练的 Sleep/Wake 出发，沿 Megatron 共享存储、优化器状态和权重同步路径，理解为什么显存卸载既需要底层机制，也需要训练语义。</p>
@@ -18,7 +18,7 @@ lastUpdated: false
 
 一次 Rollout 结束后，训练 Actor 需要恢复参数和优化器继续更新；下一次 Rollout 开始前，它又要把显存让给推理引擎。参数、Adam 历史统计、梯度和临时激活有不同的生命周期，不能用一次“把所有 Tensor 搬到 CPU”概括。
 
-本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[《GPU 显存管理全栈导读》](/posts/gpu-memory-full-stack)。
+本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[《GPU 显存管理全栈导读》](./gpu-memory-full-stack.md)。
 
 <span id="三、训推共置为什么需要-sleep-wake" aria-hidden="true"></span>
 
@@ -60,7 +60,7 @@ TMS 是第三方库，CUDA VMM 是底层接口。两者提供的地址管理能�
 Relax 的 [Selective CPU Offload PR #85](https://github.com/redai-studio/Relax/pull/85) 提供了理解该问题的工程案例（[代码快照](https://github.com/redai-studio/Relax/blob/2b11c80d57cb283f6e968f9d892bee420d54dc01/relax/backends/megatron/weight_update/train_offload.py)）：不只在底层追踪哪些字节被分配，还尝试根据 Megatron 训练状态的语义，选择需要备份和可以重建的 Buffer。
 
 <figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Selective CPU Offload 数据路径"><img width="960" height="705" src="/diagrams/gpu-selective-offload.svg" alt="Selective Offload 将必须保留的状态备份到 CPU，并释放可重建状态" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 Selective CPU Offload 数据路径"><img width="960" height="705" src="../public/diagrams/gpu-selective-offload.svg" alt="Selective Offload 将必须保留的状态备份到 CPU，并释放可重建状态" loading="lazy" /></button>
   <figcaption>选择性卸载强调“保存什么、丢弃什么、什么时候能重新分配”，而不只是让显存占用下降。</figcaption>
 </figure>
 
@@ -90,7 +90,7 @@ saved_size = flat_param_buffer.untyped_storage().nbytes()
 恢复时也必须把值送回正确的存储位置，并确保任何异步 H2D 已完成。仅保存一个 CPU View 的指针，并不能让所有已被清空的设备 Tensor 自动恢复正常。
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：Flat Buffer 和 CPU 参数视图的对应关系"><img width="960" height="450" src="/diagrams/gpu-flat-buffer-views.svg" alt="多个 Parameter 共享 GPU Flat Buffer，CPU backup 中的对应切片提供卸载期间的参数视图" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：Flat Buffer 和 CPU 参数视图的对应关系"><img width="960" height="450" src="../public/diagrams/gpu-flat-buffer-views.svg" alt="多个 Parameter 共享 GPU Flat Buffer，CPU backup 中的对应切片提供卸载期间的参数视图" loading="lazy" /></button>
   <figcaption>备份按 Flat Buffer 复制，参数视图通过相同偏移关联 CPU 切片；恢复时保持参数与共享存储的关系。</figcaption>
 </figure>
 
@@ -207,7 +207,7 @@ Pinned backup 的持久复用可减少反复分配和锁页成本，也会长期
 
 PyTorch Caching Allocator 主要解决分配效率和缓存复用；CUDA VMM 使虚拟地址与物理资源的映射能够被更细粒度地控制；TMS 探索使用这一能力实现地址稳定的 Pause/Resume；Selective Offload 则在应用层明确哪些训练状态值得备份、哪些可以重建。
 
-安全卸载需要同时管理数据内容、执行依赖、Buffer 所有权和恢复时序。需要回看底层映射与引擎接口时，可沿[全栈导读](/posts/gpu-memory-full-stack)中的分层调用链继续阅读。
+安全卸载需要同时管理数据内容、执行依赖、Buffer 所有权和恢复时序。需要回看底层映射与引擎接口时，可沿[全栈导读](./gpu-memory-full-stack.md)中的分层调用链继续阅读。
 
 ## 参考资料
 

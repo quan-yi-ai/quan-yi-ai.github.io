@@ -10,7 +10,7 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
 </div>
 
 # GPU 显存管理全栈导读：从 PyTorch 到推理框架与 RL 训练
@@ -24,7 +24,7 @@ lastUpdated: false
 3. <strong>推理框架（SGLang / vLLM）</strong>：封装为 release/resume_memory_occupation、sleep/wake_up，是能力落地的场景。
 4. <strong>RL 训练框架（slime / verl）</strong>：在 colocate 下编排训练与推理共享显存。
 
-完整调用关系见下一节图示。训练侧的参数、优化器和梯度如何分别保存与恢复，见配套文章[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](/posts/gpu-memory-vmm-tms-offload)。
+完整调用关系见下一节图示。训练侧的参数、优化器和梯度如何分别保存与恢复，见配套文章[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](./gpu-memory-vmm-tms-offload.md)。
 
 涉及仓库：`pytorch`、`torch_memory_saver`、`sglang`、`vllm`、`slime`、`verl`。
 下文代码路径均为仓库内相对路径（以仓库名开头），克隆对应仓库后即可对照定位。
@@ -56,7 +56,7 @@ lastUpdated: false
 ## 一、整体调用链
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：整体调用链：从 RL 框架到 CUDA VMM"><img width="900" height="650" src="/images/gpu-memory-full-stack/overall-stack.svg" alt="整体调用链：从 RL 框架到 CUDA VMM" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：整体调用链：从 RL 框架到 CUDA VMM"><img width="900" height="650" src="../public/images/gpu-memory-full-stack/overall-stack.svg" alt="整体调用链：从 RL 框架到 CUDA VMM" loading="lazy" /></button>
 </figure>
 
 ---
@@ -76,7 +76,7 @@ y = x.view(-1)
 `x` 与 `y` 是不同的 Tensor 对象，却共享 Storage。`torch.empty` 需要分配存储，只是不初始化数值；`del x` 后，`y` 仍可能让底层存储继续存活。
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor Storage 虚拟地址和物理显存的对应关系"><img width="960" height="560" src="/diagrams/gpu-tensor-storage.svg" alt="Tensor 元数据、共享 Storage、虚拟地址和物理显存的关系" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor Storage 虚拟地址和物理显存的对应关系"><img width="960" height="560" src="../public/diagrams/gpu-tensor-storage.svg" alt="Tensor 元数据、共享 Storage、虚拟地址和物理显存的关系" loading="lazy" /></button>
   <figcaption>对象、存储、地址、物理资源与数值内容，应分别讨论。</figcaption>
 </figure>
 
@@ -98,7 +98,7 @@ y = x.view(-1)
 文件：`pytorch/c10/cuda/CUDACachingAllocator.cpp`（`:100` 顶部的设计注释最具参考价值）
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor / Storage / Block 与 Segment 结构"><img width="760" height="300" src="/images/gpu-memory-full-stack/block-segment.svg" alt="Tensor / Storage / Block 与 Segment 结构" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor / Storage / Block 与 Segment 结构"><img width="760" height="300" src="../public/images/gpu-memory-full-stack/block-segment.svg" alt="Tensor / Storage / Block 与 Segment 结构" loading="lazy" /></button>
 </figure>
 
 - `struct Block`：一块显存的记账单元，含 `ptr / size / stream / allocated / prev / next / event_count`。
@@ -146,7 +146,7 @@ Block 记录创建它的 `stream`，默认只能在<strong>同一 stream</strong
 
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：跨 Stream 数据等待与 Tensor 存储生命周期的两条约束"><img width="1120" height="580" src="/diagrams/gpu-stream-lifetime.svg" alt="跨 Stream 数据等待与 Tensor 存储生命周期的两条约束" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：跨 Stream 数据等待与 Tensor 存储生命周期的两条约束"><img width="1120" height="580" src="../public/diagrams/gpu-stream-lifetime.svg" alt="跨 Stream 数据等待与 Tensor 存储生命周期的两条约束" loading="lazy" /></button>
   <figcaption>等待生产者保证读到正确数据；登记消费 Stream 或显式管理生命周期，避免仍被使用的数据遭到不安全复用。</figcaption>
 </figure>
 
@@ -216,13 +216,13 @@ struct AllocationMetadata {
 状态只有两个，转换由 pause/resume 驱动，非法转换直接 `exit(1)`（fail-fast，见 pause/resume 里的 state 检查）：
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：TMS 状态机：ACTIVE 与 PAUSED 之间切换"><img width="760" height="260" src="/images/gpu-memory-full-stack/tms-state-machine.svg" alt="TMS 状态机：ACTIVE 与 PAUSED 之间切换" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：TMS 状态机：ACTIVE 与 PAUSED 之间切换"><img width="760" height="260" src="../public/images/gpu-memory-full-stack/tms-state-machine.svg" alt="TMS 状态机：ACTIVE 与 PAUSED 之间切换" loading="lazy" /></button>
 </figure>
 
 pause / resume 的时序如下（ptr 全程不变，物理句柄被整体替换）：
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：pause / resume 时序"><img width="840" height="630" src="/images/gpu-memory-full-stack/pause-resume-sequence.svg" alt="pause / resume 时序" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：pause / resume 时序"><img width="840" height="630" src="../public/images/gpu-memory-full-stack/pause-resume-sequence.svg" alt="pause / resume 时序" loading="lazy" /></button>
 </figure>
 
 ### 3.2 malloc：一次分配做了三件事
@@ -361,7 +361,7 @@ TMS 是第三方库，CUDA VMM 才是 NVIDIA 提供的底层接口。`LD_PRELOAD
 ### 4.0 两条路线概览
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：SGLang 与 vLLM 两条路线汇流到 CUDA VMM"><img width="820" height="300" src="/images/gpu-memory-full-stack/engine-two-routes.svg" alt="SGLang 与 vLLM 两条路线汇流到 CUDA VMM" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：SGLang 与 vLLM 两条路线汇流到 CUDA VMM"><img width="820" height="300" src="../public/images/gpu-memory-full-stack/engine-two-routes.svg" alt="SGLang 与 vLLM 两条路线汇流到 CUDA VMM" loading="lazy" /></button>
 </figure>
 
 ### 4.1 SGLang：adapter 一对一转调 TMS
@@ -444,7 +444,7 @@ def wake_up(self, tags=None):                        # 相当于 resume
 ### 5.1 colocate 一轮的时序
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：colocate 一轮的显存轮换时序"><img width="900" height="550" src="/images/gpu-memory-full-stack/colocate-loop.svg" alt="colocate 一轮的显存轮换时序" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：colocate 一轮的显存轮换时序"><img width="900" height="550" src="../public/images/gpu-memory-full-stack/colocate-loop.svg" alt="colocate 一轮的显存轮换时序" loading="lazy" /></button>
 </figure>
 
 ### 5.2 slime
@@ -503,7 +503,7 @@ vLLM level 2 还会处理部分非参数模型 buffer，并提供特定参数保
 - 已完成消费的梯度和可重算工作区，可在安全边界丢弃并重建。
 - 若存在共享 Flat Buffer 或携带 Autograd Graph 的缓存引用，必须按存储所有权与依赖关系处理。
 
-TMS 提供受管分配的暂停能力，Selective Offload 则在训练层选择保存什么。两者并非同一层的互斥概念。具体实现见[训练状态卸载专题](/posts/gpu-memory-vmm-tms-offload)。
+TMS 提供受管分配的暂停能力，Selective Offload 则在训练层选择保存什么。两者并非同一层的互斥概念。具体实现见[训练状态卸载专题](./gpu-memory-vmm-tms-offload.md)。
 
 ---
 

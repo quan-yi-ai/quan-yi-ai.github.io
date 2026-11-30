@@ -10,20 +10,20 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">从 TransferQueue 重构理解 Python、C++ 与 Rust</h1>
   <p class="asb-story-subtitle">从 RL 数据管道的控制面、数据面到编程语言选型</p>
   <p class="asb-story-deck">为什么一个以 Python 为主的 RL 数据基础设施，会考虑用 Rust 重构高频控制路径，并为 SimpleStorage 引入可插拔的传输层？关键不只是语言运行速度，而是瓶颈位置、状态表示与模块边界。</p>
 </div>
 
-TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《TransferQueue》](/posts/transferqueue)。
+TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《TransferQueue》](./transferqueue.md)。
 
 在 RL 后训练系统中，Rollout、Reward、Training 等组件可能以不同速度运行。训练端需要从生产者持续获得可用样本，生产者又需要知道数据何时可消费。随着并发请求、样本数量和数据规模增加，<strong>控制请求的处理效率</strong>和<strong>实际数据的搬运效率</strong>可能分别成为瓶颈。
 
 [TransferQueue](https://github.com/Ascend/TransferQueue) 最近提出两条相关但独立的重构方向：以 Rust 实现 Controller 的高频元数据处理，以及给 SimpleStorage 增加可插拔的 PayloadTransfer 接口。这为理解 Python、C++ 与 Rust 在系统基础设施中的分工提供了一个具体案例。
 
 <figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="1120" height="520" src="/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue 控制面与数据面两条重构路线的架构图" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="1120" height="520" src="../public/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue 控制面与数据面两条重构路线的架构图" /></button>
   <figcaption>同一条数据管道中，控制元数据的流转与 Tensor Payload 的传输不是同一件事。</figcaption>
 </figure>
 
@@ -77,7 +77,7 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系"><img width="1120" height="620" src="/diagrams/controller-dense-row-bitset.svg" alt="稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系"><img width="1120" height="620" src="../public/diagrams/controller-dense-row-bitset.svg" alt="稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系" loading="lazy" /></button>
   <figcaption>逻辑索引与状态槽位分开后，可以围绕活跃 Row 维护位图；候选样本还要排除当前任务已消费的项。</figcaption>
 </figure>
 

@@ -10,7 +10,7 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rlinf-architecture" tabindex="-1">RLinf：从 Runner、WorkerGroup 到 Agentic RL 执行链路</h1>
   <p class="asb-story-subtitle">分布式 RL 如何连接任务编排、模型计算与环境交互</p>
   <p class="asb-story-deck">在一个强化学习训练周期里，采样、奖励、环境交互、Actor 更新与权重同步可能使用不同设备和后端。RLinf 如何将这些职责组织成可配置的分布式执行系统？沿源码的 Runner → WorkerGroup → Channel 路径理解。</p>
@@ -25,7 +25,7 @@ lastUpdated: false
 RLinf 将分布式执行拆成几个相互配合的抽象：<strong>Runner</strong> 负责训练任务的生命周期，<strong>Worker</strong> 表示可远程部署的计算单元，<strong>WorkerGroup</strong> 表示一组并行 Worker，<strong>Channel</strong> 负责轨迹和其他数据交换，<strong>ComponentPlacement</strong> 描述组件的资源放置，<strong>Hybrid Engine</strong> 则连接 FSDP / Megatron 与推理后端。
 
 <figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="960" height="600" src="/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="960" height="600" src="../public/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button>
   <figcaption>配置定义资源和任务，Runner 组织执行阶段，WorkerGroup 与 Channel 承载分布式计算及数据路径。</figcaption>
 </figure>
 
@@ -106,7 +106,7 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 训练引擎和推理引擎并不一定使用相同的并行拓扑。例如 Megatron 的 TP/PP/EP 分片与 SGLang/vLLM 的推理布局可能不同；即使参数数值相同，<strong>参数名、张量形状、Shard 和目标 Rank 的映射关系</strong>仍需要明确。
 
 <figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 权重同步数据流"><img width="960" height="590" src="/diagrams/rlinf-weight-sync.svg" alt="RLinf 训练权重分片、转换、Rollout Engine 更新的流程" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 权重同步数据流"><img width="960" height="590" src="../public/diagrams/rlinf-weight-sync.svg" alt="RLinf 训练权重分片、转换、Rollout Engine 更新的流程" loading="lazy" /></button>
   <figcaption>权重同步的核心不是发起一次复制，而是跨训练与推理数据布局正确映射、传输和应用模型版本。</figcaption>
 </figure>
 

@@ -10,7 +10,7 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="multimodal-generation-benchmark" tabindex="-1">多模态文生图性能基准：如何测量 AR、DiT 与 VAE？</h1>
   <p class="asb-story-subtitle">从阶段瓶颈归因到可复现的端到端 A/B 测试</p>
   <p class="asb-story-deck">AR 与 DiT/扩散模型的执行形态不同，VAE 的解码又具有新的算子和内存特征。在混合生成系统里，只测整体请求耗时很难判断优化方向。需要明确阶段边界、设备同步、负载矩阵和版本控制。</p>
@@ -27,7 +27,7 @@ lastUpdated: false
 <strong>Prompt → AR Conditioning / Token Generation → DiT Denoising → VAE Decode → Image Encoding → Serving Response。</strong>
 
 <figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大文生图分阶段性能链路"><img width="960" height="455" src="/diagrams/multimodal-benchmark-stages.svg" alt="AR、DiT、VAE、Serving 阶段的性能测量范围" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大文生图分阶段性能链路"><img width="960" height="455" src="../public/diagrams/multimodal-benchmark-stages.svg" alt="AR、DiT、VAE、Serving 阶段的性能测量范围" /></button>
   <figcaption>测量范围应覆盖 AR、DiT、VAE 与服务层之间的数据交付和同步开销。</figcaption>
 </figure>
 
@@ -62,7 +62,7 @@ lastUpdated: false
 
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与服务端和客户端的计时边界"><img width="1120" height="610" src="/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与服务端和客户端的计时边界" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与服务端和客户端的计时边界"><img width="1120" height="610" src="../public/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与服务端和客户端的计时边界" loading="lazy" /></button>
   <figcaption>设备 Event 记录 Stream 内的执行区间。服务端到响应交付为止，客户端到读完响应为止。各自使用同一侧的时钟计算耗时。</figcaption>
 </figure>
 
