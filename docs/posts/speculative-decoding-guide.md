@@ -39,7 +39,7 @@ LLM 每生成一个 token，都要等上一步的结果。如果先猜出接下�
 
 $$
 a(x)=\min\left(1,\frac{p(x)}{q(x)}\right),\qquad q(x)>0.
-$
+$$
 草稿提出 $x$ 的概率是 $q(x)$，乘上接受概率，就留下 $\min(p(x),q(x))$ 的概率质量。若 $q$ 给某个 token 的概率太小，接受路径就补不满它在 $p$ 中应有的份额。**拒绝后的校正抽样，专门把这些没填满的份额补回来。**
 
 记 $[u]_+=\max(u,0)$，总拒绝概率为 $\rho$。仅在 $\rho>0$ 时需要构造校正分布 $r$：
@@ -47,12 +47,12 @@ $
 $$
 \rho=1-\sum_x\min(p(x),q(x))=\sum_x[p(x)-q(x)]_+,
 \qquad r(x)=\frac{[p(x)-q(x)]_+}{\rho}.
-$
+$$
 于是最终输出 $x$ 的总概率为
 
 $$
 q(x)a(x)+\rho r(x)=\min(p(x),q(x))+[p(x)-q(x)]_+=p(x).
-$
+$$
 当 $q(x)=0$ 时，接受路径对这个 $x$ 的贡献为零，公式中的 $p(x)/q(x)$ 无需计算。若 $p=q$，所有候选都通过，无需校正。
 
 <figure class="asb-figure">
@@ -68,7 +68,7 @@ $
 
 $$
 \frac{T_d+T_v+T_{\mathrm{overhead}}}{A}.
-$
+$$
 $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全接受时额外采出的目标 token。比较大小两个草稿器，假设验证和管理成本都为 8 ms：
 
 | 草稿器 | 起草耗时 | 平均提交 token 数 | 每个提交 token 的耗时 |
@@ -121,10 +121,10 @@ Medusa 在共享隐藏状态上增加多个未来位置预测头。各头共享�
 
 Medusa 的多个头共享同一个上下文。DeepSeek-V3 的 MTP 则把预测模块依次接起来。主干在位置 $i$ 预测 $t_{i+1}$，第 $k$ 个模块再将上一预测深度的表示与 $t_{i+k}$ 的嵌入合在一起，预测 $t_{i+k+1}$。[DeepSeek-V3 §2.2](https://arxiv.org/html/2412.19437v2#S2.SS2)
 
-$
+$$
 z_i^k=M_k[\mathrm{RMSNorm}(h_i^{k-1});\mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k}))],
 \qquad h^k=\mathrm{TRM}_k(z^k).
-$
+$$
 <figure class="asb-figure">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V3 MTP 模块的深度与 Token 索引"><img width="960" height="590" src="../public/diagrams/speculative-mtp-depth.svg" alt="DeepSeek-V3 MTP 模块的深度与 Token 索引" loading="lazy" /></button>
   <figcaption>固定位置 i，额外预测深度 k 将目标推进到 t_(i+k+1)。依据 <a href="https://arxiv.org/html/2412.19437v2#S2.SS2">DeepSeek-V3 §2.2</a>。</figcaption>
