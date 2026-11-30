@@ -1,6 +1,6 @@
 ---
 title: 投机解码：从无损验证到 EAGLE、MTP 与并行草稿
-description: 从 CPU 投机执行理解草稿和验证，比较学习型草稿器与无额外草稿器方案，再看接受长度、Draft 与 Verify 重叠和在线更新。
+description: 解释投机解码怎样批量验证候选 token、保持目标分布，以及草稿器的分类、阶段重叠和在线更新。
 sidebar: false
 aside: right
 outline: [2, 2]
@@ -12,20 +12,17 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="speculative-decoding" tabindex="-1">投机解码：从无损验证到 EAGLE、MTP 与并行草稿</h1>
-  <p class="asb-story-subtitle"><strong>加速自回归解码，为什么不一定改变目标模型的输出分布？</strong></p>
-  <p class="asb-story-deck">用便宜的方法先猜几步，再由目标模型决定能提交多少。草稿质量、起草成本和等待时间共同决定是否加速。</p>
 </div>
 
-CPU 遇到尚未解析的条件分支时，可以先预测方向，沿预测路径提前执行指令。分支结果出来后，正确路径上的指令可以提交，错误路径上的工作作废。预测的价值在于把原本要等待的工作提前做。
+CPU 执行到条件分支时，可以先猜走哪条路，提前执行预测路径上的指令。等分支结果确定，再提交正确路径，或丢弃猜错的工作。**先猜，再决定能不能提交**，就是这里借用的思路。
 
-LLM 有类似的等待。普通自回归解码要先确定当前 token，才能计算下一个 token 的分布。投机解码先猜一段候选，再让目标模型批量给各位置打分，从当前前缀开始逐个决定能提交到哪里。随机采样还需要特殊的接受与校正规则，以保持目标模型的输出分布。
-
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 分支投机与 LLM 投机解码流程对照"><img width="960" height="352" src="../public/diagrams/speculative-cpu-analogy.svg" alt="CPU 分支投机与 LLM 投机解码流程对照" loading="lazy" /></button>
-  <figcaption>两者都先提议、再验证。CPU 依据实际分支结果提交指令，LLM 则按目标模型的解码规则提交 token。</figcaption>
+<figure class="asb-figure">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 分支投机示意"><img width="780" height="128" src="../public/diagrams/speculative-cpu-analogy.svg" alt="CPU 先预测和执行分支，解析分支后提交正确路径或丢弃错误路径" loading="lazy" /></button>
 </figure>
 
 ## 一、草稿与验证：加速的基本结构
+
+普通自回归解码要先确定当前 token，才能计算下一个 token 的分布。投机解码先用成本较低的方法提出一段候选，再由目标模型在一次前向中为多个候选位置计算分布。候选前缀通过验证时，一次目标模型前向就可能提交多个 token。
 
 设目标模型的下一个 token 分布为 $p(\cdot)$，草稿来源给出的候选分布为 $q(\cdot)$。Draft 先提出候选，Target 根据每个候选前缀计算相应位置的目标分布，验证规则再决定哪些 token 可以提交、何时需要校正。草稿可以来自小模型，也可以来自匹配历史文本等方法。下一节的证明以能取得实际提议分布的经典随机采样为例。
 

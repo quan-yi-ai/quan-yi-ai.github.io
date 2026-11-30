@@ -1,33 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="352" viewBox="0 0 960 352" role="img" aria-labelledby="spec-cpu-title spec-cpu-desc">
-<title id="spec-cpu-title">CPU 分支投机与 LLM 投机解码</title>
-<desc id="spec-cpu-desc">两条路径都先预测，再检验。CPU 提交正确路径上的指令，错误路径被作废。LLM 提交通过验证的前缀，并在首次拒绝处按验证规则校正。</desc>
-<rect x="1" y="1" width="958" height="350" rx="15" fill="#f8fafc" stroke="#cbd5e1"/>
-<g font-family="system-ui,PingFang SC,Microsoft YaHei,sans-serif" fill="#16283e">
-<text x="34" y="44" font-size="24" font-weight="700">从 CPU 的分支投机到 LLM 的候选验证</text>
-<text x="34" y="94" font-size="19" font-weight="650">CPU 分支投机</text>
-<text x="34" y="212" font-size="19" font-weight="650">LLM 投机解码</text>
-<rect x="34" y="111" width="201" height="56" rx="8" fill="#e4efff" stroke="#6684b3"/>
-<text x="134.5" y="140" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">预测分支</text>
-<path d="M239 139H256m-7-5 7 5-7 5" stroke="#526580" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="262" y="111" width="201" height="56" rx="8" fill="#e4efff" stroke="#6684b3"/>
-<text x="362.5" y="140" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">提前执行预测路径</text>
-<path d="M467 139H484m-7-5 7 5-7 5" stroke="#526580" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="490" y="111" width="201" height="56" rx="8" fill="#dcf4ee" stroke="#498779"/>
-<text x="590.5" y="140" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">解析真实分支</text>
-<path d="M695 139H712m-7-5 7 5-7 5" stroke="#526580" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="718" y="111" width="201" height="56" rx="8" fill="#efe7fb" stroke="#886caa"/>
-<text x="818.5" y="140" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">提交或作废指令</text>
-<rect x="34" y="229" width="201" height="56" rx="8" fill="#e4efff" stroke="#6684b3"/>
-<text x="134.5" y="258" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">提议候选 token</text>
-<path d="M239 257H256m-7-5 7 5-7 5" stroke="#526580" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="262" y="229" width="201" height="56" rx="8" fill="#e4efff" stroke="#6684b3"/>
-<text x="362.5" y="258" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">目标模型批量打分</text>
-<path d="M467 257H484m-7-5 7 5-7 5" stroke="#526580" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="490" y="229" width="201" height="56" rx="8" fill="#dcf4ee" stroke="#498779"/>
-<text x="590.5" y="258" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">接受或校正</text>
-<path d="M695 257H712m-7-5 7 5-7 5" stroke="#526580" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="718" y="229" width="201" height="56" rx="8" fill="#efe7fb" stroke="#886caa"/>
-<text x="818.5" y="258" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">提交已确认的 token</text>
-<text x="34" y="317" font-size="15" fill="#3b4e66">CPU 依据真实分支结果提交。LLM 的随机采样需要按目标分布校正。</text>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="128" viewBox="0 0 780 128" role="img" aria-labelledby="spec-cpu-title spec-cpu-desc">
+  <title id="spec-cpu-title">CPU 分支投机</title>
+  <desc id="spec-cpu-desc">先预测分支并执行预测路径上的指令。实际分支确定后，提交正确路径上的指令或丢弃错误路径上的工作。</desc>
+  <rect x="1" y="1" width="778" height="126" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+  <g font-family="system-ui,PingFang SC,Microsoft YaHei,sans-serif" fill="#16283e">
+    <text x="20" y="28" font-size="16" font-weight="700">CPU 分支投机</text>
+    <rect x="20" y="44" width="168" height="48" rx="8" fill="#e5effd" stroke="#6f8db5"/>
+    <text x="104" y="69" text-anchor="middle" dominant-baseline="middle" font-size="17" font-weight="600">预测分支</text>
+    <path d="M192 68h14m-6-4 6 4-6 4" fill="none" stroke="#526580" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="210" y="44" width="168" height="48" rx="8" fill="#e5effd" stroke="#6f8db5"/>
+    <text x="294" y="69" text-anchor="middle" dominant-baseline="middle" font-size="17" font-weight="600">沿预测路径执行</text>
+    <path d="M382 68h14m-6-4 6 4-6 4" fill="none" stroke="#526580" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="400" y="44" width="168" height="48" rx="8" fill="#e5effd" stroke="#6f8db5"/>
+    <text x="484" y="69" text-anchor="middle" dominant-baseline="middle" font-size="17" font-weight="600">解析分支结果</text>
+    <path d="M572 68h14m-6-4 6 4-6 4" fill="none" stroke="#526580" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="590" y="44" width="168" height="48" rx="8" fill="#e2f4ed" stroke="#558776"/>
+    <text x="674" y="69" text-anchor="middle" dominant-baseline="middle" font-size="17" font-weight="600">提交或丢弃</text>
+  </g>
 </svg>
