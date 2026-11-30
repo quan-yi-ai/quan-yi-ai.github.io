@@ -20,7 +20,7 @@
 - <strong>[Ray 分布式执行：任务调度、对象管理与 vLLM 推理](./ray-distributed-framework.md)</strong> — Task、Actor、ObjectRef、Raylet、GCS 与 vLLM。
 - <strong>[TransferQueue：RL 训推分离中的样本读写](./transferqueue.md)</strong> — RL 训推分离、样本字段状态、DataFlow 与存储后端。
 - <strong>[从 TransferQueue 重构理解 Python、C++ 与 Rust](./transferqueue-python-cpp-rust.md)</strong> — Rust Controller、PyO3 与传输层重构。
-- <strong>[Transformer 的并行方式：张量切分与跨卡通信](./transformer-parallel-attention.md)</strong> — Transformer 多维并行、Attention 与跨 GPU 通信。
+- <strong>[Transformer 的多维并行与跨卡通信](./transformer-parallel-attention.md)</strong> — Transformer 多维并行、Attention 与跨 GPU 通信。
 
 ## 探索领域
 
