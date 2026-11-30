@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">AR 与 DiT/扩散模型的执行形态不同，VAE 的解码又具有新的算子和内存特征。在混合生成系统里，只测整体请求耗时很难判断优化方向。需要明确阶段边界、设备同步、负载矩阵和版本控制。</p>
 </div>
 
-多模态生成 Pipeline 可能同时包含自回归（Autoregressive）Token 生成、DiT 迭代式去噪以及 VAE 图像解码。如果仅统计从请求进入 Server 到最终图片返回的时间，即使得到一个可靠的 p95，也仍然不知道瓶颈位于哪里。
+多模态生成 Pipeline 可能同时包含自回归（Autoregressive）Token 生成、DiT 迭代式去噪以及 VAE 图像解码。客户端从发出请求到读完最终图片的 p95 反映整体体验。定位瓶颈还需要分开测量服务端处理和设备执行。
 
 本文讨论的是<strong>多阶段生成模型的 Benchmark 方法论</strong>。各模型的阶段划分和数值结论需要以对应实现及真实测量为准，不能仅凭一个总耗时推断优化收益。
 
@@ -50,7 +50,9 @@ lastUpdated: false
 
 <strong>GPU Kernel / Stage 计算时间</strong>：选择设备 Event 或适当的 Profiler，明确同步边界，避免在每个微小 Kernel 后随意全设备同步改变负载。
 
-<strong>请求端到端延迟</strong>：在 Server 收到请求与完成响应时记录 Wall-Clock Time，包含排队、数据交付、编码和返回。
+<strong>服务端请求耗时</strong>：在同一服务端用单调时钟记录收到请求到交付最终响应的时间，覆盖服务端排队、计算、跨 Stage 搬运和编码。报告中注明「交付」是写入响应还是刷新最后一个字节。
+
+<strong>客户端端到端延迟</strong>：在发压客户端用单调时钟记录实际发出请求到读完最终响应的时间，覆盖网络往返和服务端处理。若发送前存在发压队列，将其等待时间单独记录。
 
 <strong>阶段跨设备等待</strong>：分别记录 Producer 完成和 Consumer 可开始执行的时刻；跨 Stage 数据搬运与队列等待需要单独计量。
 
@@ -60,8 +62,8 @@ lastUpdated: false
 
 
 <figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与请求端到端计时边界"><img width="1120" height="560" src="/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与请求端到端计时边界" loading="lazy" /></button>
-  <figcaption>CPU 提交区间、设备执行区间和请求端到端区间回答不同的问题；比较前必须固定各自的起止边界。</figcaption>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与服务端和客户端的计时边界"><img width="1120" height="610" src="/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与服务端和客户端的计时边界" loading="lazy" /></button>
+  <figcaption>设备 Event 记录 Stream 内的执行区间。服务端到响应交付为止，客户端到读完响应为止。各自使用同一侧的时钟计算耗时。</figcaption>
 </figure>
 
 ## 三、建立一个有辨识力的负载矩阵
@@ -79,7 +81,8 @@ lastUpdated: false
 
 | 指标 | 用途 |
 | --- | --- |
-| End-to-End p50 / p95 / p99 | 用户可感知的尾延迟 |
+| 客户端端到端 p50 / p95 / p99 | 客户端观测的典型延迟和尾延迟 |
+| 服务端请求耗时 p50 / p95 / p99 | 服务端排队、执行和响应交付的总体耗时 |
 | Stage AR / DiT / VAE Latency | 对比不同模型阶段的成本 |
 | Requests/s 或 Images/s | 稳态总体吞吐 |
 | Queue Time | 观察排队与 Batch 形成 |
@@ -91,7 +94,7 @@ lastUpdated: false
 
 <strong>离线生成</strong>通常用于隔离单模型或单 Stage 的执行开销，适合找出固定形状下的 Kernel 瓶颈。
 
-<strong>在线 Serving</strong>则必须把请求入队、运行时调度、并发、跨 Stage Connector、响应编码与实际网络返回纳入统计。一个离线 Kernel 优化可能不改变 Serving 的 p95，因为系统瓶颈可能仍在 AR、Queue 或网络层。
+<strong>在线 Serving</strong>同时记录两套时间。服务端覆盖请求入队、调度、跨 Stage Connector 和响应编码，客户端测到最终响应读完。即使离线 Kernel 更快，客户端 p95 仍可能受 AR、排队或网络限制。
 
 比较两套数据时应明确各自的起止时间戳，避免把不同口径的“Latency”放进同一张表里。
 

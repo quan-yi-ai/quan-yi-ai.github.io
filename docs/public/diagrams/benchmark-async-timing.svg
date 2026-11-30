@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="610" viewBox="0 0 1120 610" role="img" aria-labelledby="title desc">
 <title id="title">CPU 提交结束，不等于设备计算结束</title><desc id="desc">同一条时间轴上的概念示例；长度只表达先后关系，不代表实测毫秒。</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#61717b"/></marker></defs>
-<rect width="1120" height="560" rx="20" fill="#f8fafb"/>
+<rect width="1120" height="610" rx="20" fill="#f8fafb"/>
 <g font-family="PingFang SC,Microsoft YaHei,Arial,sans-serif">
 <text x="34" y="48" font-size="29" fill="#1b3544" font-weight="600" text-anchor="start">CPU 提交结束，不等于设备计算结束</text>
 <text x="34" y="81" font-size="17" fill="#61717b" font-weight="400" text-anchor="start">同一条时间轴上的概念示例；长度只表达先后关系，不代表实测毫秒。</text>
@@ -25,8 +25,9 @@
 <text x="280" y="375" font-size="17" fill="#386b9d" font-weight="400" text-anchor="middle">CPU 提交区间</text>
 <path d="M460 347 L880 347" fill="none" stroke="#61717b" stroke-width="2"/>
 <text x="670" y="375" font-size="17" fill="#17796e" font-weight="400" text-anchor="middle">设备 Event 计时区间</text>
-<rect x="34" y="409" width="1052" height="91" rx="10" fill="#fff" stroke="#d6e0e5"/>
-<text x="52" y="440" font-size="21" fill="#ac7329" font-weight="600" text-anchor="start">请求端到端：从约定的客户端或服务端起点，到相应响应终点</text>
-<text x="52" y="470" font-size="17" fill="#1b3544" font-weight="400" text-anchor="start">包含哪些排队、传输、计算和编码开销，必须先固定测量边界。</text>
-<text x="34" y="535" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">异步提交可让 CPU 与设备重叠工作；不能把 t1 − t0 当成设备计算耗时。</text>
+<rect x="34" y="409" width="1052" height="141" rx="10" fill="#fff" stroke="#d6e0e5"/>
+<text x="52" y="440" font-size="21" fill="#ac7329" font-weight="600" text-anchor="start">服务端请求耗时与客户端端到端延迟</text>
+<text x="52" y="478" font-size="18" fill="#1b3544">服务端：收到请求 → 交付最终响应（包含服务端排队、计算与编码）</text>
+<text x="52" y="516" font-size="18" fill="#1b3544">客户端：发出请求 → 读完最终响应（包含网络往返和服务端处理）</text>
+<text x="34" y="585" font-size="16" fill="#61717b" font-weight="400" text-anchor="start">异步提交可让 CPU 与设备重叠工作；不能把 t1 − t0 当成设备计算耗时。</text>
 </g></svg>

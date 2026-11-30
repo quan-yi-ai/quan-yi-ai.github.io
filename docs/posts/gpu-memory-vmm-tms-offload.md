@@ -20,24 +20,9 @@ lastUpdated: false
 
 本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[《GPU 显存管理全栈导读》](/posts/gpu-memory-full-stack)。
 
-## 一、先确定卸载需要保留什么
+<span id="三、训推共置为什么需要-sleep-wake" aria-hidden="true"></span>
 
-| 问题 | TMS 的 VMM 路径 | Selective CPU Offload |
-| --- | --- | --- |
-| 如何释放设备资源 | 暂时解除受管分配的物理映射 | 按训练语义搬移状态，释放相应存储 |
-| 如何处理地址 | 保留受管虚拟地址，恢复时重新映射 | 不承诺重新分配后获得原设备地址 |
-| 如何保留内容 | 根据 region 的 CPU backup 等配置保存 | 显式保存参数和优化器状态，丢弃可重建内容 |
-| 谁判断哪些状态必须保存 | 上层选择 region、tag 与备份策略 | 训练框架依据 Buffer 与优化器语义选择 |
-
-TMS 是第三方库，CUDA VMM 是底层接口。两者提供的地址管理能力，不会自动判断一个梯度是否已被消费，也不会替训练循环选择正确的暂停时刻。
-
-## 二、Sleep/Wake 必须位于安全边界
-
-卸载前需要停止新的访问，并完成当前依赖这些存储的计算与通信；恢复后需要确保映射、拷贝与必要的状态重建完成，再允许下一阶段读取。
-
-即使 TMS 维持了 `data_ptr()`，没有备份的数据仍需要重新生成；Selective 路径若改变了设备地址，则必须检查训练 CUDA Graph、通信注册和其他持有旧指针的组件。下面的 Storage 操作以 Relax 的 Megatron 集成为案例，依赖其 Buffer 所有权与阶段边界，不能直接套用到任意 Tensor。
-
-## 三、训推共置为什么需要 Sleep / Wake？
+## 一、训推共置为什么需要 Sleep / Wake？
 
 在某些 RL Colocated 部署中，Trainer 与 Rollout 可能复用相同 GPU。训练更新需要模型参数、优化器状态和梯度缓冲，而推理采样希望获得足够空间存放 KV Cache 与推理工作区。反复销毁和重建完整训练进程会有较高成本，因此系统可能在训练与 Rollout 间执行 Sleep/Wake。
 
@@ -48,6 +33,27 @@ TMS 是第三方库，CUDA VMM 是底层接口。两者提供的地址管理能�
 3. <strong>必须清除引用才能释放的状态</strong>：某些持有 Autograd Graph 引用的 Cache、Dispatcher Buffer 或延迟释放对象。
 
 并非所有这三类内存都应使用同一套备份策略。
+
+<span id="一、先确定卸载需要保留什么" aria-hidden="true"></span>
+
+## 二、先确定卸载需要保留什么
+
+| 问题 | TMS 的 VMM 路径 | Selective CPU Offload |
+| --- | --- | --- |
+| 如何释放设备资源 | 暂时解除受管分配的物理映射 | 按训练语义搬移状态，释放相应存储 |
+| 如何处理地址 | 保留受管虚拟地址，恢复时重新映射 | 不承诺重新分配后获得原设备地址 |
+| 如何保留内容 | 根据 region 的 CPU backup 等配置保存 | 显式保存参数和优化器状态，丢弃可重建内容 |
+| 谁判断哪些状态必须保存 | 上层选择 region、tag 与备份策略 | 训练框架依据 Buffer 与优化器语义选择 |
+
+TMS 是第三方库，CUDA VMM 是底层接口。两者提供的地址管理能力，不会自动判断一个梯度是否已被消费，也不会替训练循环选择正确的暂停时刻。
+
+<span id="二、sleep-wake-必须位于安全边界" aria-hidden="true"></span>
+
+## 三、Sleep/Wake 必须位于安全边界
+
+卸载前需要停止新的访问，并完成当前依赖这些存储的计算与通信；恢复后需要确保映射、拷贝与必要的状态重建完成，再允许下一阶段读取。
+
+即使 TMS 维持了 `data_ptr()`，没有备份的数据仍需要重新生成；Selective 路径若改变了设备地址，则必须检查训练 CUDA Graph、通信注册和其他持有旧指针的组件。下面的 Storage 操作以 Relax 的 Megatron 集成为案例，依赖其 Buffer 所有权与阶段边界，不能直接套用到任意 Tensor。
 
 ## 四、Selective CPU Offload：由训练语义选择保留状态
 

@@ -21,7 +21,7 @@ lastUpdated: false
 本文综合对 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) 源码的阅读和公开部署文档，讨论 MiniCPM-o 4.5 的管线与调度架构。文章分析的是公开实现的机制，不把示意命令或理论瓶颈表述为任何机器上的实测性能提升。
 
 
-### Omni-Flow：在同一时间轴上看、听和说
+## Omni-Flow：在同一时间轴上看、听和说
 
 MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和语音输出放在共享时间轴上。多模态 Encoder 持续处理输入，语言主干结合视听表示和历史状态产生文本及控制信息，再由交错式语音解码与流式 Flow Matching Decoder 恢复音频。这一模型层面的全双工结构，需要与下文的服务阶段拆分分别理解。
 
@@ -37,24 +37,9 @@ TDM 用时间分组把并行到来的模态流组织为主干可消费的序列�
   <figcaption>共享时间轴允许模型一边说话一边继续接收输入。依据 <a href="https://openbmb.cn/en/model/minicpm-o-4-5">官方模型说明</a>。</figcaption>
 </figure>
 
-## 一、三个代码库在解决不同问题
+<span id="二、thinker-→-talker-→-code2wav-一次语音输出的真实阶段" aria-hidden="true"></span>
 
-涉及 Ascend NPU 时，需要清楚地区分 <strong>vLLM、vLLM-Omni、vLLM-Ascend</strong> 的边界。
-
-| 组件 | 主要职责 | 不应归因给它的能力 |
-| --- | --- | --- |
-| vLLM | 基础推理引擎、请求调度与部分执行抽象 | 不代表所有多模态 Stage 的业务语义都由 vLLM Core 处理 |
-| vLLM-Omni | 多 Stage Pipeline、Stage 配置、跨阶段数据流与多模态模型适配 | 不直接替代设备底层算子实现 |
-| vLLM-Ascend | Ascend NPU 硬件平台、后端算子与执行环境适配 | 不自动定义 MiniCPM-o 的音频生成算法 |
-
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大多模态推理软件栈"><img width="960" height="585" src="/diagrams/minicpm-stack.svg" alt="vLLM、vLLM-Omni 与 vLLM-Ascend 的功能边界" /></button>
-  <figcaption>模型 Pipeline、通用推理运行时与硬件后端是三个需要分别分析的层次。</figcaption>
-</figure>
-
-在实际实现中，Stage 之间可以通过明确的 Schema 交付 Tensor、Token 或其他元数据；具体哪些对象会被物化、如何放置到 Shared Memory、何时同步，受执行后端和部署配置影响。
-
-## 二、Thinker → Talker → Code2Wav：一次语音输出的真实阶段
+## 一、Thinker → Talker → Code2Wav：一次语音输出的真实阶段
 
 根据公开的 [MiniCPM-o 4.5 Pipeline 定义](https://github.com/vllm-project/vllm-omni/blob/main/vllm_omni/model_executor/models/minicpmo_4_5/pipeline.py)，当前三阶段结构可以概括为：
 
@@ -72,6 +57,25 @@ TDM 用时间分组把并行到来的模态流组织为主干可消费的序列�
 在一些较早的 vLLM-Omni 版本中，可以看到 <strong>Thinker → Talker+Token2Wav</strong> 的两阶段实现；而更新的公开 Pipeline 文档明确描述 <strong>Thinker → Talker → Code2Wav</strong> 三阶段拆分。阅读源码和做性能对比时，必须记录 Commit / Release 版本，不能将两个架构的结果直接混合比较。
 
 源码和公开 Recipe 可参见 [当前三阶段配置](https://github.com/vllm-project/vllm-omni/blob/main/recipes/OpenBMB/MiniCPM-o-4_5.md)。
+
+<span id="一、三个代码库在解决不同问题" aria-hidden="true"></span>
+
+## 二、三个代码库在解决不同问题
+
+涉及 Ascend NPU 时，需要清楚地区分 <strong>vLLM、vLLM-Omni、vLLM-Ascend</strong> 的边界。
+
+| 组件 | 主要职责 | 不应归因给它的能力 |
+| --- | --- | --- |
+| vLLM | 基础推理引擎、请求调度与部分执行抽象 | 不代表所有多模态 Stage 的业务语义都由 vLLM Core 处理 |
+| vLLM-Omni | 多 Stage Pipeline、Stage 配置、跨阶段数据流与多模态模型适配 | 不直接替代设备底层算子实现 |
+| vLLM-Ascend | Ascend NPU 硬件平台、后端算子与执行环境适配 | 不自动定义 MiniCPM-o 的音频生成算法 |
+
+<figure class="asb-figure asb-figure--cover">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大多模态推理软件栈"><img width="960" height="585" src="/diagrams/minicpm-stack.svg" alt="vLLM、vLLM-Omni 与 vLLM-Ascend 的功能边界" /></button>
+  <figcaption>模型 Pipeline、通用推理运行时与硬件后端是三个需要分别分析的层次。</figcaption>
+</figure>
+
+在实际实现中，Stage 之间可以通过明确的 Schema 交付 Tensor、Token 或其他元数据；具体哪些对象会被物化、如何放置到 Shared Memory、何时同步，受执行后端和部署配置影响。
 
 ## 三、Scheduler、Executor、Worker、Model Runner 各自负责什么？
 

@@ -233,6 +233,19 @@ backend:
 
 选择后端不能仅看“是否支持 RDMA”。需要结合真实的字段类型、单次 Payload 大小、并发量、网络资源、部署维护成本和训练端的等待时间。
 
+### 样本存储与模型显存管理的区别
+
+<div class="asb-table-kicker">样本存储与显存卸载对比</div>
+
+| 对象 | TransferQueue Storage Backend | TMS / Selective Offload |
+| --- | --- | --- |
+| 管理内容 | Prompt、Response、Reward、Logprobs 等经验样本字段 | 模型参数或其他参与训练/推理的 GPU 内存占用 |
+| 主要目标 | 解耦生产者与消费者，提供可靠的数据存储、调度与传输 | 控制模型内存驻留，支持训推切换或资源复用 |
+| 核心问题 | 样本何时就绪、由谁消费、怎样跨节点移动 | 何时卸载 / 恢复、地址与缓冲区如何保持有效 |
+| 二者关系 | 可以与内存管理工具同时使用 | 不替代经验样本的数据系统 |
+
+这两类机制可以配合使用：TransferQueue 把已就绪的样本交给 Trainer，Selective Offload 则在切换到 Rollout 时回收训练状态占用的 GPU 显存。
+
 ## 六、RDMA、零拷贝与性能验证
 
 分析跨节点数据交付效率，需要分别明确四个问题：<strong>源数据位于哪块内存、有没有中间 Buffer、网络使用哪种协议、最终 Tensor 在哪块设备上供训练消费。</strong>
@@ -280,20 +293,7 @@ TransferQueue 的 Mooncake GDR 文档明确指出：GDR 是可选路径，依赖
 
 TransferQueue 的核心价值可以归结为三件事：用全局样本索引和字段状态管理生产/消费；让不同计算任务按需组装 Microbatch；使数据路由与具体的 Storage Backend 解耦。
 
-但它<strong>不自动保证</strong>所有 RL 算法的 On-policy 条件，不自动让所有 Backend 具备 GPUDirect 或端到端零拷贝，也不会替代模型权重和优化器状态的显存管理。
-
-### 样本存储与模型显存管理的区别
-
-<div class="asb-table-kicker">样本存储与显存卸载对比</div>
-
-| 对象 | TransferQueue Storage Backend | TMS / Selective Offload |
-| --- | --- | --- |
-| 管理内容 | Prompt、Response、Reward、Logprobs 等经验样本字段 | 模型参数或其他参与训练/推理的 GPU 内存占用 |
-| 主要目标 | 解耦生产者与消费者，提供可靠的数据存储、调度与传输 | 控制模型内存驻留，支持训推切换或资源复用 |
-| 核心问题 | 样本何时就绪、由谁消费、怎样跨节点移动 | 何时卸载 / 恢复、地址与缓冲区如何保持有效 |
-| 二者关系 | 可以与内存管理工具同时使用 | 不替代经验样本的数据系统 |
-
-这实际上是两个正交维度：TransferQueue 的 Storage Backend 处理“样本如何从生产者送到消费者”；TMS/Selective Offload 处理“训推切换时哪些模型显存应当释放、如何恢复”。即使同时部署，也不能把 MooncakeStore 当成模型权重卸载器，或把 TMS 当成经验数据队列。
+训练框架负责采样与参数版本约束。数据搬运性能取决于后端、通信配置和硬件条件。
 
 性能诊断需要区分 Trainer 等待 Controller 选择样本与等待 Storage Backend 搬运 Tensor 两种情况。是由于字段就绪不齐导致 Batch 被阻塞，还是网络与拷贝真的达到了瓶颈？这些问题对应不同的优化方向。
 
