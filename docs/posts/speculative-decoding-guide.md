@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">投机解码将“串行生成下一个 Token”分成草稿提议和目标模型批量验证两个阶段。其性能取决于草稿质量、提议成本和一次验证可接受多少 Token；其正确性则取决于验证算法，而不是草稿模型有多接近目标模型。</p>
 </div>
 
-自回归模型每次 Decode 需要以前面的 Token 为条件预测下一个 Token。对于小 Batch 或 Memory-Bound 的解码负载，重复发起目标模型 Forward 可能无法充分利用 GPU 的计算吞吐。<strong>投机解码（Speculative Decoding）</strong> 尝试以更小的成本预测一组候选 Token，再让完整目标模型一次验证多个位置，以减少昂贵的目标模型串行调用次数。
+普通自回归解码每生成一个 token，都要先用目标模型计算下一个 token 的分布，再把选中的 token 接到前缀上。投机解码先用较便宜的方法猜一小段，然后让目标模型一次计算这些候选位置的分布。可接受的连续前缀越长，每次目标模型调用就越可能提交多个 token。
 
 ## 一、草稿与验证：加速的基本结构
 
@@ -87,7 +87,7 @@ $$
 \text{Effective Throughput}\approx\frac{A}{T_d+T_v+T_{\mathrm{overhead}}}
 $$
 
-这里 A 包括已接受草稿，以及拒绝后的校正 token 或全接受时的额外目标 token；它与“接受了几个草稿”是两个统计口径。在不提前结束且每轮生成额外 token 的标准链式算法中，一轮提交量最多为 gamma+1。
+公式的分子是每轮平均提交给输出的 token 数。它包含已接受的草稿，也包含拒绝后采到的替代 token，或草稿全部通过时额外生成的目标 token。按这里的标准链式流程，一轮最多提交草稿长度加一，提前终止时可能更少。
 
 若单 token 普通解码耗时为 T_base，则每 token 平均耗时约为 (T_d+T_v+T_overhead)/A，加速比约为 A T_base/(T_d+T_v+T_overhead)。例如基线为 10 ms/token，一轮草稿、验证和管理共耗时 15 ms、提交 3 个 token，则约为 5 ms/token。这是成本模型示例。
 

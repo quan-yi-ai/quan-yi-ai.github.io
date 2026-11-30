@@ -21,7 +21,7 @@ lastUpdated: false
   <figcaption>从单卡计算到分布式并行的六种切分方式</figcaption>
 </figure>
 
-模型并行需要明确以下问题：<strong>每张 GPU 保留什么，独立计算什么，在哪个算子边界必须交换什么数据？</strong> 理解这一点，比单纯记住 TP / PP / DP 等缩写更重要。
+假如单卡放不下整个 Transformer，可以把不同层放到不同 GPU；如果单层也太大，就得进一步沿张量维度切开。每次切分都要回答三个问题：每张卡存什么、算什么、什么时候要交换数据。
 
 全文使用同一组记号和一个 8 GPU 示例，从单卡公式开始推导切分、通信和进程组；再讨论长上下文 Attention 为何需要跨设备交换 K/V 或归约 Softmax 状态。FlashAttention 演进及 KV Cache 分层管理属于相关但不同的问题，放在文末延伸部分。
 
@@ -215,7 +215,7 @@ $$
 
 ### Online Softmax：将全局归一化变成可合并的状态
 
-普通 Softmax。固定一个 batch、head 和 query，令 sᵢ 为该 query 对第 i 个可见 key 的注意力分数，pᵢ 为归一化后的权重。
+先固定一个 batch、head 和 query。令 sᵢ 为该 query 对第 i 个可见 key 的注意力分数，pᵢ 为归一化后的权重。Online Softmax 要在分块扫描时恢复的，就是下面这个全局权重。
 
 $$
 

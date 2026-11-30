@@ -16,9 +16,9 @@ lastUpdated: false
   <p class="asb-story-deck">训练引擎与推理引擎即使使用相同权重，也不总会得到逐比特一致的数值结果。对 MoE Router 而言，浮点舍入与 Top-K 边界附近的微小偏差可能改变被选中的专家。如何建立可重复、可解释、可追责的验证基础设施？</p>
 </div>
 
-大模型 RL 后训练中，Rollout 可能由 vLLM/SGLang 完成，而训练在 Megatron 等引擎上执行。算法会反复比较 Old Policy 与 Current Policy 的 Logprob，因此数值差异不只是一个 Benchmark 误差：它可能沿 Token 路由、模型输出和策略损失向后传播。
+先让训练引擎和推理引擎用同一份权重、同一组 token 跑一次 MoE。如果两个专家的得分只差一点，Top-K 边界处的排序变化就可能把 token 送到不同专家，进而改变输出和 Logprob。等误差传到策略损失，再反查路由分歧就困难得多。
 
-[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注跨训练与推理引擎的算子级一致性与高性能实现。本文以 MoE Router 为案例，设计一个从最小操作到跨引擎执行的<strong>验证方法论</strong>。其中的分层测试方案是可复用的工程设计，不代表所有测试均已在某个仓库版本中落地。
+[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注算子在训推两端的一致性。本文从 Router 的分数、专家选择和权重三个层次检查同一输入，再把验证范围扩展到批次布局、参考实现与跨引擎对照。具体实现范围以对应仓库版本为准。
 
 ## 一、MoE Router 为什么是敏感节点？
 

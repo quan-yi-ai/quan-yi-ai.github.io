@@ -17,14 +17,14 @@ lastUpdated: false
 
 在训练与推理共用 GPU 的 RL 系统里，Rollout 希望把显存留给 KV cache，训练又需要激活、梯度和优化器状态。如何让一个阶段暂时交出显存，同时避免下一阶段重建全部资源？
 
-理解这件事，需要沿着分配器、虚拟内存、推理引擎和训练调度逐层往下看。本文围绕显存分配与 pause/resume，串起四个层次：
+先看 PyTorch 如何缓存和释放显存，再看 CUDA 虚拟内存管理（VMM）如何保留虚拟地址、归还物理显存。最后沿推理框架和 RL 训练框架，追踪一次显存交接：
 
 1. <strong>PyTorch 显存管理（起点）</strong>：Caching Allocator / MemPool / 可插拔分配器。解释缓存复用，以及释放后重新分配为何不能保证拿回原地址。
 2. <strong>torch_memory_saver</strong>：借助 CUDA VMM 分离虚拟地址与物理显存，实现显存 pause/resume，作为底层能力被上层集成。
 3. <strong>推理框架（SGLang / vLLM）</strong>：封装为 release/resume_memory_occupation、sleep/wake_up，是能力落地的场景。
 4. <strong>RL 训练框架（slime / verl）</strong>：在 colocate 下编排训练与推理共享显存。
 
-完整调用关系见下一节图示。训练侧的参数、优化器和梯度如何分别保存与恢复，见配套文章[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](./gpu-memory-vmm-tms-offload.md)。
+下文第一节的图给出完整调用关系。参数、优化器状态与梯度如何分别保存和恢复，见[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](./gpu-memory-vmm-tms-offload.md)。
 
 涉及仓库：`pytorch`、`torch_memory_saver`、`sglang`、`vllm`、`slime`、`verl`。
 下文代码路径均为仓库内相对路径（以仓库名开头），克隆对应仓库后即可对照定位。
@@ -509,7 +509,7 @@ TMS 提供受管分配的暂停能力，Selective Offload 则在训练层选择�
 
 ## 六、端到端：一次 release / resume 走完全程
 
-以 verl + SGLang、`sleep_level=2` 为例，把各层串起来（箭头表示「调用」）：
+以 verl + SGLang、`sleep_level=2` 为例。训练开始前停止采样并释放显存；训练结束后先恢复权重区、写入新权重，再恢复 KV Cache 区。下面分别追踪两条调用链。
 
 释放（训练开始前）：
 ```text

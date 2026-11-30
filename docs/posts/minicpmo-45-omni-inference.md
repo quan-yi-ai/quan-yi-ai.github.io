@@ -16,9 +16,9 @@ lastUpdated: false
   <p class="asb-story-deck">多模态语音生成不再是一次 LLM Decode。理解 vLLM-Omni 的 Thinker、Talker 与 Code2Wav，需要同时看模型语义、不同 Stage 的执行方式、跨 Stage 数据路由，以及 Ascend NPU 的硬件适配边界。</p>
 </div>
 
-文本自回归模型的请求通常可以概括为 Prefill → Decode → 返回 Token。然而面向音视频与语音的全模态模型存在另一条链路：<strong>先理解输入并生成语言表示，再将语言转换为音频 Codec Token，最后从 Codec Token 合成波形</strong>。不同阶段的计算形态、内存状态和数据粒度各不相同，直接把它们当成一个普通 Decoder 运行容易掩盖性能瓶颈。
+同一条语音请求中，语言模型负责理解输入并生成中间表示，语音模块据此产生音频编码，最后由解码模块还原波形。首段声音什么时候能播出，取决于中间表示和音频编码何时可以交给下游。先看 MiniCPM-o 4.5 怎样组织多模态输入和语音输出，再看 vLLM-Omni 如何部署这条管线。
 
-本文综合对 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) 源码的阅读和公开部署文档，讨论 MiniCPM-o 4.5 的管线与调度架构。文章分析的是公开实现的机制，不把示意命令或理论瓶颈表述为任何机器上的实测性能提升。
+下文对照 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) 的公开代码，区分模型内部结构与服务阶段，并用首段音频延迟和完整响应耗时定位瓶颈。
 
 
 ## Omni-Flow：在同一时间轴上看、听和说
@@ -30,7 +30,7 @@ MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和�
   <figcaption>Omni-Flow 的编码器、全双工语言主干、交错语音解码与流式波形恢复。来源：<a href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB / MiniCPM-o 4.5</a>。</figcaption>
 </figure>
 
-TDM 用时间分组把并行到来的模态流组织为主干可消费的序列。官方说明中的主动交互判断频率为 1 Hz；这不能解释成所有视频、音频的编码与输出都只以一秒为粒度。输入切片、主动发言判断和音频 Chunk 的粒度承担不同职责。
+TDM（时分复用）把并行到达的音频、视频等输入按时间分组，组织成语言主干可以处理的序列。官方说明中的 1 Hz 指主动交互判断的频率。视频和音频的输入切片，以及波形输出分片，各自有单独的时间粒度。
 
 <figure class="asb-figure">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o TDM 输入主动发言判断和流式输出"><img width="960" height="600" src="../public/diagrams/minicpm-tdm.svg" alt="MiniCPM-o TDM 输入主动发言判断和流式输出" loading="lazy" /></button>

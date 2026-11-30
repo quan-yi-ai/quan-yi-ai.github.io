@@ -16,9 +16,9 @@ lastUpdated: false
   <p class="asb-story-deck">在 Eager Mode 下，模型里的逐元素操作往往变成很多独立 Kernel。torch.compile 尝试捕获可编译区域，把算子关系转成图，再针对具体 Shape 与硬件生成代码。它既可能减少内存访问和 Launch 开销，也可能引入冷启动、Guard 和重新编译成本。</p>
 </div>
 
-`torch.compile()` 看似是一次函数包装，但背后至少有两类工作：<strong>捕获程序中可优化的计算关系</strong>，以及<strong>为给定硬件选择合适的算子融合、调度和代码生成路径</strong>。理解它时，应该把前端的 Dynamo 与后端的 Inductor 分开，也要区分训练时的 AOTAutograd 与另一个含义不同的离线 AOT Compile。
+以连续的乘法、加法和 ReLU 为例。Eager 模式可能分别提交三次 GPU 任务，并将中间张量写回显存。`torch.compile()` 会尝试先捕获这段计算，再让后端判断能否合并执行。沿着这条路径，还可以看到训练的前向和反向怎样交给编译器处理。
 
-学习材料包括 Cishoon 的《图解 PyTorch 编译器》系列，以及 [PyTorch Compiler 官方文档](https://docs.pytorch.org/docs/stable/torch.compiler.html)。下文围绕图捕获、Guard、反向传播、融合与执行展开。
+下文用短代码演示 Eager 的开销，再沿图捕获、Guard、反向图和代码生成追踪这个例子。首次编译、重新编译和运行时性能分别由不同环节决定。
 
 ## 一、Eager Mode 的开销从哪里产生？
 

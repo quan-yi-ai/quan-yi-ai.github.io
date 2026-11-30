@@ -20,9 +20,9 @@ lastUpdated: false
 
 ## 一、从一次后训练迭代出发
 
-大模型 RL 后训练通常需要经历：
+以一次 PPO 或 GRPO 迭代为例。采样阶段生成回答，并记录行为策略版本及训练所需的概率和掩码。奖励和算法所需的估计量就绪后，Trainer 再计算优势并更新策略。
 
-<strong>Prompt → Policy Rollout → Reward → 训练所需的 Logprobs / Mask → Advantage → Actor Update → 同步推理权重 → 下一批采样。</strong>
+<strong>Prompt → Rollout（含行为版本、Logprobs 和 Mask）→ 奖励与优势估计 → 策略更新 → 发布权重 → 后续采样。</strong>
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 RL 后训练迭代数据链路"><img width="960" height="570" src="../public/diagrams/rl-posttraining-flow.svg" alt="RL 后训练中 Prompt、Rollout、Reward、Advantage、Update 数据路径" /></button>
@@ -151,7 +151,7 @@ $$
 
 <strong>Online RL</strong> 通常在训练过程中持续产生与当前或近期策略有关的数据；<strong>Offline RL</strong> 则从已收集的数据中学习，通常不会为每次更新实时执行新的 Policy Rollout。二者的采样分布与策略评估问题不同。
 
-DPO 的偏好学习形式与 PPO/GRPO 的在线 RL Pipeline 也有区别，不宜仅仅把 DPO 看成一条“省略 Reward 模块的 PPO”。
+离线 DPO 接收事先收集的优劣回答对，用参考策略构造偏好目标。PPO 和 GRPO 的在线路径则先让策略生成新样本，再根据奖励构造更新信号。
 
 Agentic RL 则在普通文本 Rollout 上增加了工具调用、环境状态、可变 Turn 数、任务级 Reward 和更明显的长尾轨迹。此时数据系统不能只传一个最终 Response；它需要保留轨迹与状态边界，供相应的 Loss 和采样策略使用。
 

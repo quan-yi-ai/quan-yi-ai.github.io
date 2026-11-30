@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">装饰器、闭包、生成器与上下文管理器看起来属于不同语法，但它们都围绕一个核心展开：Python 如何保存环境、延后执行，以及在明确的边界内管理状态与资源。</p>
 </div>
 
-要理解 Python 的装饰器和生成器，不必先背一长串 `@`、`yield` 和 `with` 的用法。先回答一个更根本的问题：<strong>一个函数在执行前、暂停中以及调用结束后，哪些状态仍然存活？</strong>
+下面按状态的生命周期来读这些语法：先看函数怎样被包装、闭包怎样保留外层变量，再看生成器如何暂停并恢复。最后用 `with` 和 `async with` 说明资源何时获取、何时清理。
 
 ## 一、函数是一等对象，装饰器才有意义
 
@@ -51,7 +51,7 @@ def work(x):
     return x * x
 ```
 
-`@timer` 可以理解为定义时执行 `work = timer(work)`。装饰器本身不是在每次调用 `work()` 时才被构造；执行的是返回后的 `wrapper`。这里使用 `functools.wraps` 保留常用的函数元数据，但它也不会自动使同步装饰器适用于异步函数。
+定义 `work` 时，`@timer` 会把原函数传给 `timer`，再把得到的 `wrapper` 绑定到 `work`。之后每次调用 `work()` 都进入包装函数，包装函数再通过闭包调用原函数。`functools.wraps` 保留原函数的名称和文档字符串等元数据。
 
 
 <figure class="asb-figure">

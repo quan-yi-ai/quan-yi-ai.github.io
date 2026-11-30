@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">在 Rollout、Reward 与 Trainer 分开运行时，谁负责决定哪些样本已经就绪、由谁消费，又怎样把真实 Tensor 高效地送到下一个任务？从控制面与数据面的分工理解 TransferQueue。</p>
 </div>
 
-TransferQueue 解决的不只是“把 Tensor 从 A 传到 B”的问题。它还需要知道一个样本的哪些字段已经被生产、哪个任务准备消费、怎样组织 Microbatch，以及数据存放在哪个 StorageUnit 上。理解这些职责，才能把它与普通消息队列、显存卸载工具和底层 RDMA 传输区分开。
+假设 Rollout 已经写入回答，但 Reward 还没写入分数。只需要回答来做打分的任务可以读取它，训练任务却可能还要等待分数和 Logprobs。TransferQueue 跟踪这些字段的就绪状态，并把选中样本的数据送给提出请求的任务。
 
 本文先解释训推分离产生的数据需求，再沿 Controller → Metadata → StorageManager → Storage Backend 的路径理解完整的样本生命周期，最后讨论异步策略版本、存储后端与性能验证。
 
@@ -80,7 +80,7 @@ TransferQueue 将<strong>控制面</strong>与<strong>数据面</strong>分离�
 
 ## 三、PUT / GET 请求的完整执行路径
 
-这是理解 TransferQueue 最重要的一节。下面基于项目现有的 [TransferQueueClient](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)、[Python Controller](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py) 和 [AsyncSimpleStorageManager](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py) 路径，展示基本的调用关系；省略异常恢复、字段链接、定制解析器和不同后端的分支。
+沿用回答与奖励分开产出的例子。本节先追踪生产方怎样写字段、更新就绪状态，再看训练方怎样按要求选出样本并取回数据。调用路径对应 [TransferQueueClient](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)、[Python Controller](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py) 和 [AsyncSimpleStorageManager](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py)，聚焦正常读写流程。
 
 ### PUT：索引分配、字段存储与状态更新
 

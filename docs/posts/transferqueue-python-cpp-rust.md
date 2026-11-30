@@ -18,9 +18,9 @@ lastUpdated: false
 
 TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《TransferQueue》](./transferqueue.md)。
 
-在 RL 后训练系统中，Rollout、Reward、Training 等组件可能以不同速度运行。训练端需要从生产者持续获得可用样本，生产者又需要知道数据何时可消费。随着并发请求、样本数量和数据规模增加，<strong>控制请求的处理效率</strong>和<strong>实际数据的搬运效率</strong>可能分别成为瓶颈。
+假设 Trainer 要取一批已经打完分的回答。系统先要找出符合条件的样本，再把对应的 Tensor 送到训练进程。前一步查索引与就绪状态，属于控制面；后一步搬实际数据，属于数据面。
 
-[TransferQueue](https://github.com/Ascend/TransferQueue) 最近提出两条相关但独立的重构方向：以 Rust 实现 Controller 的高频元数据处理，以及给 SimpleStorage 增加可插拔的 PayloadTransfer 接口。这为理解 Python、C++ 与 Rust 在系统基础设施中的分工提供了一个具体案例。
+[TransferQueue](https://github.com/Ascend/TransferQueue) 的两项重构分别对应这两步：Rust Controller 处理高频元数据请求，PayloadTransfer 为 SimpleStorage 提供可替换的传输接口。下文先看控制面为什么受限，再讨论语言选型和数据面接口各自解决什么问题。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="1120" height="520" src="../public/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue 控制面与数据面两条重构路线的架构图" /></button>

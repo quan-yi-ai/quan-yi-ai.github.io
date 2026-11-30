@@ -88,7 +88,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 ## 四、KV Cache 分配：为什么它比模型权重更占显存？
 
-这次启动中最醒目的两个数值来自 KV Cache：
+先把权重与 KV Cache 分开看。权重随模型加载，KV Cache 则由运行时按显存预算预留，用于保存请求的历史信息。这次启动的分配日志如下：
 
 ```text
 [20:51:35] KV Cache is allocated.
@@ -106,7 +106,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 ### 240120 个 Token 等于 240120 个并发请求吗？
 
-<strong>不是。</strong> `#tokens: 240120` 表示这份 KV Cache 的 Token 容量量级；一个请求可能占用上千 Token，多个请求还有不同长度的历史上下文、前缀缓存共享及临时工作区开销。能够同时运行多少请求，受每请求 KV 占用、模型结构、调度策略和剩余显存共同制约。
+`#tokens: 240120` 记录的是 KV Cache 可容纳的 token 数。比如请求的历史有上千个 token，就会占用相应的缓存位置；共享前缀时，一部分位置又可以被多个请求复用。实际并发还要看请求长度、调度上限和运行所需的显存。
 
 同理，`max_running_requests=3001` 是调度配置上限，不等于 3001 条请求都能在内存和算力条件下同时执行。
 

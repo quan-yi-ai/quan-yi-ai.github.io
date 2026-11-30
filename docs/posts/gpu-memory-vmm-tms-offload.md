@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">从一次共置训练的 Sleep/Wake 出发，沿 Megatron 共享存储、优化器状态和权重同步路径，理解为什么显存卸载既需要底层机制，也需要训练语义。</p>
 </div>
 
-一次 Rollout 结束后，训练 Actor 需要恢复参数和优化器继续更新；下一次 Rollout 开始前，它又要把显存让给推理引擎。参数、Adam 历史统计、梯度和临时激活有不同的生命周期，不能用一次“把所有 Tensor 搬到 CPU”概括。
+在训推共用 GPU 的 RL 训练中，采样结束后，训练进程要取回参数和优化器状态。更新完成后，它又要腾出显存，供下一轮采样使用。卸载时需要分别判断哪些数据要原样恢复，哪些可以在下一阶段重新生成。
 
 本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[《GPU 显存管理全栈导读》](./gpu-memory-full-stack.md)。
 
@@ -24,7 +24,7 @@ lastUpdated: false
 
 ## 一、训推共置为什么需要 Sleep / Wake？
 
-在某些 RL Colocated 部署中，Trainer 与 Rollout 可能复用相同 GPU。训练更新需要模型参数、优化器状态和梯度缓冲，而推理采样希望获得足够空间存放 KV Cache 与推理工作区。反复销毁和重建完整训练进程会有较高成本，因此系统可能在训练与 Rollout 间执行 Sleep/Wake。
+训练侧需要为模型参数、优化器状态与梯度缓冲留出空间；采样侧则需要 KV Cache 和推理工作区。Sleep/Wake 让两侧轮流使用同一组 GPU，省去每轮销毁和重建训练进程的开销。
 
 这里需要区分：
 

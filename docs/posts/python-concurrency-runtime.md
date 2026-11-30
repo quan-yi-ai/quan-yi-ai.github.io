@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">并发不是把所有任务都变快。一次 await 为什么能让其他任务继续运行？GIL 限制了什么？线程池与进程池在 CPU 计算和 I/O 等待上有什么本质差异？从执行权、状态与资源所有权三个角度理解 Python 的并发模型。</p>
 </div>
 
-一个服务同时处理一百个请求时，瓶颈可能是网络等待；一个 Python 函数在单核上运算很久时，瓶颈可能是 CPU；几个任务共享内存又需要避免数据竞争时，问题变成了同步。<strong>这些不是同一个问题，也就不应该寄希望于同一种并发工具。</strong>
+设一个服务同时处理一百个请求。大部分请求若在等网络，事件循环可以趁等待推进其他请求；如果请求主要在执行纯 Python 计算，瓶颈就变成了 CPU。选协程、线程还是进程时，先判断任务在哪里等待、在哪里执行，以及是否共享状态。
 
 本文围绕 CPython 的常见执行环境，依次讨论事件循环、协程和 Task、结构化并发、GIL 与线程，以及多进程的独立地址空间。文中的代码以现代 Python 3 为背景；特别注明 Python 3.13+ 可选的 free-threaded 构建与传统启用 GIL 的解释器存在差异。
 
@@ -62,7 +62,7 @@ asyncio.run(main())
 
 ### await 的关键作用：让出控制权
 
-协程执行到 `await` 时，如果被等待的对象尚未完成，它可以挂起并把执行权交回事件循环。事件循环随后调度其他已经就绪的回调或任务。当 I/O 完成，相应 Task 又变为可运行。
+`await` 等待尚未就绪的 I/O 或其他可等待对象时，当前协程可以挂起。事件循环随即调度其他就绪任务；原任务收到完成通知后再继续。如果结果已经就绪，`await` 可以直接返回，当前任务未必会让出执行权。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大 Event Loop 调度图"><img width="960" height="485" src="../public/diagrams/python-event-loop-flow.svg" alt="Event Loop 在 I/O 等待期间调度其他协程执行" loading="lazy" /></button>

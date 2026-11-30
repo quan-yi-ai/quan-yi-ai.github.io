@@ -16,13 +16,13 @@ lastUpdated: false
   <p class="asb-story-deck">AR 与 DiT/扩散模型的执行形态不同，VAE 的解码又具有新的算子和内存特征。在混合生成系统里，只测整体请求耗时很难判断优化方向。需要明确阶段边界、设备同步、负载矩阵和版本控制。</p>
 </div>
 
-多模态生成 Pipeline 可能同时包含自回归（Autoregressive）Token 生成、DiT 迭代式去噪以及 VAE 图像解码。客户端从发出请求到读完最终图片的 p95 反映整体体验。定位瓶颈还需要分开测量服务端处理和设备执行。
+一次文生图请求从发出到读完，可能经过排队、模型生成、图片编码和网络传输。客户端端到端 p95 反映整体体验。要判断慢在哪里，还需要分别测量服务端请求耗时和设备各阶段的计算时间。
 
-本文讨论的是<strong>多阶段生成模型的 Benchmark 方法论</strong>。各模型的阶段划分和数值结论需要以对应实现及真实测量为准，不能仅凭一个总耗时推断优化收益。
+下面用同时包含自回归生成、扩散去噪和图像解码的混合模型举例。测试具体模型时，先按实现确认有哪些阶段，再确定每项指标的计时起止点。
 
 ## 一、为什么文生图 Benchmark 需要拆分阶段？
 
-一个混合 Pipeline 的概念流程可写成：
+在这个例子里，AR 生成后续阶段所需的 token 或条件，DiT 对潜变量逐步去噪，VAE 再将潜变量解码成图像。图像编码和响应发送由服务层处理。
 
 <strong>Prompt → AR Conditioning / Token Generation → DiT Denoising → VAE Decode → Image Encoding → Serving Response。</strong>
 
