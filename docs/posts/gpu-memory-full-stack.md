@@ -1,6 +1,6 @@
 ---
-title: GPU 显存管理全栈导读：从 PyTorch 到推理框架与 RL 训练
-description: 从 PyTorch Caching Allocator、CUDA VMM、torch_memory_saver，到 SGLang、vLLM 与 slime、verl 的显存轮换调用链。
+title: RL 训推共卡时，如何复用显存？
+description: 从 PyTorch 显存分配器和 CUDA VMM 出发，追踪 SGLang、vLLM 如何释放和恢复显存，以及 slime、verl 如何编排训练与 rollout 共卡。
 sidebar: false
 aside: right
 outline: [2, 3]
@@ -13,7 +13,7 @@ lastUpdated: false
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
 </div>
 
-# GPU 显存管理全栈导读：从 PyTorch 到推理框架与 RL 训练
+# RL 训推共卡时，如何复用显存？
 
 在训练与推理共用 GPU 的 RL 系统里，Rollout 希望把显存留给 KV cache，训练又需要激活、梯度和优化器状态。如何让一个阶段暂时交出显存，同时避免下一阶段重建全部资源？
 
