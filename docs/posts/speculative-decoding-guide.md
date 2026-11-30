@@ -14,23 +14,19 @@ lastUpdated: false
   <h1 id="speculative-decoding" tabindex="-1">投机解码如何加速 LLM 生成？</h1>
 </div>
 
-LLM 逐 token 生成时，下一步要等当前 token 确定后才能开始。想让生成更快，能不能在结果还没确定时，先把后面几步的工作提前做一部分？
+LLM 每生成一个 token，都要等上一步的结果。如果先猜出接下来几个 token，能不能一次检查多个位置，少跑几次目标模型？
 
-CPU 遇到条件分支时就用了这个思路：先预测走哪条路径并提前执行，等实际分支确定后，再提交正确路径上的指令，丢弃走错路径的工作。
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 分支投机示意"><img width="780" height="128" src="../public/diagrams/speculative-cpu-analogy.svg" alt="CPU 先预测和执行分支，解析分支后提交正确路径或丢弃错误路径" loading="lazy" /></button>
-</figure>
+这个思路可以类比 CPU 的分支预测：先沿预测的方向执行，等真实结果出来，再决定哪些工作能提交。换到 LLM，**猜的是接下来几个 token，负责检查的是目标模型**。这就是投机解码（Speculative Decoding）：先提出候选（Draft），再由目标模型批量验证（Verify），最后只提交通过验证的连续前缀，并在需要时校正。
 
 ## 一、草稿与验证：加速的基本结构
 
-投机解码（Speculative Decoding）把这条思路用到 token 生成：先用成本较低的方法提出一段候选，这一步叫 **Draft**。有了候选序列，目标模型就能用一次带因果 mask 的前向，为多个候选位置计算各自的分布，这一步叫 **Verify**。
+目标模型为什么能一次检查多个位置？因为草稿已经给出了每个位置所需的候选前缀。目标模型用一次带因果 mask 的前向，就能算出这些位置的分布。每个位置的分数仍只取决于该位置之前的 token。
 
 例如草稿提出 A、B、C。目标模型可以在一次前向中算出验证这些位置所需的分数，但仍按顺序决定提交到哪里。如果 A 通过、B 被拒绝，就提交 A 并在 B 的位置做校正。C 是在假设 B 成立的前缀上算出来的，这时要丢弃。如果三个候选都通过，就能用一次目标模型前向提交多个 token。
 
 <figure class="asb-figure asb-figure--cover">
   <button class="asb-zoom-trigger" type="button" aria-label="放大投机解码 Draft Verify 流程"><img width="960" height="600" src="../public/diagrams/speculative-verify.svg" alt="轻量 Draft 提议 Token，目标模型并行验证并决定接受或拒绝" /></button>
-  <figcaption>草稿 Token 是候选，不是直接交付给用户的输出；验证规则决定最终概率语义。</figcaption>
+  <figcaption>目标模型批量计算候选位置的分数，验证仍按顺序决定可以提交的前缀。</figcaption>
 </figure>
 
 <strong>接受/拒绝与校正采样规则决定无损性。</strong>更接近目标模型的草稿通常能延长连续接受的前缀，让每次目标模型调用提交更多 token。
