@@ -13,17 +13,16 @@ lastUpdated: false
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="sglang-startup-logs" tabindex="-1">SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache</h1>
   <p class="asb-story-subtitle"><strong>用一份真实启动日志理解推理服务的资源与执行初始化</strong></p>
-  <p class="asb-story-deck">模型加载为什么只花很短时间，CUDA Graph 却要逐个捕获不同形状？KV Cache 的预留容量如何影响可接纳请求？当 Hugging Face 连接失败时，哪些错误应当阻止启动，哪些只影响可选配置？沿同一份启动记录逐段分析。</p>
 </div>
 
-本文分析一份具体的启动记录：2026 年 9 月 8 日，单张 <strong>RTX 5090（32 GB）</strong> 上启动 <strong>Qwen/Qwen3-0.6B</strong>，使用的命令为：
+SGLang 加载权重之后，还要为请求分配 KV Cache、捕获 CUDA Graph 并启动调度器。下面沿 2026 年 9 月 8 日的一份单卡日志，看这些步骤怎样反映在启动时间和显存占用上。环境是 <strong>RTX 5090（32 GB）</strong> 和 <strong>Qwen/Qwen3-0.6B</strong>。
 
 ```bash
 sglang serve --model-path Qwen/Qwen3-0.6B \
   --host 0.0.0.0 --port 30000
 ```
 
-日志数值属于这一台设备、这一模型和当时的软件配置，<strong>不是所有 SGLang 版本的固定默认值</strong>。以下会区分日志中明确出现的事实与基于推理框架机制的解释，避免将一次运行记录误当成普遍结论。
+下文的耗时与显存数字以这次运行的设备、模型和软件配置为准。
 
 ## 一、从启动过程看 SGLang 的主要工作
 

@@ -15,28 +15,11 @@ lastUpdated: false
 
 # RL 训推共卡的显存复用机制
 
-在训练与推理共用 GPU 的 RL 系统里，Rollout 希望把显存留给 KV cache，训练又需要激活、梯度和优化器状态。如何让一个阶段暂时交出显存，同时避免下一阶段重建全部资源？
+RL 训练和 rollout 共用一批 GPU 时，显存要在两个阶段之间交接。生成样本时，rollout 需要用 KV Cache 存下已经处理过的 token。轮到训练时，同一批 GPU 又要容纳激活、梯度和优化器状态。切换阶段时，哪些数据要保留，哪些显存可以释放，恢复时怎样让存储回到原来的地址？
 
-先看 PyTorch 如何缓存和释放显存，再看 CUDA 虚拟内存管理（VMM）如何保留虚拟地址、归还物理显存。最后沿推理框架和 RL 训练框架，追踪一次显存交接：
+先从 PyTorch 分配器区分 Tensor、缓存与物理显存，再看 CUDA VMM 怎样解除和恢复映射。后半篇沿 SGLang、vLLM、slime 和 verl 的接口走完一次显存交接。训练侧如何选择要保留的参数、优化器状态和梯度，见[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](./gpu-memory-vmm-tms-offload.md)。
 
-1. <strong>PyTorch 显存管理（起点）</strong>：Caching Allocator / MemPool / 可插拔分配器。解释缓存复用，以及释放后重新分配为何不能保证拿回原地址。
-2. <strong>torch_memory_saver</strong>：借助 CUDA VMM 分离虚拟地址与物理显存，实现显存 pause/resume，作为底层能力被上层集成。
-3. <strong>推理框架（SGLang / vLLM）</strong>：封装为 release/resume_memory_occupation、sleep/wake_up，是能力落地的场景。
-4. <strong>RL 训练框架（slime / verl）</strong>：在 colocate 下编排训练与推理共享显存。
-
-下文第一节的图给出完整调用关系。参数、优化器状态与梯度如何分别保存和恢复，见[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](./gpu-memory-vmm-tms-offload.md)。
-
-涉及仓库：`pytorch`、`torch_memory_saver`、`sglang`、`vllm`、`slime`、`verl`。
-下文代码路径均为仓库内相对路径（以仓库名开头），克隆对应仓库后即可对照定位。
-
-几个高频术语：
-- <strong>KV cache</strong>：自回归推理时缓存每个 token 的 Key/Value，避免重复计算，是推理期显存的大头。
-- <strong>CUDA Graph</strong>：把一串 GPU kernel 录制成图、整体重放以降低启动开销；录制时会固化其中用到的显存地址。
-- <strong>colocate</strong>：训练与推理部署在同一批 GPU 上、分时复用显存的方式。
-- <strong>rollout</strong>：RL 中用当前策略模型批量生成样本的推理过程。
-
-> 说明：文中代码为便于阅读的<strong>简化摘录</strong>（非逐行原文），完整实现以对应源文件为准；
-> 下文聚焦 CUDA 路径，源码阅读基于 2026-11 的实现；TMS、vLLM 和 verl 的核对快照见文末。函数名、配置和状态边界比行号更适合用于定位。
+> 代码是便于阅读的简化摘录。文中的路径以仓库名开头，采用仓库内相对路径。CUDA 实现以 2026 年 11 月的源码为准，TMS、vLLM 和 verl 的核对快照见文末。
 
 ---
 
@@ -167,7 +150,7 @@ torch_memory_saver 的 `region()`、vLLM 的 `use_memory_pool()` 都基于这组
 
 ---
 
-## 三、torch_memory_saver（pause/resume 本体）
+## 三、torch_memory_saver 怎样保留地址并归还显存
 
 > torch_memory_saver 是整条链路的核心，pause/resume 的具体实现都在这里。
 

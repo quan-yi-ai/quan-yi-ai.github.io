@@ -13,12 +13,11 @@ lastUpdated: false
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rlkernel-consistency" tabindex="-1">RL-Kernel：MoE Router 的训推数值一致性如何验证？</h1>
   <p class="asb-story-subtitle"><strong>从 Token 路由差异到逐层可定位的跨引擎验证</strong></p>
-  <p class="asb-story-deck">训练引擎与推理引擎即使使用相同权重，也不总会得到逐比特一致的数值结果。对 MoE Router 而言，浮点舍入与 Top-K 边界附近的微小偏差可能改变被选中的专家。如何建立可重复、可解释、可追责的验证基础设施？</p>
 </div>
 
-先让训练引擎和推理引擎用同一份权重、同一组 token 跑一次 MoE。如果两个专家的得分只差一点，Top-K 边界处的排序变化就可能把 token 送到不同专家，进而改变输出和 Logprob。等误差传到策略损失，再反查路由分歧就困难得多。
+用同一份权重和同一组 token 对照训练引擎与推理引擎。如果第 K 名和第 K+1 名的专家得分接近，微小的数值差异就可能让选中的专家换一个，随后影响模型输出和 logprob。等差异传到策略损失，再反查是哪一个 token 开始走错路由，就难得多。
 
-[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注算子在训推两端的一致性。本文从 Router 的分数、专家选择和权重三个层次检查同一输入，再把验证范围扩展到批次布局、参考实现与跨引擎对照。具体实现范围以对应仓库版本为准。
+[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注算子在训推两端的一致性。本文先明确要比较的路由分数、选中专家与组合权重，再用重跑、批次布局变更、参考实现和跨引擎对照逐层定位差异。具体实现范围以对应仓库版本为准。
 
 ## 一、MoE Router 为什么是敏感节点？
 

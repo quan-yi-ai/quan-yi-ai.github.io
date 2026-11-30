@@ -13,10 +13,9 @@ lastUpdated: false
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rl-posttraining-frameworks" tabindex="-1">大模型 RL 后训练框架：算法数据流与系统架构</h1>
   <p class="asb-story-subtitle"><strong>从 PPO / GRPO 的共性数据路径理解训推解耦与权重同步</strong></p>
-  <p class="asb-story-deck">后训练框架真正需要管理的，不只是 Actor 的 Loss，而是 Prompt、Rollout、Reward、Logprob、Advantage 和策略版本在不同 GPU 和 Worker 之间的流动。先看算法必需的字段，再讨论共置、分离、同步与异步。</p>
 </div>
 
-为什么同一套 Rollout + Trainer 架构可以同时实现 PPO、GRPO 乃至很多其他 RL 算法？关键在于区分<strong>相对稳定的系统数据流</strong>与<strong>随算法变化的优势估计、Loss 和优化策略</strong>。但这不意味着不同算法只需替换某一个小函数：Reward 设计、Reference Policy、轨迹采样、更新次数与数据分组方式都可能影响系统执行。
+为什么同一套系统架构可以支持 PPO 和 GRPO？两者都要采样、打分、更新策略，再把权重同步给采样端。差异从轨迹进入训练前就开始出现：用哪些参考数据、怎样组织采样结果、如何计算优势。沿着一次更新看这些步骤，才能判断哪些组件可以复用、哪些要随算法调整。
 
 ## 一、从一次后训练迭代出发
 
