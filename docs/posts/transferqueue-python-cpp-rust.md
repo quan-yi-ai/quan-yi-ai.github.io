@@ -16,7 +16,7 @@ lastUpdated: false
   <p class="asb-story-deck">为什么一个以 Python 为主的 RL 数据基础设施，会考虑用 Rust 重构高频控制路径，并为 SimpleStorage 引入可插拔的传输层？关键不只是语言运行速度，而是瓶颈位置、状态表示与模块边界。</p>
 </div>
 
-TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《TransferQueue》](./transferqueue.md)。
+TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《TransferQueue：RL 训推分离中的样本读写》](./transferqueue.md)。
 
 假设 Trainer 要取一批已经打完分的回答。系统先要找出符合条件的样本，再把对应的 Tensor 送到训练进程。前一步查索引与就绪状态，属于控制面；后一步搬实际数据，属于数据面。
 

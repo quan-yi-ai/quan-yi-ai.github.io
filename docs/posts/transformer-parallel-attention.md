@@ -1,5 +1,5 @@
 ---
-title: 并行方式
+title: Transformer 的并行方式：张量切分与跨卡通信
 description: 从单卡 Transformer 的张量形状出发，推导 TP、DP、PP、SP、CP、EP 的切分与通信，以 8 GPU 示例串联 Ring/Tree Attention 和 NCCL 通信成本。
 sidebar: false
 aside: right
@@ -11,7 +11,7 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="并行方式" tabindex="-1">并行方式</h1>
+  <h1 id="并行方式" tabindex="-1">Transformer 的并行方式：张量切分与跨卡通信</h1>
   <p class="asb-story-subtitle"><strong>Transformer 并行方式与 Attention 实现</strong></p>
   <p class="asb-story-deck">如何把一个 Transformer 拆到多张 GPU 上？沿着每个张量的切分轴，理解 TP、DP、PP、SP、CP、EP 的计算分工、跨卡依赖和通信代价。</p>
 </div>

@@ -1,5 +1,5 @@
 ---
-title: TransferQueue
+title: TransferQueue：RL 训推分离中的样本读写
 description: 从一条 RL 经验样本的写入、状态更新到微批消费，理解 TransferQueue 的控制面、数据面、异步编排和跨节点存储路径。
 sidebar: false
 aside: right
@@ -11,7 +11,7 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="transferqueue" tabindex="-1">TransferQueue</h1>
+  <h1 id="transferqueue" tabindex="-1">TransferQueue：RL 训推分离中的样本读写</h1>
   <p class="asb-story-subtitle"><strong>从一条经验样本出发，拆解 RL 流式数据系统</strong></p>
   <p class="asb-story-deck">在 Rollout、Reward 与 Trainer 分开运行时，谁负责决定哪些样本已经就绪、由谁消费，又怎样把真实 Tensor 高效地送到下一个任务？从控制面与数据面的分工理解 TransferQueue。</p>
 </div>
