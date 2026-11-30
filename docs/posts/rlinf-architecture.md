@@ -24,8 +24,8 @@ lastUpdated: false
 
 沿这次更新看组件分工：Runner 推进任务生命周期，WorkerGroup 启动并管理一组 Worker，ComponentPlacement 决定它们在哪些设备上运行。轨迹经 Channel 交给下游，训练端与推理端的模型状态衔接由 Hybrid Engine 等后端组件支持。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="960" height="600" src="../public/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="760" height="475" src="../public/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button>
   <figcaption>配置定义资源和任务，Runner 组织执行阶段，WorkerGroup 与 Channel 承载分布式计算及数据路径。</figcaption>
 </figure>
 
@@ -105,8 +105,8 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 训练引擎和推理引擎并不一定使用相同的并行拓扑。例如 Megatron 的 TP/PP/EP 分片与 SGLang/vLLM 的推理布局可能不同；即使参数数值相同，<strong>参数名、张量形状、Shard 和目标 Rank 的映射关系</strong>仍需要明确。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 权重同步数据流"><img width="960" height="590" src="../public/diagrams/rlinf-weight-sync.svg" alt="RLinf 训练权重分片、转换、Rollout Engine 更新的流程" loading="lazy" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 权重同步数据流"><img width="710" height="436" src="../public/diagrams/rlinf-weight-sync.svg" alt="RLinf 训练权重分片、转换、Rollout Engine 更新的流程" loading="lazy" /></button>
   <figcaption>权重同步的核心不是发起一次复制，而是跨训练与推理数据布局正确映射、传输和应用模型版本。</figcaption>
 </figure>
 

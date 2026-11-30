@@ -24,8 +24,8 @@ LLM 每生成一个 token，都要等上一步的结果。如果先猜出接下�
 
 **分数可以一起算，提交必须从左到右。** 如果 A 通过、B 被拒绝，就提交 A，然后在 B 的位置生成校正 token。验证 C 用的是包含 B 的前缀，前缀已经改变，所以 C 和它之后的草稿一起作废。若 A、B、C 全部通过，标准流程还可以从目标模型在 $P+\mathrm{ABC}$ 下得到的分布再抽一个 token。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大投机解码 Draft Verify 流程"><img width="960" height="600" src="../public/diagrams/speculative-verify.svg" alt="轻量 Draft 提议 Token，目标模型并行验证并决定接受或拒绝" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 680px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大投机解码 Draft Verify 流程"><img width="680" height="425" src="../public/diagrams/speculative-verify.svg" alt="轻量 Draft 提议 Token，目标模型并行验证并决定接受或拒绝" /></button>
   <figcaption>目标模型批量计算候选位置的分数，验证仍按顺序决定可以提交的前缀。</figcaption>
 </figure>
 
@@ -55,8 +55,8 @@ q(x)a(x)+\rho r(x)=\min(p(x),q(x))+[p(x)-q(x)]_+=p(x).
 $$
 当 $q(x)=0$ 时，接受路径对这个 $x$ 的贡献为零，公式中的 $p(x)/q(x)$ 无需计算。若 $p=q$，所有候选都通过，无需校正。
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：接受拒绝采样保持目标分布的手写推导"><img width="1536" height="2048" src="../public/images/figures/speculative-decoding-guide-01.jpg" alt="接受拒绝采样保持目标分布的手写推导" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 400px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：接受拒绝采样保持目标分布的手写推导"><img width="400" height="533" src="../public/images/figures/speculative-decoding-guide-01.jpg" alt="接受拒绝采样保持目标分布的手写推导" loading="lazy" /></button>
   <figcaption>单 Token 的接受质量为 min(p(t), q(t))，拒绝后的校正路径补回 max(0, p(t)−q(t))。</figcaption>
 </figure>
 
@@ -78,8 +78,8 @@ $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全
 
 大草稿器每轮多交付一个 token，耗时却涨得更多。**草稿器规模和长度都要按提交成本来选。** 参数更多可能提高预测质量，也会增加计算与访存。加长草稿同样会增加工作量，越靠后的候选越依赖之前的位置全部通过。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大投机解码性能取舍图"><img width="960" height="620" src="../public/diagrams/speculative-tradeoff.svg" alt="Draft 长度、接受长度、目标验证成本与实际加速收益关系" loading="lazy" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大投机解码性能取舍图"><img width="700" height="452" src="../public/diagrams/speculative-tradeoff.svg" alt="Draft 长度、接受长度、目标验证成本与实际加速收益关系" loading="lazy" /></button>
   <figcaption>Draft 成本、接受长度与目标验证成本共同决定收益，不能只根据接受率比较方法。</figcaption>
 </figure>
 
@@ -112,8 +112,8 @@ Medusa 在共享隐藏状态上增加多个未来位置预测头。各头共享�
 
 候选会组织成一棵经过筛选的树。验证时，Tree Attention 让每个节点只读取自己的祖先，避免混用不同分支的上文。Medusa 的 typical acceptance 有自己的接受策略，不能直接套用第二节的分布保持证明。[Medusa 论文](https://arxiv.org/abs/2401.10774)
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：Medusa 共享主干隐藏状态和多个预测头"><img width="748" height="616" src="../public/images/figures/speculative-decoding-guide-02.png" alt="Medusa 共享主干隐藏状态和多个预测头" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 590px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：Medusa 共享主干隐藏状态和多个预测头"><img width="590" height="486" src="../public/images/figures/speculative-decoding-guide-02.png" alt="Medusa 共享主干隐藏状态和多个预测头" loading="lazy" /></button>
   <figcaption>Medusa 多头预测与候选组合。来源：<a href="https://github.com/FasterDecoding/Medusa">Medusa 项目</a>。</figcaption>
 </figure>
 
@@ -125,8 +125,8 @@ $$
 z_i^k=M_k[\mathrm{RMSNorm}(h_i^{k-1});\mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k}))],
 \qquad h^k=\mathrm{TRM}_k(z^k).
 $$
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V3 MTP 模块的深度与 Token 索引"><img width="960" height="590" src="../public/diagrams/speculative-mtp-depth.svg" alt="DeepSeek-V3 MTP 模块的深度与 Token 索引" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 710px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V3 MTP 模块的深度与 Token 索引"><img width="710" height="436" src="../public/diagrams/speculative-mtp-depth.svg" alt="DeepSeek-V3 MTP 模块的深度与 Token 索引" loading="lazy" /></button>
   <figcaption>固定位置 i，额外预测深度 k 将目标推进到 t_(i+k+1)。依据 <a href="https://arxiv.org/html/2412.19437v2#S2.SS2">DeepSeek-V3 §2.2</a>。</figcaption>
 </figure>
 
@@ -136,15 +136,15 @@ MTP 模块与主模型共享嵌入和输出头。训练时接入的是真实 tok
 
 原始 EAGLE 的轻量模块在目标模型的特征空间里往前预测。只知道上一位置的特征时，下一个 token 仍可能走向不同分支。EAGLE 把已经选中的 token 也传给草稿器，让预测沿实际选中的分支继续。[EAGLE 论文](https://arxiv.org/abs/2401.15077)
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：EAGLE 论文比较四种草稿生成机制"><img width="1624" height="734" src="../public/images/figures/speculative-decoding-guide-04.png" alt="EAGLE 论文比较四种草稿生成机制" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 800px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：EAGLE 论文比较四种草稿生成机制"><img width="800" height="362" src="../public/images/figures/speculative-decoding-guide-04.png" alt="EAGLE 论文比较四种草稿生成机制" loading="lazy" /></button>
   <figcaption>Speculative Sampling、Lookahead、Medusa 与原始 EAGLE 的机制对照。图中附带的 Lookahead 注释应结合前文的 Jacobi 迭代理解；它仍运行目标网络。来源：<a href="https://arxiv.org/html/2401.15077v3#S3">EAGLE 原论文</a>。</figcaption>
 </figure>
 
 例如已确认前缀是「I love」，目标模型下一步采样出 cats。草稿器拿到 love 对应的特征和已经选中的 cats，预测 cats 对应的特征，再提出后续候选 eat。这样，草稿器即使没有目标模型算出的 cats 特征，也知道续写应当沿 cats 这条分支走。
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：EAGLE 偏移 Token 与预测特征的对应关系"><img width="960" height="600" src="../public/diagrams/speculative-eagle-shift.svg" alt="EAGLE 偏移 Token 与预测特征的对应关系" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 700px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：EAGLE 偏移 Token 与预测特征的对应关系"><img width="700" height="438" src="../public/diagrams/speculative-eagle-shift.svg" alt="EAGLE 偏移 Token 与预测特征的对应关系" loading="lazy" /></button>
   <figcaption>原始 EAGLE 的偏移条件与两步草稿示例；一条分支只展示索引关系，实际实现可生成树形候选。</figcaption>
 </figure>
 
@@ -154,8 +154,8 @@ MTP 模块与主模型共享嵌入和输出头。训练时接入的是真实 tok
 
 DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一个候选修正后一个位置。它还预测候选被接受的概率，让调度器决定要验证多长的前缀。[DSpark](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dspark/)
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：DSpark 并行块串行修正与前缀调度"><img width="1624" height="1172" src="../public/images/figures/speculative-decoding-guide-06.png" alt="DSpark 并行块串行修正与前缀调度" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 760px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：DSpark 并行块串行修正与前缀调度"><img width="760" height="548" src="../public/images/figures/speculative-decoding-guide-06.png" alt="DSpark 并行块串行修正与前缀调度" loading="lazy" /></button>
   <figcaption>并行块提供初始 Logits，轻量顺序修正建立位置依赖，调度器选择送入目标模型的候选前缀。来源：<a href="https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dspark/">DSpark / Speculators</a>。</figcaption>
 </figure>
 
@@ -184,8 +184,8 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 对单条请求，传统流程是 **起草候选块 → 验证并提交 → 下一轮起草**。目标模型要等当前候选，下一轮起草又要等已确认的前缀。DFlash 缩短的是起草阶段本身，下面的做法减少的是两个阶段之间的等待。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：传统串行 Draft Verify 与跨阶段重叠时序对比"><img width="960" height="484" src="../public/diagrams/speculative-draft-verify-overlap.svg" alt="传统串行 Draft Verify 与跨阶段重叠时序对比" loading="lazy" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：传统串行 Draft Verify 与跨阶段重叠时序对比"><img width="780" height="393" src="../public/diagrams/speculative-draft-verify-overlap.svg" alt="传统串行 Draft Verify 与跨阶段重叠时序对比" loading="lazy" /></button>
   <figcaption>目标验证当前草稿时，草稿器按候选前缀继续生成。只有该前缀通过验证，后续草稿才可复用。</figcaption>
 </figure>
 

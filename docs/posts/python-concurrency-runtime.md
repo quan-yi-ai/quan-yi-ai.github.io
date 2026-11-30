@@ -31,8 +31,8 @@ lastUpdated: false
 | 大量纯 Python CPU 运算（传统带 GIL 构建） | CPU 执行 | 多进程、原生代码、可并行后端 |
 | 长期维护模型与业务状态的服务 | 状态与生命周期 | 进程、线程、Actor 或服务组件 |
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python 并发模型对比"><img width="960" height="485" src="../public/diagrams/python-concurrency-comparison.svg" alt="asyncio、线程和多进程的执行与隔离方式" loading="lazy" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python 并发模型对比"><img width="710" height="359" src="../public/diagrams/python-concurrency-comparison.svg" alt="asyncio、线程和多进程的执行与隔离方式" loading="lazy" /></button>
   <figcaption>不同工具所管理的是不同层次：事件循环、操作系统线程与独立进程。</figcaption>
 </figure>
 
@@ -64,8 +64,8 @@ asyncio.run(main())
 
 `await` 等待尚未就绪的 I/O 或其他可等待对象时，当前协程可以挂起。事件循环随即调度其他就绪任务；原任务收到完成通知后再继续。如果结果已经就绪，`await` 可以直接返回，当前任务未必会让出执行权。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Event Loop 调度图"><img width="960" height="485" src="../public/diagrams/python-event-loop-flow.svg" alt="Event Loop 在 I/O 等待期间调度其他协程执行" loading="lazy" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 Event Loop 调度图"><img width="620" height="313" src="../public/diagrams/python-event-loop-flow.svg" alt="Event Loop 在 I/O 等待期间调度其他协程执行" loading="lazy" /></button>
   <figcaption>这里的并发来自等待期间切换任务，而不是在一个线程中同时执行两段 Python 字节码。</figcaption>
 </figure>
 
@@ -119,8 +119,8 @@ async def main():
 asyncio.run(main())
 ```
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python TaskGroup 结构化并发图"><img width="960" height="485" src="../public/diagrams/python-structured-concurrency.svg" alt="TaskGroup 子任务生命周期、错误传播和取消机制" loading="lazy" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python TaskGroup 结构化并发图"><img width="650" height="328" src="../public/diagrams/python-structured-concurrency.svg" alt="TaskGroup 子任务生命周期、错误传播和取消机制" loading="lazy" /></button>
   <figcaption>结构化并发关注的是任务所属范围与异常处理，不只是让几个函数同时启动。</figcaption>
 </figure>
 
@@ -132,8 +132,8 @@ CPython 会先把 Python 源码编译成字节码，再由解释器执行。理�
 
 但 GIL 并不是“线程完全没有用”的意思。线程等待 Socket、磁盘 I/O 时可以让其他线程运行；某些原生扩展进行计算时也会释放 GIL，使多个线程有机会真正并行。PyTorch、NumPy 的部分操作还可能使用自身的原生线程池或设备端并行执行。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python GIL 与进程并行图"><img width="960" height="485" src="../public/diagrams/python-gil-execution.svg" alt="传统带 GIL 的 CPython 线程与多进程并行的区别" loading="lazy" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python GIL 与进程并行图"><img width="650" height="328" src="../public/diagrams/python-gil-execution.svg" alt="传统带 GIL 的 CPython 线程与多进程并行的区别" loading="lazy" /></button>
   <figcaption>GIL 的作用范围与具体 Python 构建有关；多进程拥有独立解释器与内存空间。</figcaption>
 </figure>
 

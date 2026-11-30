@@ -22,8 +22,8 @@ TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《T
 
 [TransferQueue](https://github.com/Ascend/TransferQueue) 的两项重构分别对应这两步：Rust Controller 处理高频元数据请求，PayloadTransfer 为 SimpleStorage 提供可替换的传输接口。下文先看控制面为什么受限，再讨论语言选型和数据面接口各自解决什么问题。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="1120" height="520" src="../public/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue 控制面与数据面两条重构路线的架构图" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="790" height="367" src="../public/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue 控制面与数据面两条重构路线的架构图" /></button>
   <figcaption>同一条数据管道中，控制元数据的流转与 Tensor Payload 的传输不是同一件事。</figcaption>
 </figure>
 
@@ -76,8 +76,8 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 下面只用三个活跃样本说明映射。位图按 row 0、1、2 展开，不表示机器字的高低位顺序；真实实现还会合并本次请求需要的多个字段状态。
 
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系"><img width="1120" height="620" src="../public/diagrams/controller-dense-row-bitset.svg" alt="稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 760px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系"><img width="760" height="421" src="../public/diagrams/controller-dense-row-bitset.svg" alt="稀疏 Global Index 到 Dense Row 和就绪消费位图的对应关系" loading="lazy" /></button>
   <figcaption>逻辑索引与状态槽位分开后，可以围绕活跃 Row 维护位图；候选样本还要排除当前任务已消费的项。</figcaption>
 </figure>
 

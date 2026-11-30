@@ -26,8 +26,8 @@ lastUpdated: false
 
 Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>：模型动作影响未来观察，轨迹长度和执行耗时随环境变化。奖励既可能来自最终任务成功，也可能包含工具调用成本、阶段性检查和其他约束。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Agentic RL 多轮工具交互图"><img width="960" height="605" src="../public/diagrams/agentic-tool-loop.svg" alt="Agentic RL Prompt Policy Tool Environment Trajectory Reward 数据流" /></button>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大 Agentic RL 多轮工具交互图"><img width="670" height="422" src="../public/diagrams/agentic-tool-loop.svg" alt="Agentic RL Prompt Policy Tool Environment Trajectory Reward 数据流" /></button>
   <figcaption>Tool Call 形成新的环境观察，再次改变模型输入；轨迹由多个 Turn 组成。</figcaption>
 </figure>
 
@@ -72,8 +72,8 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 
 
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：两组 Prompt Response 的轨迹完成状态与 Group 就绪判断"><img width="1120" height="600" src="../public/diagrams/agentic-group-readiness.svg" alt="两组 Prompt Response 的轨迹完成状态与 Group 就绪判断" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 720px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：两组 Prompt Response 的轨迹完成状态与 Group 就绪判断"><img width="720" height="386" src="../public/diagrams/agentic-group-readiness.svg" alt="两组 Prompt Response 的轨迹完成状态与 Group 就绪判断" loading="lazy" /></button>
   <figcaption>P0 仍缺一个 Response，P1 已完整。Group 齐备之后，还需经过策略版本、窗口和采样规则的准入判断。</figcaption>
 </figure>
 
@@ -81,8 +81,8 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 
 严格 FIFO 会被队头的慢轨迹阻塞；完全贪心地取所有已完成轨迹，则容易让早期训练批次偏向较短、较容易的任务。[MiniMax-M2 技术报告 §6.2.4](https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4)提出 Windowed FIFO：只在生成队列的一个滑动窗口内取已完成轨迹，窗口外的轨迹即使完成也暂不消费；最老的未消费轨迹推进后，窗口才能向右移动。
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比"><img width="1080" height="610" src="../public/images/figures/agentic-rl-infrastructure-01.png" alt="严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比"><img width="740" height="418" src="../public/images/figures/agentic-rl-infrastructure-01.png" alt="严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比" loading="lazy" /></button>
   <figcaption>窗口内可乱序消费，窗口外仍受顺序边界约束。图解署名：青稞 AI；机制来源：<a href="https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4">MiniMax-M2 / Forge</a>。</figcaption>
 </figure>
 
