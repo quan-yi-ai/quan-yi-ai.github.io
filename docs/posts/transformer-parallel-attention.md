@@ -77,6 +77,14 @@ lastUpdated: false
 
 这些是<strong>逻辑上的计算与数据分工</strong>，不等于 NCCL 必须采用何种 Ring / Tree 通信算法。DP、TP、PP、CP、EP 在条件合适时可以组合；SP 在 Megatron 常见实现中通常复用 TP 组，并非总是新增独立维度。
 
+### 从单层切分到多维组合
+
+2019 年的 Megatron-LM 用 TP 拆开 Transformer 层内的大矩阵，降低单卡的权重和计算负担。在常见实现里，Attention 和 FFN 都有层内集合通信；对单卡负责的层数、张量大小以外的条件固定时，通信次数大致随层数增加。也因此，TP 通常优先放在 NVLink 等高速互联的节点内，跨节点时更容易受带宽和延迟限制。
+
+到 2021 年，Megatron 已经公开展示了 TP、PP、DP 的组合：TP 分担单层，PP 把层分给不同阶段，DP 让多个模型副本并行处理样本。PP 在相邻阶段之间传 microbatch 的激活和反向的激活梯度，不必为跨阶段分工在每层做集合通信，因此常用来跨节点扩展；通信量和流水线空闲时间仍取决于模型与调度。DeepSpeed 也有三维并行，ZeRO 则是沿数据并行组切分训练状态的技术，不是 TP、PP、DP 的另一种叫法。
+
+并行方式还在解决不同的瓶颈。Megatron 风格的 SP 在 2022 年的论文中就已有介绍，用于减少 TP 组内重复保存的激活；CP 把长序列分给多卡，Attention 仍要处理跨卡的上下文依赖；EP 把 MoE 的路由专家分给多卡。这里按瓶颈理解这几种方式，不把它们当作先后替代的版本。
+
 ### 用两张卡区分 DP 和 TP
 
 假设同一个训练批次里有样本 A 和 B，先只看这两张卡之间怎么分工。
@@ -85,6 +93,26 @@ lastUpdated: false
 - **张量并行（TP）分同一层的计算。** 两张卡共同处理 A 和 B，不是各拿走一半样本。比如把线性层的权重按输出特征切成两份，每张卡都用 A 和 B 的输入计算自己负责的输出特征。换一种切法，卡上得到的也可能是同一输出的部分和，需要相加；是否立刻拼接或归约，取决于切法和后续计算。TP 可以降低单卡持有的权重和计算量，代价是层内需要跨卡通信。
 
 接下来的八卡示例把两者组合起来：两个 DP 副本处理不同样本，而一个副本内部的 TP 卡共同计算同一层。这里的“副本”指整个模型副本，不是指一张卡。
+
+### 六种并行下，每张卡存什么？
+
+下表只看所列策略本身带来的变化，SP 一行以 Megatron 的 TP+SP 为准。KV Cache 指推理时保存的缓存，激活、梯度和优化器状态主要看训练。均匀切分时的“约为几分之一”只适用于被切分的部分，不是整卡峰值显存的比例。
+
+<table align="center">
+<thead>
+<tr><th>策略</th><th>权重</th><th>KV Cache</th><th>激活</th><th>梯度和优化器状态</th></tr>
+</thead>
+<tbody>
+<tr><td>TP：切层内张量</td><td>保留各层；可分片的矩阵约为 1/TP，Norm 等参数可复制</td><td>标准 MHA 可按 KV head 均分；GQA/MQA 不一定能均分，部分实现会复制 KV head</td><td>Attention 和 FFN 内部的部分张量按 head 或特征切；未开启 SP 时，层内部分边界的残差流及其 Norm、Dropout 输入仍在 TP 组内复制</td><td>分片权重对应的梯度和优化器状态也分片；复制的参数不满足统一的 1/TP</td></tr>
+<tr><td>PP：切层</td><td>只持有本阶段的层；层数均匀不代表参数量均匀</td><td>同一请求只缓存本阶段各层的 K/V；各层规格一致且层数均分时，约为 1/PP</td><td>保存本阶段所需激活；峰值还取决于同时在途的 microbatch、调度和重计算</td><td>只对应本阶段持有的参数</td></tr>
+<tr><td>DP：切样本</td><td>普通 DP 每个副本都有完整的逻辑模型；只用 DP 时每卡一份</td><td>推理副本各自缓存所服务的请求，不因 DP 切分同一请求的 K/V</td><td>每卡只保存本地样本的激活；单个样本的层内张量不因 DP 切分</td><td>普通 DP 每个副本保留完整梯度和优化器状态，并在更新前同步梯度；ZeRO 按阶段分片</td></tr>
+<tr><td>CP：切上下文 token</td><td>参数不因 CP 分片</td><td>如果推理实现也沿 token 分片缓存，持久 K/V 可约为 1/CP；训练中本地 K/V 分片不等于推理 KV Cache</td><td>逐 token 的激活在均分时约为 1/CP；Attention 的临时缓冲取决于通信实现</td><td>梯度贡献需跨 CP 组汇总；参数梯度和优化器状态本身不因 CP 分片</td></tr>
+<tr><td>SP：在 TP 组内切部分激活的 token</td><td>沿用 TP 的权重布局，不再切一遍</td><td>沿用 Attention 的 TP 布局，SP 本身不切缓存</td><td>Norm、Dropout 和残差路径上的部分激活沿 token 切；进入相应 GEMM 前会聚集 token，不是整层激活都除以 TP</td><td>沿用 TP 布局；SP 不新增梯度或优化器状态分片</td></tr>
+<tr><td>EP：切路由专家</td><td>各卡只放分配给自己的路由专家；均匀分配时专家数约为 1/EP。Attention 和共享专家不由 EP 这一维切分</td><td>EP 本身不改变 Attention 的 KV Cache 布局</td><td>专家计算处理所有被派发到本地专家的 token，也包括其他卡发来的 token；峰值随路由和负载变化</td><td>本地持有路由专家的梯度和优化器状态；非路由专家部分遵循其自身的并行布局</td></tr>
+</tbody>
+</table>
+
+ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stage 2 再分梯度，Stage 3 也分参数。分片大小说的是各卡所持有的状态，不能直接用来估算计算时临时聚合后的显存峰值。
 
 ### 八 GPU 组合并行示例
 
@@ -691,6 +719,8 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 ## 参考资料与进一步阅读
 
 [Megatron Core 并行指南](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/parallelism-guide.html) · [Megatron Core 上下文并行](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/context_parallel.html) · [Megatron Core MoE Dispatcher](https://docs.nvidia.com/megatron-core/developer-guide/latest/apidocs/core/core.transformer.moe.token_dispatcher.html)
+
+[早期 Megatron-LM](https://arxiv.org/abs/1909.08053) · [Megatron 的三维并行](https://arxiv.org/abs/2104.04473) · [Megatron 序列并行](https://arxiv.org/abs/2205.05198) · [DeepSpeed 流水线与三维并行](https://www.deepspeed.ai/tutorials/pipeline/) · [ZeRO](https://arxiv.org/abs/1910.02054)
 
 [GQA](https://arxiv.org/abs/2305.13245) · [DeepSeek-V2 与 MLA](https://arxiv.org/abs/2405.04434) · [FlashAttention](https://arxiv.org/abs/2205.14135) · [FA2](https://arxiv.org/abs/2307.08691) · [FA3](https://arxiv.org/abs/2407.08608) · [FA4](https://arxiv.org/abs/2603.05451)
 
