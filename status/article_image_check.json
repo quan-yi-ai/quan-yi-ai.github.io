@@ -9,6 +9,9 @@
     "attention-mechanisms-guide": [
       "/diagrams/attention-mechanisms-guide/gqa-head-sharing.png"
     ],
+    "deepseek-operator-library-updates": [
+      "/diagrams/deepseek-flashmla-fused-flow.svg"
+    ],
     "forward-reverse-kl": [
       "/diagrams/forward-reverse-kl/vae-two-kl.svg",
       "/diagrams/forward-reverse-kl/rl-two-kl.svg"
@@ -26,6 +29,9 @@
     "gpu-memory-vmm-tms-offload": [
       "/diagrams/gpu-selective-offload.svg",
       "/diagrams/gpu-flat-buffer-views.svg"
+    ],
+    "hybrid-attention-architecture": [
+      "/diagrams/hybrid-attention-pooling-vs-compression.svg"
     ],
     "linear-attention-gdn-kda": [
       "/diagrams/linear-attention-gdn-kda/linear-state-shape.svg",
@@ -74,10 +80,10 @@
       "/diagrams/ray-task-actor.svg",
       "/diagrams/ray-object-dag.svg",
       "/diagrams/ray-cluster-architecture.svg",
+      "/diagrams/ray-vllm-boundary.svg",
       "/images/figures/ray-distributed-framework-03.png",
       "/images/figures/ray-distributed-framework-04.png",
-      "/images/figures/ray-distributed-framework-05.png",
-      "/diagrams/ray-vllm-boundary.svg"
+      "/images/figures/ray-distributed-framework-05.png"
     ],
     "rl-posttraining-frameworks": [
       "/diagrams/rl-posttraining-flow.svg",
@@ -157,6 +163,10 @@
       "sha256": "8999c560eebada48bd7cf6638ab6efb9602ddef7ad5bbb75b545807bc5227514",
       "bytes": 36056
     },
+    "/diagrams/deepseek-flashmla-fused-flow.svg": {
+      "sha256": "3b0824650085194e589387a0a4ba7e87cb91ca2433532beb390146c6ecd6dcb1",
+      "bytes": 2159
+    },
     "/diagrams/forward-reverse-kl/vae-two-kl.svg": {
       "sha256": "dea20c1437673952ca5801f597ac7bc4537ca7f3448d88043ddab5b9273a34cb",
       "bytes": 2435
@@ -204,6 +214,10 @@
     "/diagrams/gpu-flat-buffer-views.svg": {
       "sha256": "f6cfbc3f172db7c30c97637f0033261704dd61d4a31c22d79747986387ce1c17",
       "bytes": 2737
+    },
+    "/diagrams/hybrid-attention-pooling-vs-compression.svg": {
+      "sha256": "e51fe4a0d59104e838f1346082f6fab8a368abdaff83b46789b69b99aba2b4f3",
+      "bytes": 2423
     },
     "/diagrams/linear-attention-gdn-kda/linear-state-shape.svg": {
       "sha256": "478f0122dfef18ff2e64afa371e82b923317b8c7660ebcf947df7f6619bfa173",
@@ -325,6 +339,10 @@
       "sha256": "7bcb37a6b81f582020d5666c1a6e8fd83163c08323feacaa953c7eec97bfefeb",
       "bytes": 3394
     },
+    "/diagrams/ray-vllm-boundary.svg": {
+      "sha256": "21505b0a6cb27a1c002cf5069fd02ee598bb0d7f36b709c0354393fd275e5163",
+      "bytes": 3421
+    },
     "/images/figures/ray-distributed-framework-03.png": {
       "sha256": "b7aaf9886cb67e0787f43ae3d4c8fda38f80ad400d75abfd92fa390c78ea3346",
       "bytes": 103957
@@ -336,10 +354,6 @@
     "/images/figures/ray-distributed-framework-05.png": {
       "sha256": "4ef4a036e1fb8c5b64bfdd80bcbe0a06829588685d508b94d4471f8420540e49",
       "bytes": 296038
-    },
-    "/diagrams/ray-vllm-boundary.svg": {
-      "sha256": "21505b0a6cb27a1c002cf5069fd02ee598bb0d7f36b709c0354393fd275e5163",
-      "bytes": 3421
     },
     "/diagrams/rl-posttraining-flow.svg": {
       "sha256": "38b78ce894655fec53179be5ff285d6de065b7866e459831c3dae90c148a6b7e",
@@ -521,99 +535,101 @@
   "originals": 20,
   "errors": [],
   "live_images": [
-    "/diagrams/agentic-group-readiness.svg",
-    "/diagrams/forward-reverse-kl/rl-two-kl.svg",
-    "/diagrams/forward-reverse-kl/vae-two-kl.svg",
+    "/diagrams/deepseek-flashmla-fused-flow.svg",
     "/diagrams/agentic-tool-loop.svg",
-    "/images/figures/agentic-rl-infrastructure-01.png",
-    "/diagrams/gpu-stream-lifetime.svg",
+    "/diagrams/forward-reverse-kl/vae-two-kl.svg",
+    "/diagrams/agentic-group-readiness.svg",
     "/diagrams/attention-mechanisms-guide/gqa-head-sharing.png",
+    "/images/figures/agentic-rl-infrastructure-01.png",
     "/images/gpu-memory-full-stack/overall-stack.svg",
+    "/diagrams/forward-reverse-kl/rl-two-kl.svg",
     "/diagrams/gpu-tensor-storage.svg",
+    "/diagrams/gpu-stream-lifetime.svg",
     "/images/gpu-memory-full-stack/tms-state-machine.svg",
-    "/diagrams/gpu-selective-offload.svg",
-    "/images/gpu-memory-full-stack/colocate-loop.svg",
-    "/images/gpu-memory-full-stack/engine-two-routes.svg",
-    "/images/gpu-memory-full-stack/pause-resume-sequence.svg",
     "/images/gpu-memory-full-stack/block-segment.svg",
-    "/diagrams/linear-attention-gdn-kda/linear-state-shape.svg",
-    "/diagrams/linear-attention-gdn-kda/state-matrix-example.svg",
+    "/images/gpu-memory-full-stack/colocate-loop.svg",
+    "/images/gpu-memory-full-stack/pause-resume-sequence.svg",
+    "/diagrams/gpu-selective-offload.svg",
     "/diagrams/gpu-flat-buffer-views.svg",
-    "/diagrams/linear-attention-gdn-kda/causal-triangles.svg",
-    "/diagrams/linear-attention-gdn-kda/stage-dependencies.svg",
-    "/diagrams/linear-attention-gdn-kda/triangular-inverse-blocks.svg",
-    "/diagrams/loop-transformer/wavefront.svg",
-    "/diagrams/loop-transformer/kv-two-bank.svg",
-    "/diagrams/minicpm-tdm.svg",
+    "/images/gpu-memory-full-stack/engine-two-routes.svg",
+    "/diagrams/linear-attention-gdn-kda/linear-state-shape.svg",
+    "/diagrams/hybrid-attention-pooling-vs-compression.svg",
+    "/diagrams/linear-attention-gdn-kda/state-matrix-example.svg",
     "/diagrams/linear-attention-gdn-kda/state-update.svg",
-    "/images/figures/minicpmo-45-omni-inference-01.png",
-    "/diagrams/multimodal-benchmark-stages.svg",
-    "/diagrams/online-softmax-group-quantization/attention-score-blocks.svg",
-    "/diagrams/minicpm-stack.svg",
-    "/diagrams/benchmark-async-timing.svg",
-    "/diagrams/online-softmax-group-quantization/group-quantization-blocks.svg",
-    "/diagrams/python-concurrency-comparison.svg",
-    "/diagrams/python-structured-concurrency.svg",
-    "/diagrams/python-event-loop-flow.svg",
-    "/diagrams/python-decorator-closure.svg",
-    "/diagrams/python-runtime-protocols.svg",
+    "/diagrams/linear-attention-gdn-kda/stage-dependencies.svg",
+    "/diagrams/linear-attention-gdn-kda/causal-triangles.svg",
+    "/diagrams/loop-transformer/kv-two-bank.svg",
+    "/diagrams/loop-transformer/wavefront.svg",
     "/diagrams/minicpm-three-stage.svg",
+    "/diagrams/minicpm-tdm.svg",
+    "/images/figures/minicpmo-45-omni-inference-01.png",
+    "/diagrams/minicpm-stack.svg",
+    "/diagrams/multimodal-benchmark-stages.svg",
+    "/diagrams/linear-attention-gdn-kda/triangular-inverse-blocks.svg",
+    "/diagrams/benchmark-async-timing.svg",
+    "/diagrams/online-softmax-group-quantization/attention-score-blocks.svg",
+    "/diagrams/python-concurrency-comparison.svg",
+    "/diagrams/python-event-loop-flow.svg",
+    "/diagrams/python-structured-concurrency.svg",
+    "/diagrams/python-decorator-closure.svg",
+    "/diagrams/python-gil-execution.svg",
+    "/diagrams/python-runtime-protocols.svg",
+    "/diagrams/python-context-lifecycle.svg",
     "/diagrams/compiler-fusion.svg",
     "/diagrams/compiler-stack.svg",
     "/diagrams/compiler-guard-recompile.svg",
     "/diagrams/ray-task-actor.svg",
     "/diagrams/ray-object-dag.svg",
-    "/diagrams/python-context-lifecycle.svg",
     "/diagrams/ray-cluster-architecture.svg",
-    "/images/figures/pytorch-compiler-illustrated-01.jpg",
-    "/diagrams/python-gil-execution.svg",
-    "/images/figures/ray-distributed-framework-03.png",
-    "/diagrams/rl-posttraining-flow.svg",
     "/diagrams/ray-vllm-boundary.svg",
+    "/images/figures/pytorch-compiler-illustrated-01.jpg",
+    "/diagrams/rl-posttraining-flow.svg",
     "/images/figures/ray-distributed-framework-04.png",
     "/images/figures/ray-distributed-framework-05.png",
     "/images/figures/rl-posttraining-frameworks-01.png",
     "/diagrams/rlinf-architecture.svg",
-    "/diagrams/rlinf-weight-sync.svg",
-    "/images/figures/rl-posttraining-frameworks-03.png",
+    "/images/figures/ray-distributed-framework-03.png",
     "/images/figures/rl-posttraining-frameworks-04.png",
-    "/diagrams/rlkernel-verification.svg",
-    "/diagrams/sglang-gpu-budget.svg",
-    "/diagrams/speculative-tradeoff.svg",
+    "/images/figures/rl-posttraining-frameworks-03.png",
+    "/diagrams/rlinf-weight-sync.svg",
+    "/diagrams/moe-routing-boundary.svg",
     "/diagrams/sglang-startup-stages.svg",
-    "/images/figures/speculative-decoding-guide-01.jpg",
-    "/images/figures/speculative-decoding-guide-02.png",
-    "/diagrams/speculative-mtp-depth.svg",
-    "/diagrams/speculative-eagle-shift.svg",
+    "/diagrams/rlkernel-verification.svg",
     "/diagrams/speculative-verify.svg",
+    "/diagrams/sglang-gpu-budget.svg",
+    "/diagrams/speculative-mtp-depth.svg",
+    "/diagrams/speculative-tradeoff.svg",
+    "/images/figures/speculative-decoding-guide-02.png",
+    "/images/figures/speculative-decoding-guide-04.png",
+    "/diagrams/speculative-eagle-shift.svg",
+    "/diagrams/transferqueue-rearchitecture.svg",
+    "/diagrams/controller-dense-row-bitset.svg",
+    "/images/figures/speculative-decoding-guide-06.png",
     "/diagrams/speculative-draft-verify-overlap.svg",
     "/diagrams/tq-figure-1.svg",
-    "/diagrams/controller-dense-row-bitset.svg",
-    "/images/figures/speculative-decoding-guide-04.png",
-    "/diagrams/moe-routing-boundary.svg",
-    "/images/figures/speculative-decoding-guide-06.png",
-    "/diagrams/transferqueue-rearchitecture.svg",
+    "/diagrams/online-softmax-group-quantization/group-quantization-blocks.svg",
     "/diagrams/tq-sample-lifecycle.svg",
-    "/diagrams/tq-put-get-sequence.svg",
     "/images/figures/transferqueue-01.png",
+    "/images/figures/transferqueue-03.png",
+    "/diagrams/tq-put-get-sequence.svg",
+    "/images/figures/speculative-decoding-guide-01.jpg",
     "/diagrams/tq-figure-4.svg",
     "/images/figures/transferqueue-02.png",
+    "/diagrams/tq-storage-routing.svg",
     "/images/figures/transferqueue-05.png",
-    "/diagrams/tq-figure-7.svg",
     "/diagrams/tq-backend-paths.svg",
     "/diagrams/tq-memory-path.svg",
     "/diagrams/parallel-overview.svg",
-    "/images/parallel/figure-1.svg",
+    "/diagrams/tq-figure-7.svg",
     "/diagrams/parallel-8gpu-layout.svg",
-    "/diagrams/expert-parallel-dispatch.svg",
-    "/diagrams/sequence-parallel-layout.svg",
-    "/images/figures/transferqueue-03.png",
-    "/diagrams/tp-cp-shapes.svg",
-    "/images/parallel/figure-5.svg",
-    "/images/parallel/figure-4.svg",
-    "/diagrams/ring-vs-tree-attention.svg",
+    "/images/parallel/figure-1.svg",
     "/diagrams/tp-attention-heads.svg",
+    "/diagrams/tp-cp-shapes.svg",
+    "/diagrams/sequence-parallel-layout.svg",
     "/diagrams/online-softmax.svg",
-    "/diagrams/tq-storage-routing.svg"
+    "/diagrams/expert-parallel-dispatch.svg",
+    "/images/parallel/figure-5.svg",
+    "/diagrams/ring-vs-tree-attention.svg",
+    "/images/parallel/figure-4.svg"
   ]
 }
