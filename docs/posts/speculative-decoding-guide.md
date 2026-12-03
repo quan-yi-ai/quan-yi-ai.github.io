@@ -42,6 +42,7 @@ LLM 每生成一个 token，都要等上一步的结果。如果先猜出接下�
 $$
 a(x)=\min\left(1,\frac{p(x)}{q(x)}\right),\qquad q(x)>0.
 $$
+
 草稿提出 $x$ 的概率是 $q(x)$，乘上接受概率，就留下 $\min(p(x),q(x))$ 的概率质量。若 $q$ 给某个 token 的概率太小，接受路径就补不满它在 $p$ 中应有的份额。**拒绝后的校正抽样，专门把这些没填满的份额补回来。**
 
 记 $[u]_+=\max(u,0)$，总拒绝概率为 $\rho$。仅在 $\rho>0$ 时需要构造校正分布 $r$：
@@ -50,11 +51,13 @@ $$
 \rho=1-\sum_x\min(p(x),q(x))=\sum_x[p(x)-q(x)]_+,
 \qquad r(x)=\frac{[p(x)-q(x)]_+}{\rho}.
 $$
+
 于是最终输出 $x$ 的总概率为
 
 $$
 q(x)a(x)+\rho r(x)=\min(p(x),q(x))+[p(x)-q(x)]_+=p(x).
 $$
+
 当 $q(x)=0$ 时，接受路径对这个 $x$ 的贡献为零，公式中的 $p(x)/q(x)$ 无需计算。若 $p=q$，所有候选都通过，无需校正。
 
 <div align="center" class="asb-figure-wrap">
@@ -68,11 +71,12 @@ $$
 
 ## 三、草稿更准，为什么还可能更慢？
 
-对串行执行的一轮，记 $A$ 为平均提交的 token 数，$T_d$、$T_v$ 分别为起草和验证耗时，$T_{\mathrm{overhead}}$ 为本轮的管理开销。平均每个提交 token 的耗时约为
+对串行执行的一轮，记 $A$ 为平均提交的 token 数， $T_d$ 和 $T_v$ 分别为起草和验证耗时， $T_{\mathrm{overhead}}$ 为本轮的管理开销。平均每个提交 token 的耗时约为
 
 $$
 \frac{T_d+T_v+T_{\mathrm{overhead}}}{A}.
 $$
+
 $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全接受时额外采出的目标 token。比较大小两个草稿器，假设验证和管理成本都为 8 ms：
 
 <table align="center">
@@ -190,6 +194,7 @@ $$
 z_i^k=M_k[\mathrm{RMSNorm}(h_i^{k-1});\mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k}))],
 \qquad h^k=\mathrm{TRM}_k(z^k).
 $$
+
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 710px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V3 MTP 模块的深度与 Token 索引"><img width="710" height="436" src="../public/diagrams/speculative-mtp-depth.svg" alt="DeepSeek-V3 MTP 模块的深度与 Token 索引" loading="lazy" /></button></div>
