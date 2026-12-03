@@ -10,38 +10,71 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="agentic-rl-infrastructure" tabindex="-1">Agentic RL Infrastructure：从单轮 Rollout 到多轮环境交互</h1>
-  <p class="asb-story-subtitle">动态轨迹、长尾等待与策略陈旧度如何改变后训练系统</p>
+  <p class="asb-story-subtitle"><strong>动态轨迹、长尾等待与策略陈旧度如何改变后训练系统</strong></p>
   <p class="asb-story-deck">在多轮 Agent 强化学习中，模型需要反复选择动作、调用工具、读取环境反馈并继续生成。一次 Rollout 的长度不再固定，这改变了 Batch 组织、GPU 利用率、样本就绪条件和模型版本同步的工程权衡。</p>
 </div>
 
-传统文本 RL 后训练常以一条 Prompt → Response 为最直观的数据单位。但 Agent 任务可能包含多个 Tool Call、不同长度的观察反馈与多轮推理。此时一个“样本”不再只是一段最终文本，<strong>它更像具有状态与时间结构的 Trajectory</strong>。
+以一个需要查资料的任务为例：模型发出搜索请求，读到结果后再决定下一步动作，最后给出答案。训练时，动作、工具反馈和终止状态共同构成一条轨迹（Trajectory）。即使这些任务同时发出，也会因工具响应和生成长度不同而先后结束。
 
-## 一、从 RLHF / RLVR 过渡到 Agentic RL
+<span id="一、从-rlhf-rlvr-过渡到-agentic-rl" aria-hidden="true"></span>
 
-RLHF 常使用人类偏好或奖励模型来指导策略更新；RLVR 强调可验证的奖励信号，例如代码测试、数学答案匹配或其他程序化判定。二者是奖励来源和训练配方的维度，不能简单把 RLHF、RLVR 和 Agentic RL 当成互斥的三个系统版本。
+## 一、交互过程与奖励来源
+
+先分清两个问题：轨迹怎样生成，奖励从哪里来。Agentic RL 关注多步交互如何展开；RLHF 借助人类反馈，RLVR 使用可验证的奖励信号。一次多轮搜索任务既可以用规则核验最终答案，也可以用人类偏好评价回答。
 
 Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>：模型动作影响未来观察，轨迹长度和执行耗时随环境变化。奖励既可能来自最终任务成功，也可能包含工具调用成本、阶段性检查和其他约束。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Agentic RL 多轮工具交互图"><img width="960" height="605" src="/diagrams/agentic-tool-loop.svg" alt="Agentic RL Prompt Policy Tool Environment Trajectory Reward 数据流" /></button>
-  <figcaption>Tool Call 形成新的环境观察，再次改变模型输入；轨迹由多个 Turn 组成。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Agentic RL 多轮工具交互图"><img width="670" height="422" src="../public/diagrams/agentic-tool-loop.svg" alt="Agentic RL Prompt Policy Tool Environment Trajectory Reward 数据流" /></button></div>
+  <figcaption><div align="center">Tool Call 形成新的环境观察，再次改变模型输入；轨迹由多个 Turn 组成。</div></figcaption>
 </figure>
+</div>
 
 ## 二、Agent Trajectory 必须保留哪些信息？
 
 一条 Agent 轨迹通常涉及：
 
-| 数据 | 作用 |
-| --- | --- |
-| Prompt / Initial Observation | 初始任务和上下文 |
-| Action / Tool Call | 策略做出的可执行决策 |
-| Tool Result / Next Observation | 环境反馈 |
-| Token / Turn Boundary | 将多个轮次映射回模型输入输出 |
-| Old Policy Logprob | 训练时与当前策略进行对照 |
-| Reward / Terminal State | 判断任务收益和终止条件 |
-| Loss / Attention Mask | 区分可训练 Token、观察 Token 和 Padding |
+<table align="center">
+<thead>
+<tr>
+<th>数据</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prompt / Initial Observation</td>
+<td>初始任务和上下文</td>
+</tr>
+<tr>
+<td>Action / Tool Call</td>
+<td>策略做出的可执行决策</td>
+</tr>
+<tr>
+<td>Tool Result / Next Observation</td>
+<td>环境反馈</td>
+</tr>
+<tr>
+<td>Token / Turn Boundary</td>
+<td>将多个轮次映射回模型输入输出</td>
+</tr>
+<tr>
+<td>Old Policy Logprob</td>
+<td>训练时与当前策略进行对照</td>
+</tr>
+<tr>
+<td>Reward / Terminal State</td>
+<td>判断任务收益和终止条件</td>
+</tr>
+<tr>
+<td>Loss / Attention Mask</td>
+<td>区分可训练 Token、观察 Token 和 Padding</td>
+</tr>
+</tbody>
+</table>
 
 这里最重要的是<strong>数据所有权和 Loss Mask</strong>。例如工具返回的网页文本可能是模型下一轮推理的输入，但并不是策略自己采样出的 Action Token。如果不区分两者，就可能在优化时把环境观察错误地当成模型动作。
 
@@ -51,7 +84,7 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 
 这种现象可以从两个层次分析：
 
-<strong>计算长尾</strong>：不同样本的 Token 数和工具调用次数差异大，导致 GPU 推理批次难以平衡。
+<strong>计算长尾</strong>：有的轨迹需要生成更多 token，或在每次工具调用后回到模型继续解码。这些轨迹会占用更多推理批次。
 
 <strong>环境长尾</strong>：工具 API、搜索服务或外部模拟环境的等待时间与 GPU Decode 无关；并发不足或框架同步等待整批时，这些等待可能使 GPU 空闲。
 
@@ -67,22 +100,23 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 
 流式数据交付并不自动解决长尾。对于一个 GRPO Group，如果训练算法要求同 Prompt 的多个 Response 一起计算组内优势，那么单条轨迹先完成不代表 Group 已经可以直接用于训练。
 
-
-
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：两组 Prompt Response 的轨迹完成状态与 Group 就绪判断"><img width="1120" height="600" src="/diagrams/agentic-group-readiness.svg" alt="两组 Prompt Response 的轨迹完成状态与 Group 就绪判断" loading="lazy" /></button>
-  <figcaption>P0 仍缺一个 Response，P1 已完整。Group 齐备之后，还需经过策略版本、窗口和采样规则的准入判断。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 720px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：两组 Prompt Response 的轨迹完成状态与 Group 就绪判断"><img width="720" height="386" src="../public/diagrams/agentic-group-readiness.svg" alt="两组 Prompt Response 的轨迹完成状态与 Group 就绪判断" loading="lazy" /></button></div>
+  <figcaption><div align="center">P0 仍缺一个 Response，P1 已完整。Group 齐备之后，还需经过策略版本、窗口和采样规则的准入判断。</div></figcaption>
 </figure>
+</div>
 
 ### Windowed FIFO：允许窗口内先完成先消费
 
 严格 FIFO 会被队头的慢轨迹阻塞；完全贪心地取所有已完成轨迹，则容易让早期训练批次偏向较短、较容易的任务。[MiniMax-M2 技术报告 §6.2.4](https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4)提出 Windowed FIFO：只在生成队列的一个滑动窗口内取已完成轨迹，窗口外的轨迹即使完成也暂不消费；最老的未消费轨迹推进后，窗口才能向右移动。
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比"><img width="1080" height="610" src="/images/figures/agentic-rl-infrastructure-01.png" alt="严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比" loading="lazy" /></button>
-  <figcaption>窗口内可乱序消费，窗口外仍受顺序边界约束。图解署名：青稞 AI；机制来源：<a href="https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4">MiniMax-M2 / Forge</a>。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比"><img width="740" height="418" src="../public/images/figures/agentic-rl-infrastructure-01.png" alt="严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比" loading="lazy" /></button></div>
+  <figcaption><div align="center">窗口内可乱序消费，窗口外仍受顺序边界约束。图解署名：青稞 AI；机制来源：<a href="https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4">MiniMax-M2 / Forge</a>。</div></figcaption>
 </figure>
+</div>
 
 图中 W=4、batch=8 的数值用于说明该例；W=0.3N 是技术报告给出的配置示例，不是任意系统的固定最优值。窗口限制消费乱序程度，但允许的策略版本滞后仍需结合采样并发、参数更新和 Batch 规则确定。
 
@@ -94,15 +128,44 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 
 ## 五、Agentic RL 对系统组件提出什么要求？
 
-| 组件 | 从单轮文本 RL 延伸到 Agentic RL 后的主要问题 |
-| --- | --- |
-| Rollout Engine | 动态 Turn、变长生成、Context 维护 |
-| Agent Loop | Tool Call 解析、环境状态、错误/超时处理 |
-| Data Layer | 轨迹字段、Group 完整性、部分就绪、背压 |
-| Reward | 最终奖励与过程反馈的时间对齐 |
-| Trainer | 变长 Packing、Action Mask、策略版本约束 |
-| Weight Sync | 更新策略与正在运行的 Rollout 的隔离 |
-| Scheduler | 推理 GPU、Tool API 与环境 Worker 的资源协调 |
+<table align="center">
+<thead>
+<tr>
+<th>组件</th>
+<th>从单轮文本 RL 延伸到 Agentic RL 后的主要问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rollout Engine</td>
+<td>动态 Turn、变长生成、Context 维护</td>
+</tr>
+<tr>
+<td>Agent Loop</td>
+<td>Tool Call 解析、环境状态、错误/超时处理</td>
+</tr>
+<tr>
+<td>Data Layer</td>
+<td>轨迹字段、Group 完整性、部分就绪、背压</td>
+</tr>
+<tr>
+<td>Reward</td>
+<td>最终奖励与过程反馈的时间对齐</td>
+</tr>
+<tr>
+<td>Trainer</td>
+<td>变长 Packing、Action Mask、策略版本约束</td>
+</tr>
+<tr>
+<td>Weight Sync</td>
+<td>更新策略与正在运行的 Rollout 的隔离</td>
+</tr>
+<tr>
+<td>Scheduler</td>
+<td>推理 GPU、Tool API 与环境 Worker 的资源协调</td>
+</tr>
+</tbody>
+</table>
 
 这是为什么 Agentic RL Infra 不只是“给一个 RL 框架加上工具调用 API”。系统还需要明确某个 Trajectory 何时完整、哪些字段可以被消费、数据在失败和重试后如何保持一致。
 
@@ -119,11 +182,11 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 
 任何声称“异步必然提高吞吐”的结论，都需要把新增通信开销、策略陈旧度和算法正确性放进同一次评估。
 
-## 七、总结：算法、数据与执行必须三层解耦
+## 七、总结：从轨迹就绪看系统分工
 
-Agentic RL 系统同时管理<strong>动态环境交互、模型训练和异步样本交付</strong>。算法决定什么是有效 Trajectory、如何计算 Advantage；数据系统负责字段与状态；分布式运行时负责执行实体和资源放置。
+回到开头的多轮搜索任务：工具反馈是下一轮推理的输入，哪些 token 参与损失计算由算法决定。数据系统要记录轨迹是否完成、它由哪个策略版本生成。运行时则安排工具等待期间的其他工作，并控制训练端何时能消费这些样本。
 
-理解这些边界之后，才能有针对性地优化等待气泡、工具调用长尾、权重更新与 GPU 利用率，而不只是把同步训练循环搬到更多机器上。
+优化长尾时，要一起观察轨迹完成速度和样本版本差。空闲时间减少以后，训练端仍需要有足够多符合版本约束的样本。
 
 ## 延伸资料
 

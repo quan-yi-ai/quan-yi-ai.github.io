@@ -32,6 +32,14 @@ def check(root):
     pages = {}
     for page in sorted((root / "docs/posts").glob("*.md")):
         body = page.read_text(encoding="utf-8")
+        prose = re.sub(r"(?ms)^ *(`{3,}|~{3,})[^\n]*\n.*?^ *\1[ \t]*$", "", body)
+        for href in re.findall(r'(?:\bhref="|\]\()([^"\s)]+)', prose):
+            target = urlsplit(href)
+            if target.scheme or target.netloc or not target.path:
+                continue
+            link_path = unquote(target.path)
+            if link_path.startswith("/") or not (page.parent / link_path).is_file():
+                findings.append(f"{page}: Markdown preview link cannot resolve: {href}")
         parser = ArticleImages()
         parser.feed(body)
         if not parser.images:
@@ -46,13 +54,18 @@ def check(root):
             if urlsplit(src).scheme:
                 findings.append(f"{page}: remote image dependency: {src}")
                 continue
-            path = public / unquote(urlsplit(src).path).lstrip("/")
+            source_path = unquote(urlsplit(src).path)
+            path = (page.parent / source_path).resolve()
+            if not source_path.startswith("../public/") or not path.is_relative_to(public.resolve()):
+                findings.append(f"{page}: image must resolve from the Markdown file: {src}")
+                continue
+            published_src = "/" + path.relative_to(public.resolve()).as_posix()
             if not path.is_file():
                 findings.append(f"{page}: missing file: {src}")
                 continue
             data = path.read_bytes()
-            pages[page.stem].append(src)
-            images[src] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+            pages[page.stem].append(published_src)
+            images[published_src] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
             if path.suffix.lower() == ".svg":
                 try:
                     svg = ET.fromstring(data)
@@ -60,7 +73,7 @@ def check(root):
                     if not svg.get("viewBox"): raise ValueError("missing viewBox")
                     if any(e.tag.rsplit("}",1)[-1] in {"image","script","foreignObject"} for e in svg.iter()):
                         raise ValueError("embedded raster or executable content")
-                    if not svg.findtext("{http://www.w3.org/2000/svg}title") and src not in preserved_paths:
+                    if not svg.findtext("{http://www.w3.org/2000/svg}title") and published_src not in preserved_paths:
                         raise ValueError("missing title")
                 except (ET.ParseError, ValueError) as exc:
                     findings.append(f"{path}: {exc}")

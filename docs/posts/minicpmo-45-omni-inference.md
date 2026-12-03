@@ -10,51 +10,40 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="minicpmo-architecture" tabindex="-1">MiniCPM-o 4.5：多模态语音推理的三阶段架构与性能边界</h1>
-  <p class="asb-story-subtitle">从模型分阶段执行到 NPU 后端和流式数据交付</p>
+  <p class="asb-story-subtitle"><strong>从模型分阶段执行到 NPU 后端和流式数据交付</strong></p>
   <p class="asb-story-deck">多模态语音生成不再是一次 LLM Decode。理解 vLLM-Omni 的 Thinker、Talker 与 Code2Wav，需要同时看模型语义、不同 Stage 的执行方式、跨 Stage 数据路由，以及 Ascend NPU 的硬件适配边界。</p>
 </div>
 
-文本自回归模型的请求通常可以概括为 Prefill → Decode → 返回 Token。然而面向音视频与语音的全模态模型存在另一条链路：<strong>先理解输入并生成语言表示，再将语言转换为音频 Codec Token，最后从 Codec Token 合成波形</strong>。不同阶段的计算形态、内存状态和数据粒度各不相同，直接把它们当成一个普通 Decoder 运行容易掩盖性能瓶颈。
+同一条语音请求中，语言模型负责理解输入并生成中间表示，语音模块据此产生音频编码，最后由解码模块还原波形。首段声音什么时候能播出，取决于中间表示和音频编码何时可以交给下游。先看 MiniCPM-o 4.5 怎样组织多模态输入和语音输出，再看 vLLM-Omni 如何部署这条管线。
 
-本文综合对 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) 源码的阅读和公开部署文档，讨论 MiniCPM-o 4.5 的管线与调度架构。文章分析的是公开实现的机制，不把示意命令或理论瓶颈表述为任何机器上的实测性能提升。
+下文对照 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) 的公开代码，区分模型内部结构与服务阶段，并用首段音频延迟和完整响应耗时定位瓶颈。
 
 
-### Omni-Flow：在同一时间轴上看、听和说
+## Omni-Flow：在同一时间轴上看、听和说
 
 MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和语音输出放在共享时间轴上。多模态 Encoder 持续处理输入，语言主干结合视听表示和历史状态产生文本及控制信息，再由交错式语音解码与流式 Flow Matching Decoder 恢复音频。这一模型层面的全双工结构，需要与下文的服务阶段拆分分别理解。
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构"><img width="701" height="510" src="/images/figures/minicpmo-45-omni-inference-01.png" alt="MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构" loading="lazy" /></button>
-  <figcaption>Omni-Flow 的编码器、全双工语言主干、交错语音解码与流式波形恢复。来源：<a href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB / MiniCPM-o 4.5</a>。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构"><img width="680" height="495" src="../public/images/figures/minicpmo-45-omni-inference-01.png" alt="MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构" loading="lazy" /></button></div>
+  <figcaption><div align="center">Omni-Flow 的编码器、全双工语言主干、交错语音解码与流式波形恢复。来源：<a href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB / MiniCPM-o 4.5</a>。</div></figcaption>
 </figure>
+</div>
 
-TDM 用时间分组把并行到来的模态流组织为主干可消费的序列。官方说明中的主动交互判断频率为 1 Hz；这不能解释成所有视频、音频的编码与输出都只以一秒为粒度。输入切片、主动发言判断和音频 Chunk 的粒度承担不同职责。
+TDM（时分复用）把并行到达的音频、视频等输入按时间分组，组织成语言主干可以处理的序列。官方说明中的 1 Hz 指主动交互判断的频率。视频和音频的输入切片，以及波形输出分片，各自有单独的时间粒度。
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o TDM 输入主动发言判断和流式输出"><img width="960" height="600" src="/diagrams/minicpm-tdm.svg" alt="MiniCPM-o TDM 输入主动发言判断和流式输出" loading="lazy" /></button>
-  <figcaption>共享时间轴允许模型一边说话一边继续接收输入。依据 <a href="https://openbmb.cn/en/model/minicpm-o-4-5">官方模型说明</a>。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o TDM 输入主动发言判断和流式输出"><img width="680" height="425" src="../public/diagrams/minicpm-tdm.svg" alt="MiniCPM-o TDM 输入主动发言判断和流式输出" loading="lazy" /></button></div>
+  <figcaption><div align="center">共享时间轴允许模型一边说话一边继续接收输入。依据 <a href="https://openbmb.cn/en/model/minicpm-o-4-5">官方模型说明</a>。</div></figcaption>
 </figure>
+</div>
 
-## 一、三个代码库在解决不同问题
+<span id="二、thinker-→-talker-→-code2wav-一次语音输出的真实阶段" aria-hidden="true"></span>
 
-涉及 Ascend NPU 时，需要清楚地区分 <strong>vLLM、vLLM-Omni、vLLM-Ascend</strong> 的边界。
-
-| 组件 | 主要职责 | 不应归因给它的能力 |
-| --- | --- | --- |
-| vLLM | 基础推理引擎、请求调度与部分执行抽象 | 不代表所有多模态 Stage 的业务语义都由 vLLM Core 处理 |
-| vLLM-Omni | 多 Stage Pipeline、Stage 配置、跨阶段数据流与多模态模型适配 | 不直接替代设备底层算子实现 |
-| vLLM-Ascend | Ascend NPU 硬件平台、后端算子与执行环境适配 | 不自动定义 MiniCPM-o 的音频生成算法 |
-
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大多模态推理软件栈"><img width="960" height="585" src="/diagrams/minicpm-stack.svg" alt="vLLM、vLLM-Omni 与 vLLM-Ascend 的功能边界" /></button>
-  <figcaption>模型 Pipeline、通用推理运行时与硬件后端是三个需要分别分析的层次。</figcaption>
-</figure>
-
-在实际实现中，Stage 之间可以通过明确的 Schema 交付 Tensor、Token 或其他元数据；具体哪些对象会被物化、如何放置到 Shared Memory、何时同步，受执行后端和部署配置影响。
-
-## 二、Thinker → Talker → Code2Wav：一次语音输出的真实阶段
+## 一、Thinker → Talker → Code2Wav：一次语音输出的真实阶段
 
 根据公开的 [MiniCPM-o 4.5 Pipeline 定义](https://github.com/vllm-project/vllm-omni/blob/main/vllm_omni/model_executor/models/minicpmo_4_5/pipeline.py)，当前三阶段结构可以概括为：
 
@@ -62,16 +51,60 @@ TDM 用时间分组把并行到来的模态流组织为主干可消费的序列�
 2. <strong>Talker（Stage 1）</strong>：根据来自 Thinker 的条件自回归地产生 Codec Token 或 Codec Chunk。
 3. <strong>Code2Wav（Stage 2）</strong>：将音频 Codec 表示转换为最终波形，包含对应的声码器与重建链路。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 MiniCPM-o 4.5 三阶段流程"><img width="960" height="600" src="/diagrams/minicpm-three-stage.svg" alt="MiniCPM-o 4.5 Thinker Talker Code2Wav 三阶段推理图" loading="lazy" /></button>
-  <figcaption>语言理解与文本生成、音频 Token 生成、波形恢复是不同的计算阶段。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 MiniCPM-o 4.5 三阶段流程"><img width="740" height="463" src="../public/diagrams/minicpm-three-stage.svg" alt="MiniCPM-o 4.5 Thinker Talker Code2Wav 三阶段推理图" loading="lazy" /></button></div>
+  <figcaption><div align="center">语言理解与文本生成、音频 Token 生成、波形恢复是不同的计算阶段。</div></figcaption>
 </figure>
+</div>
 
 ### 需要强调的版本差异
 
 在一些较早的 vLLM-Omni 版本中，可以看到 <strong>Thinker → Talker+Token2Wav</strong> 的两阶段实现；而更新的公开 Pipeline 文档明确描述 <strong>Thinker → Talker → Code2Wav</strong> 三阶段拆分。阅读源码和做性能对比时，必须记录 Commit / Release 版本，不能将两个架构的结果直接混合比较。
 
 源码和公开 Recipe 可参见 [当前三阶段配置](https://github.com/vllm-project/vllm-omni/blob/main/recipes/OpenBMB/MiniCPM-o-4_5.md)。
+
+<span id="一、三个代码库在解决不同问题" aria-hidden="true"></span>
+
+## 二、三个代码库在解决不同问题
+
+涉及 Ascend NPU 时，需要清楚地区分 <strong>vLLM、vLLM-Omni、vLLM-Ascend</strong> 的边界。
+
+<table align="center">
+<thead>
+<tr>
+<th>组件</th>
+<th>主要职责</th>
+<th>不应归因给它的能力</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>vLLM</td>
+<td>基础推理引擎、请求调度与部分执行抽象</td>
+<td>不代表所有多模态 Stage 的业务语义都由 vLLM Core 处理</td>
+</tr>
+<tr>
+<td>vLLM-Omni</td>
+<td>多 Stage Pipeline、Stage 配置、跨阶段数据流与多模态模型适配</td>
+<td>不直接替代设备底层算子实现</td>
+</tr>
+<tr>
+<td>vLLM-Ascend</td>
+<td>Ascend NPU 硬件平台、后端算子与执行环境适配</td>
+<td>不自动定义 MiniCPM-o 的音频生成算法</td>
+</tr>
+</tbody>
+</table>
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大多模态推理软件栈"><img width="620" height="378" src="../public/diagrams/minicpm-stack.svg" alt="vLLM、vLLM-Omni 与 vLLM-Ascend 的功能边界" /></button></div>
+  <figcaption><div align="center">模型 Pipeline、通用推理运行时与硬件后端是三个需要分别分析的层次。</div></figcaption>
+</figure>
+</div>
+
+在实际实现中，Stage 之间可以通过明确的 Schema 交付 Tensor、Token 或其他元数据；具体哪些对象会被物化、如何放置到 Shared Memory、何时同步，受执行后端和部署配置影响。
 
 ## 三、Scheduler、Executor、Worker、Model Runner 各自负责什么？
 
@@ -99,7 +132,6 @@ vLLM-Omni 复用了部分 vLLM 的运行时思想，但多 Stage 的复杂性要
 
 
 $$
-
 T_{\text{total}} \approx T_{\text{preprocess}} + T_{\text{thinker}} + T_{\text{talker}} + T_{\text{code2wav}} + T_{\text{handoff}}
 $$
 
@@ -121,15 +153,44 @@ Code2Wav 包含音频特征恢复、CFM/DiT 或声码器相关步骤；其关键
 
 建议为一条请求记录以下事件：接收并完成预处理、Thinker 首 Token/结束、Talker 首 Codec/结束、Code2Wav 首 Waveform Chunk/结束、完整响应完成。
 
-| 测量指标 | 能回答的问题 |
-| --- | --- |
-| First Text Token Latency | Thinker 何时开始产生有效输出？ |
-| First Audio Chunk Latency | 用户何时听到第一段音频？ |
-| End-to-End Response Latency | 整条请求何时结束？ |
-| Stage p50/p95 | 哪个阶段构成尾延迟？ |
-| Codec Chunk Size / Queue Wait | 跨阶段传输与背压是否限制吞吐？ |
-| NPU / GPU Memory Peak | 多 Stage 共置是否产生显存竞争？ |
-| Throughput at Concurrency N | 资源利用率与 Batch 效率如何变化？ |
+<table align="center">
+<thead>
+<tr>
+<th>测量指标</th>
+<th>能回答的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First Text Token Latency</td>
+<td>Thinker 何时开始产生有效输出？</td>
+</tr>
+<tr>
+<td>First Audio Chunk Latency</td>
+<td>用户何时听到第一段音频？</td>
+</tr>
+<tr>
+<td>End-to-End Response Latency</td>
+<td>整条请求何时结束？</td>
+</tr>
+<tr>
+<td>Stage p50/p95</td>
+<td>哪个阶段构成尾延迟？</td>
+</tr>
+<tr>
+<td>Codec Chunk Size / Queue Wait</td>
+<td>跨阶段传输与背压是否限制吞吐？</td>
+</tr>
+<tr>
+<td>NPU / GPU Memory Peak</td>
+<td>多 Stage 共置是否产生显存竞争？</td>
+</tr>
+<tr>
+<td>Throughput at Concurrency N</td>
+<td>资源利用率与 Batch 效率如何变化？</td>
+</tr>
+</tbody>
+</table>
 
 优化应先定位瓶颈：例如调小 Talker 的 Chunk Size 可能改善首音频延迟，却也可能增加调度/Connector 调用次数；Stage2 减少 Kernel Launch 开销可能改善波形生成，但无法解决 Stage0 很慢的请求。
 

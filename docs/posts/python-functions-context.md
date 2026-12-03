@@ -10,13 +10,13 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="python-function-protocols" tabindex="-1">Python 函数对象与资源协议：闭包、装饰器、生成器和 with</h1>
-  <p class="asb-story-subtitle">从“函数也是对象”到暂停、恢复和资源收尾</p>
+  <p class="asb-story-subtitle"><strong>从“函数也是对象”到暂停、恢复和资源收尾</strong></p>
   <p class="asb-story-deck">装饰器、闭包、生成器与上下文管理器看起来属于不同语法，但它们都围绕一个核心展开：Python 如何保存环境、延后执行，以及在明确的边界内管理状态与资源。</p>
 </div>
 
-要理解 Python 的装饰器和生成器，不必先背一长串 `@`、`yield` 和 `with` 的用法。先回答一个更根本的问题：<strong>一个函数在执行前、暂停中以及调用结束后，哪些状态仍然存活？</strong>
+下面按状态的生命周期来读这些语法：先看函数怎样被包装、闭包怎样保留外层变量，再看生成器如何暂停并恢复。最后用 `with` 和 `async with` 说明资源何时获取、何时清理。
 
 ## 一、函数是一等对象，装饰器才有意义
 
@@ -51,13 +51,14 @@ def work(x):
     return x * x
 ```
 
-`@timer` 可以理解为定义时执行 `work = timer(work)`。装饰器本身不是在每次调用 `work()` 时才被构造；执行的是返回后的 `wrapper`。这里使用 `functools.wraps` 保留常用的函数元数据，但它也不会自动使同步装饰器适用于异步函数。
+定义 `work` 时，`@timer` 会把原函数传给 `timer`，再把得到的 `wrapper` 绑定到 `work`。之后每次调用 `work()` 都进入包装函数，包装函数再通过闭包调用原函数。`functools.wraps` 保留原函数的名称和文档字符串等元数据。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：装饰器定义时包装与闭包持有原函数"><img width="960" height="585" src="/diagrams/python-decorator-closure.svg" alt="装饰器定义时包装与闭包持有原函数" loading="lazy" /></button>
-  <figcaption>定义时建立 wrapper 并重新绑定函数名；调用时才执行包装逻辑和原函数。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 620px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：装饰器定义时包装与闭包持有原函数"><img width="620" height="378" src="../public/diagrams/python-decorator-closure.svg" alt="装饰器定义时包装与闭包持有原函数" loading="lazy" /></button></div>
+  <figcaption><div align="center">定义时建立 wrapper 并重新绑定函数名；调用时才执行包装逻辑和原函数。</div></figcaption>
 </figure>
+</div>
 
 ### 带参数装饰器为什么多一层？
 
@@ -135,10 +136,12 @@ print(next(g))  # produce 1, 然后得到 1
 
 对于数据处理中的流式迭代，生成器常用于避免一次性构造完整列表；但是否节约内存取决于上游输入、缓存和下游是否立即消费。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python 函数与资源协议图"><img width="960" height="550" src="/diagrams/python-runtime-protocols.svg" alt="闭包、生成器、上下文管理器与 asyncio 的不同状态边界" loading="lazy" /></button>
-  <figcaption>闭包保存词法环境，生成器保存暂停位置，上下文管理器定义资源退出协议。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Python 函数与资源协议图"><img width="710" height="407" src="../public/diagrams/python-runtime-protocols.svg" alt="闭包、生成器、上下文管理器与 asyncio 的不同状态边界" loading="lazy" /></button></div>
+  <figcaption><div align="center">闭包保存词法环境，生成器保存暂停位置，上下文管理器定义资源退出协议。</div></figcaption>
 </figure>
+</div>
 
 ## 四、with：资源退出如何从 try/finally 变成协议
 
@@ -179,11 +182,12 @@ with Managed():
 
 这里的“退出”不意味着一定在函数调用之后立即释放所有对象，真正发生的操作由上下文管理器的实现决定；例如文件关闭与数据库事务提交/回滚是不同语义。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：with 进入使用退出与异常处理"><img width="960" height="590" src="/diagrams/python-context-lifecycle.svg" alt="with 进入使用退出与异常处理" loading="lazy" /></button>
-  <figcaption>__enter__ 成功后进入代码块，__exit__ 处理正常收尾或异常；返回真值可抑制代码块异常。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 620px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：with 进入使用退出与异常处理"><img width="620" height="381" src="../public/diagrams/python-context-lifecycle.svg" alt="with 进入使用退出与异常处理" loading="lazy" /></button></div>
+  <figcaption><div align="center">__enter__ 成功后进入代码块，__exit__ 处理正常收尾或异常；返回真值可抑制代码块异常。</div></figcaption>
 </figure>
+</div>
 
 ## 五、async with：清理自身也可能需要等待
 
@@ -206,13 +210,64 @@ class AsyncResource:
 
 ## 六、总结：语法背后是不同的生命周期
 
-| 机制 | 保存了什么 | 何时恢复/退出 | 常见用途 |
-| --- | --- | --- | --- |
-| Decorator | 返回后的 Wrapper 与闭包引用 | 调用被装饰函数时 | 日志、计时、权限检查 |
-| Closure | 被引用的词法环境 | 再次调用内部函数 | 配置化函数、小型状态 |
-| Generator | 暂停的执行帧与局部变量 | `next()` / `send()` | 流式数据与惰性迭代 |
-| `with` | 资源作用域 | 作用域结束或异常 | 文件、锁、事务 |
-| `async with` | 可异步进入/退出的资源作用域 | `await` 式收尾 | 网络、异步连接 |
+<table align="center">
+<thead>
+<tr>
+<th>机制</th>
+<th>保存了什么</th>
+<th>何时恢复/退出</th>
+<th>常见用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decorator</td>
+<td>返回后的 Wrapper 与闭包引用</td>
+<td>调用被装饰函数时</td>
+<td>日志、计时、权限检查</td>
+</tr>
+<tr>
+<td>Closure</td>
+<td>被引用的词法环境</td>
+<td>再次调用内部函数</td>
+<td>配置化函数、小型状态</td>
+</tr>
+<tr>
+<td>Generator</td>
+<td>暂停的执行帧与局部变量</td>
+<td>
+
+`next()` / `send()`
+
+</td>
+<td>流式数据与惰性迭代</td>
+</tr>
+<tr>
+<td>
+
+`with`
+
+</td>
+<td>资源作用域</td>
+<td>作用域结束或异常</td>
+<td>文件、锁、事务</td>
+</tr>
+<tr>
+<td>
+
+`async with`
+
+</td>
+<td>可异步进入/退出的资源作用域</td>
+<td>
+
+`await` 式收尾
+
+</td>
+<td>网络、异步连接</td>
+</tr>
+</tbody>
+</table>
 
 这些语法不是为了让代码看起来更 Pythonic，而是帮助程序明确<strong>状态由谁持有、操作什么时候执行，以及异常发生时谁负责收尾</strong>。
 

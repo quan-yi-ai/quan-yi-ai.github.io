@@ -10,35 +10,61 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="multimodal-generation-benchmark" tabindex="-1">多模态文生图性能基准：如何测量 AR、DiT 与 VAE？</h1>
-  <p class="asb-story-subtitle">从阶段瓶颈归因到可复现的端到端 A/B 测试</p>
-  <p class="asb-story-deck">AR 与 DiT/扩散模型的执行形态不同，VAE 的解码又具有新的算子和内存特征。在混合生成系统里，只测整体请求耗时很难判断优化方向。需要明确阶段边界、设备同步、负载矩阵和版本控制。</p>
+  <p class="asb-story-subtitle"><strong>从阶段瓶颈归因到可复现的端到端 A/B 测试</strong></p>
 </div>
 
-多模态生成 Pipeline 可能同时包含自回归（Autoregressive）Token 生成、DiT 迭代式去噪以及 VAE 图像解码。如果仅统计从请求进入 Server 到最终图片返回的时间，即使得到一个可靠的 p95，也仍然不知道瓶颈位于哪里。
+一次文生图请求从客户端发出到接收完整图片，中间可能经历排队、模型生成、图片编码和网络传输。端到端 p95 反映较慢请求的体验。要定位耗时增加在哪一步，还得分开记录服务端耗时和设备各阶段的计算时间。
 
-本文讨论的是<strong>多阶段生成模型的 Benchmark 方法论</strong>。各模型的阶段划分和数值结论需要以对应实现及真实测量为准，不能仅凭一个总耗时推断优化收益。
+下面用同时包含自回归生成、扩散去噪和图像解码的混合模型举例。测试具体模型时，先按实现确认有哪些阶段，再确定每项指标的计时起止点。
 
 ## 一、为什么文生图 Benchmark 需要拆分阶段？
 
-一个混合 Pipeline 的概念流程可写成：
+在这个例子里，AR 生成后续阶段所需的 token 或条件，DiT 对潜变量逐步去噪，VAE 再将潜变量解码成图像。图像编码和响应发送由服务层处理。
 
 <strong>Prompt → AR Conditioning / Token Generation → DiT Denoising → VAE Decode → Image Encoding → Serving Response。</strong>
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大文生图分阶段性能链路"><img width="960" height="455" src="/diagrams/multimodal-benchmark-stages.svg" alt="AR、DiT、VAE、Serving 阶段的性能测量范围" /></button>
-  <figcaption>测量范围应覆盖 AR、DiT、VAE 与服务层之间的数据交付和同步开销。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大文生图分阶段性能链路"><img width="720" height="341" src="../public/diagrams/multimodal-benchmark-stages.svg" alt="AR、DiT、VAE、Serving 阶段的性能测量范围" /></button></div>
+  <figcaption><div align="center">测量范围应覆盖 AR、DiT、VAE 与服务层之间的数据交付和同步开销。</div></figcaption>
 </figure>
+</div>
 
 三个核心模型阶段的性能特性不同：
 
-| Stage | 代表性工作负载 | 需要重点观察 |
-| --- | --- | --- |
-| AR | 自回归生成 Token / Conditioning | Prefill、Decode、KV Cache、Batch 策略 |
-| DiT | 对 Latent 反复执行 Transformer / Denoising | 迭代步数、Kernel、Attention、Graph 与形状 |
-| VAE | Latent 解码成图像像素 | Conv / Upsample、显存峰值与图像尺寸 |
-| Serving | 数据路由、图片编码与响应 | Queue Wait、Serialization、网络返回 |
+<table align="center">
+<thead>
+<tr>
+<th>Stage</th>
+<th>代表性工作负载</th>
+<th>需要重点观察</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AR</td>
+<td>自回归生成 Token / Conditioning</td>
+<td>Prefill、Decode、KV Cache、Batch 策略</td>
+</tr>
+<tr>
+<td>DiT</td>
+<td>对 Latent 反复执行 Transformer / Denoising</td>
+<td>迭代步数、Kernel、Attention、Graph 与形状</td>
+</tr>
+<tr>
+<td>VAE</td>
+<td>Latent 解码成图像像素</td>
+<td>Conv / Upsample、显存峰值与图像尺寸</td>
+</tr>
+<tr>
+<td>Serving</td>
+<td>数据路由、图片编码与响应</td>
+<td>Queue Wait、Serialization、网络返回</td>
+</tr>
+</tbody>
+</table>
 
 不能把 Stage 级 GPU Kernel 总耗时直接与端到端耗时画等号；队列等待、CPU 预处理、数据拷贝、设备同步和并行 Overlap 会改变 Critical Path。
 
@@ -50,7 +76,9 @@ lastUpdated: false
 
 <strong>GPU Kernel / Stage 计算时间</strong>：选择设备 Event 或适当的 Profiler，明确同步边界，避免在每个微小 Kernel 后随意全设备同步改变负载。
 
-<strong>请求端到端延迟</strong>：在 Server 收到请求与完成响应时记录 Wall-Clock Time，包含排队、数据交付、编码和返回。
+<strong>服务端请求耗时</strong>：在同一服务端用单调时钟记录收到请求到交付最终响应的时间，覆盖服务端排队、计算、跨 Stage 搬运和编码。报告中注明「交付」是写入响应还是刷新最后一个字节。
+
+<strong>客户端端到端延迟</strong>：在发压客户端用单调时钟记录实际发出请求到读完最终响应的时间，覆盖网络往返和服务端处理。若发送前存在发压队列，将其等待时间单独记录。
 
 <strong>阶段跨设备等待</strong>：分别记录 Producer 完成和 Consumer 可开始执行的时刻；跨 Stage 数据搬运与队列等待需要单独计量。
 
@@ -58,11 +86,12 @@ lastUpdated: false
 
 下图把 CPU 提交与设备执行放在同一条概念时间轴上。设备上的 Event 必须放在需要测量的工作两侧，并在读取结果前确保其完成；多 Stream 还需要覆盖相应依赖。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与请求端到端计时边界"><img width="1120" height="560" src="/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与请求端到端计时边界" loading="lazy" /></button>
-  <figcaption>CPU 提交区间、设备执行区间和请求端到端区间回答不同的问题；比较前必须固定各自的起止边界。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 800px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与服务端和客户端的计时边界"><img width="800" height="436" src="../public/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与服务端和客户端的计时边界" loading="lazy" /></button></div>
+  <figcaption><div align="center">设备 Event 记录 Stream 内的执行区间。服务端到响应交付为止，客户端到读完响应为止。各自使用同一侧的时钟计算耗时。</div></figcaption>
 </figure>
+</div>
 
 ## 三、建立一个有辨识力的负载矩阵
 
@@ -77,21 +106,54 @@ lastUpdated: false
 
 ### 哪些指标值得保留？
 
-| 指标 | 用途 |
-| --- | --- |
-| End-to-End p50 / p95 / p99 | 用户可感知的尾延迟 |
-| Stage AR / DiT / VAE Latency | 对比不同模型阶段的成本 |
-| Requests/s 或 Images/s | 稳态总体吞吐 |
-| Queue Time | 观察排队与 Batch 形成 |
-| GPU HBM / 主机内存峰值 | 识别尺寸与并发导致的内存风险 |
-| GPU Kernel Launch 数 | 判断是否存在 Launch-Heavy 小算子 |
-| 同步和复制时间 | 检查跨 Stage 传输的隐含成本 |
+<table align="center">
+<thead>
+<tr>
+<th>指标</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>客户端端到端 p50 / p95 / p99</td>
+<td>客户端观测的典型延迟和尾延迟</td>
+</tr>
+<tr>
+<td>服务端请求耗时 p50 / p95 / p99</td>
+<td>服务端排队、执行和响应交付的总体耗时</td>
+</tr>
+<tr>
+<td>Stage AR / DiT / VAE Latency</td>
+<td>对比不同模型阶段的成本</td>
+</tr>
+<tr>
+<td>Requests/s 或 Images/s</td>
+<td>稳态总体吞吐</td>
+</tr>
+<tr>
+<td>Queue Time</td>
+<td>观察排队与 Batch 形成</td>
+</tr>
+<tr>
+<td>GPU HBM / 主机内存峰值</td>
+<td>识别尺寸与并发导致的内存风险</td>
+</tr>
+<tr>
+<td>GPU Kernel Launch 数</td>
+<td>判断是否存在 Launch-Heavy 小算子</td>
+</tr>
+<tr>
+<td>同步和复制时间</td>
+<td>检查跨 Stage 传输的隐含成本</td>
+</tr>
+</tbody>
+</table>
 
 ## 四、离线与在线 Benchmark 不可混用
 
 <strong>离线生成</strong>通常用于隔离单模型或单 Stage 的执行开销，适合找出固定形状下的 Kernel 瓶颈。
 
-<strong>在线 Serving</strong>则必须把请求入队、运行时调度、并发、跨 Stage Connector、响应编码与实际网络返回纳入统计。一个离线 Kernel 优化可能不改变 Serving 的 p95，因为系统瓶颈可能仍在 AR、Queue 或网络层。
+<strong>在线 Serving</strong>同时记录两套时间。服务端覆盖请求入队、调度、跨 Stage Connector 和响应编码，客户端测到最终响应读完。即使离线 Kernel 更快，客户端 p95 仍可能受 AR、排队或网络限制。
 
 比较两套数据时应明确各自的起止时间戳，避免把不同口径的“Latency”放进同一张表里。
 
@@ -115,7 +177,7 @@ Profiler 本身可能改变调度、同步和缓存行为。应该将短期高�
 
 ## 七、总结
 
-多阶段生成模型的 Benchmark 不能只输出一个端到端耗时。必须回答：<strong>每个 Stage 做什么、什么时候真正完成、请求是否在等待上游、是否存在多个 Stage 的重叠，以及优化收益是否反映到整体用户体验</strong>。
+先用设备计时定位慢在哪个阶段，再用请求时间线确认排队、上游等待和阶段重叠，最后用相同负载的 A/B 测试判断端到端效果。这样才能把一次 kernel 优化与用户实际看到的响应时间对起来。
 
 这一方法同样适用于多模态语音、图像与视频生成 Pipeline，只是具体 Stage 和负载矩阵会变化。
 

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="128" viewBox="0 0 780 128" role="img" aria-labelledby="spec-cpu-title spec-cpu-desc">
+  <title id="spec-cpu-title">CPU 分支投机</title>
+  <desc id="spec-cpu-desc">先预测分支并执行预测路径上的指令。实际分支确定后，提交正确路径上的指令或丢弃错误路径上的工作。</desc>
+  <rect x="1" y="1" width="778" height="126" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+  <g font-family="system-ui,PingFang SC,Microsoft YaHei,sans-serif" fill="#16283e">
+    <text x="20" y="28" font-size="16" font-weight="700">CPU 分支投机</text>
+    <rect x="20" y="44" width="168" height="48" rx="8" fill="#e5effd" stroke="#6f8db5"/>
+    <text x="104" y="69" text-anchor="middle" dominant-baseline="middle" font-size="17" font-weight="600">预测分支</text>
+    <path d="M192 68h14m-6-4 6 4-6 4" fill="none" stroke="#526580" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="210" y="44" width="168" height="48" rx="8" fill="#e5effd" stroke="#6f8db5"/>
+    <text x="294" y="69" text-anchor="middle" dominant-baseline="middle" font-size="17" font-weight="600">沿预测路径执行</text>
+    <path d="M382 68h14m-6-4 6 4-6 4" fill="none" stroke="#526580" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="400" y="44" width="168" height="48" rx="8" fill="#e5effd" stroke="#6f8db5"/>
+    <text x="484" y="69" text-anchor="middle" dominant-baseline="middle" font-size="17" font-weight="600">解析分支结果</text>
+    <path d="M572 68h14m-6-4 6 4-6 4" fill="none" stroke="#526580" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="590" y="44" width="168" height="48" rx="8" fill="#e2f4ed" stroke="#558776"/>
+    <text x="674" y="69" text-anchor="middle" dominant-baseline="middle" font-size="17" font-weight="600">提交或丢弃</text>
+  </g>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="484" viewBox="0 0 960 484" role="img" aria-labelledby="spec-timing-title spec-timing-desc">
+<title id="spec-timing-title">串行 Draft/Verify 和阶段重叠的对比</title>
+<desc id="spec-timing-desc">上半部分为单请求的串行时序。草稿和目标模型彼此等待。下半部分为乐观续起草时序。目标模型验证当前候选的同时，草稿器从假设成立的前缀继续生成，验证失败时作废受影响后缀。时间长短仅用于说明。</desc>
+<rect x="1" y="1" width="958" height="482" rx="15" fill="#f8fafc" stroke="#cbd5e1"/>
+<g font-family="system-ui,PingFang SC,Microsoft YaHei,sans-serif" fill="#16283e">
+<text x="34" y="45" font-size="24" font-weight="700">同一请求的 Draft / Verify 时序</text>
+<text x="34" y="93" font-size="19" font-weight="650">串行：每轮先 Draft，再 Verify</text>
+<text x="34" y="288" font-size="19" font-weight="650">阶段重叠：验证当前候选时，继续起草后续候选</text>
+<text x="36" y="149" font-size="17" font-weight="600">草稿器</text>
+<text x="36" y="202" font-size="17" font-weight="600">目标模型</text>
+<text x="36" y="344" font-size="17" font-weight="600">草稿器</text>
+<text x="36" y="397" font-size="17" font-weight="600">目标模型</text>
+<rect x="158" y="129" width="210" height="36" rx="8" fill="#e4efff" stroke="#6684b3"/>
+<text x="263" y="148" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">草稿 1</text>
+<rect x="380" y="129" width="220" height="36" rx="8" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/>
+<text x="490" y="148" text-anchor="middle" dominant-baseline="middle" font-size="15" fill="#50647b">等待</text>
+<rect x="612" y="129" width="210" height="36" rx="8" fill="#e4efff" stroke="#6684b3"/>
+<text x="717" y="148" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">草稿 2</text>
+<rect x="158" y="182" width="210" height="36" rx="8" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/>
+<text x="263" y="201" text-anchor="middle" dominant-baseline="middle" font-size="15" fill="#50647b">等待</text>
+<rect x="380" y="182" width="220" height="36" rx="8" fill="#dcf4ee" stroke="#498779"/>
+<text x="490" y="201" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">校验草稿 1</text>
+<rect x="612" y="182" width="210" height="36" rx="8" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/>
+<text x="717" y="201" text-anchor="middle" dominant-baseline="middle" font-size="15" fill="#50647b">等待</text>
+<path d="M158 242H860m-7-5 7 5-7 5" stroke="#526580" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="877" y="247" font-size="14">时间</text>
+<rect x="158" y="324" width="210" height="36" rx="8" fill="#e4efff" stroke="#6684b3"/>
+<text x="263" y="343" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">草稿 1</text>
+<rect x="380" y="324" width="220" height="36" rx="8" fill="#efe7fb" stroke="#886caa"/>
+<text x="490" y="343" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">按候选前缀继续起草</text>
+<rect x="158" y="377" width="210" height="36" rx="8" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/>
+<text x="263" y="396" text-anchor="middle" dominant-baseline="middle" font-size="15" fill="#50647b">等待</text>
+<rect x="380" y="377" width="220" height="36" rx="8" fill="#dcf4ee" stroke="#498779"/>
+<text x="490" y="396" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="580">校验草稿 1</text>
+<text x="621" y="346" font-size="16" fill="#21625b">前缀通过：保留后续草稿</text>
+<text x="621" y="400" font-size="16" fill="#684b94">前缀被拒：作废受影响后缀</text>
+<path d="M158 440H860m-7-5 7 5-7 5" stroke="#526580" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="877" y="445" font-size="14">时间</text>
+</g>
+</svg>
