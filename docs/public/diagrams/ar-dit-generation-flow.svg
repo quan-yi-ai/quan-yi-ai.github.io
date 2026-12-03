@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="456" viewBox="0 0 660 456" role="img" aria-labelledby="t d">
+  <title id="t">AR 与 DiT 的生成依赖对比</title>
+  <desc id="d">AR 每步在已有序列后添加一个 token，后一步消费前一步输出。DiT 从噪声潜变量出发，在每个去噪步骤更新整张潜变量网格，网格不逐步增长，但步骤之间仍有依赖。</desc>
+  <defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#52677e"/></marker></defs>
+  <rect width="660" height="456" rx="18" fill="#f7fafc"/>
+  <g font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif" fill="#152d41">
+    <rect x="14" y="14" width="632" height="192" rx="15" fill="#eef5ff" stroke="#c1d5ef"/>
+    <text x="37" y="51" font-size="25" font-weight="740">AR：序列随输出增长</text>
+    <text x="37" y="85" font-size="19" fill="#3e5872">当步生成的 token，成为下一步的已知输入。</text>
+    <g stroke="#52677e" stroke-width="2.2" marker-end="url(#arrow)"><path d="M206 140h40"/><path d="M408 140h40"/></g>
+    <g fill="#fff" stroke="#7fa9da" stroke-width="1.5">
+      <rect x="37" y="116" width="168" height="47" rx="8"/><rect x="248" y="116" width="159" height="47" rx="8"/><rect x="450" y="116" width="170" height="47" rx="8"/>
+    </g>
+    <g font-size="18" font-weight="650" text-anchor="middle"><text x="121" y="145">已知 Prompt</text><text x="328" y="145">追加 Token 1</text><text x="535" y="145">追加 Token 2</text></g>
+    <text x="37" y="188" font-size="17" fill="#3e5872">时间依赖：先得到 Token 1，才能确定 Token 2。</text>
+    <rect x="14" y="220" width="632" height="222" rx="15" fill="#ecf8f3" stroke="#afd4c4"/>
+    <text x="37" y="256" font-size="25" font-weight="740">DiT：每步更新同一块网格</text>
+    <text x="37" y="286" font-size="19" fill="#345c50">每个去噪步骤处理整组视觉 patch，而不是追加 patch。</text>
+    <g stroke="#52677e" stroke-width="2.2" marker-end="url(#arrow)"><path d="M189 344h76"/><path d="M395 344h76"/></g>
+    <g stroke="#39836d" stroke-width="1.6">
+      <rect x="79" y="306" width="89" height="75" rx="7" fill="#e7ecea"/><rect x="286" y="306" width="89" height="75" rx="7" fill="#c9e6dc"/><rect x="492" y="306" width="89" height="75" rx="7" fill="#a8dbc8"/>
+      <path d="M108 306v75m30-75v75m-59-50h89m-89 25h89M315 306v75m30-75v75m-59-50h89m-89 25h89M521 306v75m30-75v75m-59-50h89m-89 25h89" opacity=".63"/>
+    </g>
+    <g font-size="18" font-weight="650" text-anchor="middle"><text x="123" y="407">噪声网格</text><text x="330" y="407">去噪一步</text><text x="537" y="407">继续去噪</text></g>
+  </g>
+</svg>
