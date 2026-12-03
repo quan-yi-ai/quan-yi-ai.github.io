@@ -1,6 +1,6 @@
 ---
 title: 文章标签
-description: 按推理、硬件与通信、算子、Agentic、训练和模型架构浏览技术文章。
+description: 按推理、硬件与通信、算子、Agentic、训练、模型架构和 Robotic 浏览技术文章。
 sidebar: false
 aside: false
 editLink: false

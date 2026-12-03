@@ -5,6 +5,7 @@ export const POST_TAGS = [
   { id: 'agentic', label: 'Agentic' },
   { id: 'training', label: '训练' },
   { id: 'model-architecture', label: '模型架构' },
+  { id: 'robotic', label: 'Robotic' },
 ] as const
 
 export type PostTag = (typeof POST_TAGS)[number]['id']

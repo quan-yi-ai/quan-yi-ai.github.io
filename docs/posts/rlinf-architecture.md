@@ -7,7 +7,7 @@ outline: [2, 2]
 pageClass: asb-reading
 editLink: false
 lastUpdated: false
-tags: [training, agentic]
+tags: [training, agentic, robotic]
 ---
 
 <div class="asb-story-header">
