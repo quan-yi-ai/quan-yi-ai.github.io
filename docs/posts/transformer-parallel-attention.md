@@ -135,35 +135,19 @@ ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stag
 <td>24</td>
 </tr>
 <tr>
-<td>
-
-隐藏维度 $H$
-
-</td>
+<td>隐藏维度 H</td>
 <td>4096</td>
 </tr>
 <tr>
-<td>
-
-Attention Head 数 $N_h$ / Head 宽度 $D_h$
-
-</td>
+<td>Attention Head 数 Nₕ / Head 宽度 Dₕ</td>
 <td>32 / 128</td>
 </tr>
 <tr>
-<td>
-
-FFN 中间维度 $F$
-
-</td>
+<td>FFN 中间维度 F</td>
 <td>11008</td>
 </tr>
 <tr>
-<td>
-
-序列长度 $S$
-
-</td>
+<td>序列长度 S</td>
 <td>4096</td>
 </tr>
 <tr>
@@ -171,11 +155,7 @@ FFN 中间维度 $F$
 <td>DP = 2，TP = 2，PP = 2</td>
 </tr>
 <tr>
-<td>
-
-每个 DP 副本的 Microbatch $b$
-
-</td>
+<td>每个 DP 副本的 Microbatch 大小 b</td>
 <td>2</td>
 </tr>
 </tbody>
@@ -206,8 +186,12 @@ FFN 中间维度 $F$
 ### Attention 的计算公式
 
 $$
-
-\begin{aligned} Q &= X W_Q,\qquad K = X W_K,\qquad V = X W_V \\[6pt] S_h &= \frac{Q_h\,K_h^{\mathsf T}}{\sqrt{D_h}} + \mathrm{Mask} \\[6pt] O_h &= \mathrm{softmax}_{\mathrm{key}}(S_h)\,V_h \\[6pt] Y &= \mathrm{Concat}_{\mathrm{heads}}(O_h)\,W_O \end{aligned}
+\begin{aligned}
+Q &= X W_Q,\qquad K = X W_K,\qquad V = X W_V \\
+S_h &= \frac{Q_h\,K_h^{\mathsf T}}{\sqrt{D_h}} + \mathrm{Mask} \\
+O_h &= \mathrm{softmax}_{\mathrm{key}}(S_h)\,V_h \\
+Y &= \mathrm{Concat}_{\mathrm{heads}}(O_h)\,W_O
+\end{aligned}
 $$
 
 自注意力先做 Q、K、V 三组投影。MHA 的每组权重为 [H, A]，输出各重排成 [B, S, Nₕ, Dₕ]。逐 head 的分数形状为 [S, S]。因果掩码将未来 key 的分数设为 −∞，softmax 沿 key 轴计算。各 head 输出为 [S, Dₕ]，拼接并做输出投影后回到 [B, S, H]。
@@ -215,8 +199,14 @@ $$
 ### FFN 的计算公式
 
 $$
-
-\begin{aligned} &\text{FFN} \\[3pt] U &= \phi(X\,W_{\mathrm{up}}) \\[4pt] Y &= U\,W_{\mathrm{down}} \\[9pt] &\text{SwiGLU} \\[3pt] U &= \mathrm{SiLU}(X\,W_{\mathrm{gate}}) \odot (X\,W_{\mathrm{up}}) \\[4pt] Y &= U\,W_{\mathrm{down}} \end{aligned}
+\begin{aligned}
+&\text{FFN} \\
+U &= \phi(X\,W_{\mathrm{up}}) \\
+Y &= U\,W_{\mathrm{down}} \\
+&\text{SwiGLU} \\
+U &= \mathrm{SiLU}(X\,W_{\mathrm{gate}}) \odot (X\,W_{\mathrm{up}}) \\
+Y &= U\,W_{\mathrm{down}}
+\end{aligned}
 $$
 
 上投影和下投影的权重形状为 [H, F] 和 [F, H]。展平后激活依次为 [M, H] → [M, F] → [M, H]。SwiGLU 的 gate 和 up 沿同一中间宽度 F 切分，逐元素乘法在本地完成。
@@ -272,10 +262,9 @@ DP 的基本形式是让每个副本拥有一套完整的逻辑模型，对不�
 
 PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 CP 的例子里，阶段之间点对点传递形状 [b, S, H] 的 microbatch 激活。反向沿相反方向传激活梯度。多个 microbatch 可以同时在不同阶段运行。普通 DDP 的每个副本都跑全部 L 层，各自处理不同样本，反向后同步权重梯度。
 
-在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2,4096,4096]$。使用 BF16，每次单向传输的数据量为：
+在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2, 4096, 4096]$。使用 BF16，每次单向传输的数据量为：
 
 $$
-
 2\times4096\times4096\times2\ \mathrm{bytes}=64\ \mathrm{MiB}.
 $$
 
@@ -286,7 +275,7 @@ $$
 
 ### Sequence Parallel：让部分激活不必在整个 TP 组复制
 
-在 Megatron 风格的 TP+SP 中，常将 Norm / 残差等位置的激活沿序列维保留为 $[B,S/T,H]$。进入需要完整 Token 的 Column Parallel GEMM 前，先在 TP 组 AllGather；Row Parallel GEMM 后使用 ReduceScatter，直接把输出恢复成 Token 分片。
+在 Megatron 风格的 TP+SP 中，常将 Norm / 残差等位置的激活沿序列维保留为 $[B, S/T, H]$。进入需要完整 Token 的 Column Parallel GEMM 前，先在 TP 组 AllGather；Row Parallel GEMM 后使用 ReduceScatter，直接把输出恢复成 Token 分片。
 
 
 
@@ -343,7 +332,6 @@ EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若�
 可以用只有两个 Key 的例子看出差别：GPU 0 持有 $s_0=0,v_0=0$，GPU 1 持有 $s_1=2,v_1=10$。各 GPU 对自己的唯一 Key 做 Softmax，局部输出分别为 0 和 10；直接取平均得到 5。然而真正的全局输出是
 
 $$
-
 O=\frac{e^0\cdot 0+e^2\cdot 10}{e^0+e^2}\approx 8.81.
 $$
 
@@ -354,8 +342,10 @@ $$
 先固定一个 batch、head 和 query。令 sᵢ 为该 query 对第 i 个可见 key 的注意力分数，pᵢ 为归一化后的权重。Online Softmax 要在分块扫描时恢复的，就是下面这个全局权重。
 
 $$
-
-\begin{aligned} p_i &= \frac{\exp(s_i)}{\sum_j \exp(s_j)} \\[8pt] m &= \max_j s_j, \qquad p_i = \frac{\exp(s_i-m)}{\sum_j \exp(s_j-m)} \end{aligned}
+\begin{aligned}
+p_i &= \frac{\exp(s_i)}{\sum_j \exp(s_j)} \\
+m &= \max_j s_j, \qquad p_i = \frac{\exp(s_i-m)}{\sum_j \exp(s_j-m)}
+\end{aligned}
 $$
 
 求和沿 key 维进行。分子和分母同乘 exp(−m)，结果相同，并能避免指数上溢。掩码位置的权重为 0。下面的 Online Softmax 把跨所有可见 key 的归一化改成逐块更新。
@@ -368,8 +358,14 @@ $$
 </div>
 
 $$
-
-\begin{aligned} m' &= \max(m,\; \max s_j) \\[5pt] \alpha &= e^{m-m'} \\[5pt] p_j &= e^{s_j-m'} \\[5pt] \ell' &= \alpha\,\ell + \sum p_j \\[5pt] a' &= \alpha\,a + \sum_j p_j\,V_j \\[5pt] O &= \frac{a'}{\ell'} \end{aligned}
+\begin{aligned}
+m' &= \max(m,\; \max s_j) \\
+\alpha &= e^{m-m'} \\
+p_j &= e^{s_j-m'} \\
+\ell' &= \alpha\,\ell + \sum p_j \\
+a' &= \alpha\,a + \sum_j p_j\,V_j \\
+O &= \frac{a'}{\ell'}
+\end{aligned}
 $$
 
 固定某个 query 行，设 key 块 j 的有效分数是 sⱼ、对应 value 是 Vⱼ。每行维护运行最大值 m、指数和 ℓ、未归一化的加权和 a，初始为 (−∞, 0, 0)。处理每个有效块时：
@@ -426,7 +422,6 @@ Ring Attention 的思路是把 K/V 分片沿环传到需要计算的位置；另
 假设各 GPU 持有不同的 K/V 分片，而本次解码的 Query 可以在参与计算的设备上获得。GPU `r` 对其本地可见的 Key 计算三个统计量：局部最大值 `m_r`、以该最大值为基准的指数和 `l_r`，以及尚未归一化的加权向量 `a_r`。这是前文 Online Softmax 的同一套数学量。两组统计量 `A`、`B` 可以按以下公式合并：
 
 $$
-
 \begin{aligned}
 m &= \max(m_A,m_B) \\
 \ell &= e^{m_A-m}\ell_A + e^{m_B-m}\ell_B \\
@@ -499,12 +494,11 @@ $$
 
 ### TP AllReduce 的通信量示例
 
-在示例中，单个 Microbatch 的输出激活形状是 $[2,4096,4096]$，BF16 大小约为 <strong>64 MiB</strong>。使用 TP=2、且不启用 SP 的 Row Parallel 输出投影时，每个 Rank 各持有这个形状的部分和，因此需要归约后才能让两个 Rank 都获得完整结果。
+在示例中，单个 Microbatch 的输出激活形状是 $[2, 4096, 4096]$，BF16 大小约为 <strong>64 MiB</strong>。使用 TP=2、且不启用 SP 的 Row Parallel 输出投影时，每个 Rank 各持有这个形状的部分和，因此需要归约后才能让两个 Rank 都获得完整结果。
 
 对于理想化 Ring AllReduce、组大小 $R=2$、每 Rank 完整张量大小 $U=64\ \mathrm{MiB}$，单 Rank 发送量为：
 
 $$
-
 2\frac{R-1}{R}U = 64\ \mathrm{MiB}.
 $$
 
