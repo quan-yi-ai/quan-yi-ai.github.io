@@ -86,8 +86,8 @@ Relax 的 [Selective CPU Offload PR #85](https://github.com/redai-studio/Relax/p
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Selective CPU Offload 数据路径"><img width="700" height="514" src="../public/diagrams/gpu-selective-offload.svg" alt="Selective Offload 将必须保留的状态备份到 CPU，并释放可重建状态" loading="lazy" /></button>
-  <figcaption>选择性卸载强调“保存什么、丢弃什么、什么时候能重新分配”，而不只是让显存占用下降。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Selective CPU Offload 数据路径"><img width="700" height="514" src="../public/diagrams/gpu-selective-offload.svg" alt="Selective Offload 将必须保留的状态备份到 CPU，并释放可重建状态" loading="lazy" /></button></div>
+  <figcaption><div align="center">选择性卸载强调“保存什么、丢弃什么、什么时候能重新分配”，而不只是让显存占用下降。</div></figcaption>
 </figure>
 </div>
 
@@ -147,8 +147,8 @@ saved_size = flat_param_buffer.untyped_storage().nbytes()
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 700px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：Flat Buffer 和 CPU 参数视图的对应关系"><img width="700" height="328" src="../public/diagrams/gpu-flat-buffer-views.svg" alt="多个 Parameter 共享 GPU Flat Buffer，CPU backup 中的对应切片提供卸载期间的参数视图" loading="lazy" /></button>
-  <figcaption>备份按 Flat Buffer 复制，参数视图通过相同偏移关联 CPU 切片；恢复时保持参数与共享存储的关系。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Flat Buffer 和 CPU 参数视图的对应关系"><img width="700" height="328" src="../public/diagrams/gpu-flat-buffer-views.svg" alt="多个 Parameter 共享 GPU Flat Buffer，CPU backup 中的对应切片提供卸载期间的参数视图" loading="lazy" /></button></div>
+  <figcaption><div align="center">备份按 Flat Buffer 复制，参数视图通过相同偏移关联 CPU 切片；恢复时保持参数与共享存储的关系。</div></figcaption>
 </figure>
 </div>
 

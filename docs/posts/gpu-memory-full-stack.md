@@ -62,8 +62,8 @@ y = x.view(-1)
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 650px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor Storage 虚拟地址和物理显存的对应关系"><img width="650" height="379" src="../public/diagrams/gpu-tensor-storage.svg" alt="Tensor 元数据、共享 Storage、虚拟地址和物理显存的关系" loading="lazy" /></button>
-  <figcaption>对象、存储、地址、物理资源与数值内容，应分别讨论。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor Storage 虚拟地址和物理显存的对应关系"><img width="650" height="379" src="../public/diagrams/gpu-tensor-storage.svg" alt="Tensor 元数据、共享 Storage、虚拟地址和物理显存的关系" loading="lazy" /></button></div>
+  <figcaption><div align="center">对象、存储、地址、物理资源与数值内容，应分别讨论。</div></figcaption>
 </figure>
 </div>
 
@@ -161,12 +161,10 @@ Block 记录创建它的 `stream`，默认只能在<strong>同一 stream</strong
 使用完毕后才会复用这块显存。否则可能出现「显存已被复用、旧 kernel 仍在读取」的数据竞争。`record_stream` 负责避免过早复用，不负责建立生产者与消费者的数据依赖；跨 stream 读取前还需适当的 `wait_stream` / event 同步。
 这与 pause 前必须先 synchronize 是同一个道理：<strong>异步执行下，回收显存前必须确认不再有人使用</strong>。
 
-
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：跨 Stream 数据等待与 Tensor 存储生命周期的两条约束"><img width="760" height="394" src="../public/diagrams/gpu-stream-lifetime.svg" alt="跨 Stream 数据等待与 Tensor 存储生命周期的两条约束" loading="lazy" /></button>
-  <figcaption>等待生产者保证读到正确数据；登记消费 Stream 或显式管理生命周期，避免仍被使用的数据遭到不安全复用。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：跨 Stream 数据等待与 Tensor 存储生命周期的两条约束"><img width="760" height="394" src="../public/diagrams/gpu-stream-lifetime.svg" alt="跨 Stream 数据等待与 Tensor 存储生命周期的两条约束" loading="lazy" /></button></div>
+  <figcaption><div align="center">等待生产者保证读到正确数据；登记消费 Stream 或显式管理生命周期，避免仍被使用的数据遭到不安全复用。</div></figcaption>
 </figure>
 </div>
 

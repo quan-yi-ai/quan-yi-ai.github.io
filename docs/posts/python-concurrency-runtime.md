@@ -62,8 +62,8 @@ lastUpdated: false
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python 并发模型对比"><img width="710" height="359" src="../public/diagrams/python-concurrency-comparison.svg" alt="asyncio、线程和多进程的执行与隔离方式" loading="lazy" /></button>
-  <figcaption>不同工具所管理的是不同层次：事件循环、操作系统线程与独立进程。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Python 并发模型对比"><img width="710" height="359" src="../public/diagrams/python-concurrency-comparison.svg" alt="asyncio、线程和多进程的执行与隔离方式" loading="lazy" /></button></div>
+  <figcaption><div align="center">不同工具所管理的是不同层次：事件循环、操作系统线程与独立进程。</div></figcaption>
 </figure>
 </div>
 
@@ -97,8 +97,8 @@ asyncio.run(main())
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Event Loop 调度图"><img width="620" height="313" src="../public/diagrams/python-event-loop-flow.svg" alt="Event Loop 在 I/O 等待期间调度其他协程执行" loading="lazy" /></button>
-  <figcaption>这里的并发来自等待期间切换任务，而不是在一个线程中同时执行两段 Python 字节码。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Event Loop 调度图"><img width="620" height="313" src="../public/diagrams/python-event-loop-flow.svg" alt="Event Loop 在 I/O 等待期间调度其他协程执行" loading="lazy" /></button></div>
+  <figcaption><div align="center">这里的并发来自等待期间切换任务，而不是在一个线程中同时执行两段 Python 字节码。</div></figcaption>
 </figure>
 </div>
 
@@ -154,8 +154,8 @@ asyncio.run(main())
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python TaskGroup 结构化并发图"><img width="650" height="328" src="../public/diagrams/python-structured-concurrency.svg" alt="TaskGroup 子任务生命周期、错误传播和取消机制" loading="lazy" /></button>
-  <figcaption>结构化并发关注的是任务所属范围与异常处理，不只是让几个函数同时启动。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Python TaskGroup 结构化并发图"><img width="650" height="328" src="../public/diagrams/python-structured-concurrency.svg" alt="TaskGroup 子任务生命周期、错误传播和取消机制" loading="lazy" /></button></div>
+  <figcaption><div align="center">结构化并发关注的是任务所属范围与异常处理，不只是让几个函数同时启动。</div></figcaption>
 </figure>
 </div>
 
@@ -169,8 +169,8 @@ CPython 会先把 Python 源码编译成字节码，再由解释器执行。理�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python GIL 与进程并行图"><img width="650" height="328" src="../public/diagrams/python-gil-execution.svg" alt="传统带 GIL 的 CPython 线程与多进程并行的区别" loading="lazy" /></button>
-  <figcaption>GIL 的作用范围与具体 Python 构建有关；多进程拥有独立解释器与内存空间。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Python GIL 与进程并行图"><img width="650" height="328" src="../public/diagrams/python-gil-execution.svg" alt="传统带 GIL 的 CPython 线程与多进程并行的区别" loading="lazy" /></button></div>
+  <figcaption><div align="center">GIL 的作用范围与具体 Python 构建有关；多进程拥有独立解释器与内存空间。</div></figcaption>
 </figure>
 </div>
 

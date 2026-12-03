@@ -27,8 +27,8 @@ lastUpdated: false
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大文生图分阶段性能链路"><img width="720" height="341" src="../public/diagrams/multimodal-benchmark-stages.svg" alt="AR、DiT、VAE、Serving 阶段的性能测量范围" /></button>
-  <figcaption>测量范围应覆盖 AR、DiT、VAE 与服务层之间的数据交付和同步开销。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大文生图分阶段性能链路"><img width="720" height="341" src="../public/diagrams/multimodal-benchmark-stages.svg" alt="AR、DiT、VAE、Serving 阶段的性能测量范围" /></button></div>
+  <figcaption><div align="center">测量范围应覆盖 AR、DiT、VAE 与服务层之间的数据交付和同步开销。</div></figcaption>
 </figure>
 </div>
 
@@ -86,11 +86,10 @@ lastUpdated: false
 
 下图把 CPU 提交与设备执行放在同一条概念时间轴上。设备上的 Event 必须放在需要测量的工作两侧，并在读取结果前确保其完成；多 Stream 还需要覆盖相应依赖。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 800px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与服务端和客户端的计时边界"><img width="800" height="436" src="../public/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与服务端和客户端的计时边界" loading="lazy" /></button>
-  <figcaption>设备 Event 记录 Stream 内的执行区间。服务端到响应交付为止，客户端到读完响应为止。各自使用同一侧的时钟计算耗时。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：CPU 提交、设备 Event 与服务端和客户端的计时边界"><img width="800" height="436" src="../public/diagrams/benchmark-async-timing.svg" alt="CPU 提交、设备 Event 与服务端和客户端的计时边界" loading="lazy" /></button></div>
+  <figcaption><div align="center">设备 Event 记录 Stream 内的执行区间。服务端到响应交付为止，客户端到读完响应为止。各自使用同一侧的时钟计算耗时。</div></figcaption>
 </figure>
 </div>
 

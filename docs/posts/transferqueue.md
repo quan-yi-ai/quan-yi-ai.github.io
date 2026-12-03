@@ -41,16 +41,15 @@ lastUpdated: false
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段"><img width="720" height="458" src="../public/diagrams/tq-figure-1.svg" alt="Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段" loading="lazy" /></button>
-  <figcaption>计算任务与数据系统解耦：生产者写入样本，消费者按字段就绪状态读取</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段"><img width="720" height="458" src="../public/diagrams/tq-figure-1.svg" alt="Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段" loading="lazy" /></button></div>
+  <figcaption><div align="center">计算任务与数据系统解耦：生产者写入样本，消费者按字段就绪状态读取</div></figcaption>
 </figure>
 </div>
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="720" height="627" src="../public/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button>
-  <figcaption>TransferQueue 在生产端与消费端之间动态重组数据流。图中署名：知乎 @小波基；来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">TransferQueue 介绍</a>。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="720" height="627" src="../public/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button></div>
+  <figcaption><div align="center">TransferQueue 在生产端与消费端之间动态重组数据流。图中署名：知乎 @小波基；来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">TransferQueue 介绍</a>。</div></figcaption>
 </figure>
 </div>
 
@@ -58,14 +57,12 @@ lastUpdated: false
 
 TransferQueue 将<strong>控制面</strong>与<strong>数据面</strong>分离。控制面由 Controller 跟踪分区、样本索引、各字段的生产/消费状态与 Batch 选择；数据面由 StorageManager 与 StorageUnit 承载字段的存储、读取和传输。Ray 可以承担进程启动、发现等基础设施职责，但频繁的数据读写不等于每次都经过 Ray 对象传输。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 660px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="660" height="404" src="../public/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button>
-  <figcaption>Actor、Reference、Reward、Rollout Controller 与 StorageUnit 的交互。图中虚线与实线区分控制与数据关系。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="660" height="404" src="../public/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button></div>
+  <figcaption><div align="center">Actor、Reference、Reward、Rollout Controller 与 StorageUnit 的交互。图中虚线与实线区分控制与数据关系。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
 </figure>
 </div>
-
 
 ### 样本索引、字段就绪与消费状态
 
@@ -73,16 +70,15 @@ TransferQueue 将<strong>控制面</strong>与<strong>数据面</strong>分离�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：四个样本的字段就绪和消费状态矩阵"><img width="650" height="339" src="../public/diagrams/tq-sample-lifecycle.svg" alt="四个样本的字段就绪和消费状态矩阵" loading="lazy" /></button>
-  <figcaption>按样本和字段组织的就绪状态示例（非运行时截图）</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：四个样本的字段就绪和消费状态矩阵"><img width="650" height="339" src="../public/diagrams/tq-sample-lifecycle.svg" alt="四个样本的字段就绪和消费状态矩阵" loading="lazy" /></button></div>
+  <figcaption><div align="center">按样本和字段组织的就绪状态示例（非运行时截图）</div></figcaption>
 </figure>
 </div>
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="760" height="480" src="../public/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button>
-  <figcaption>字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="760" height="480" src="../public/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button></div>
+  <figcaption><div align="center">字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
 </figure>
 </div>
 
@@ -186,8 +182,8 @@ if meta.size:
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图"><img width="760" height="396" src="../public/diagrams/tq-put-get-sequence.svg" alt="Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图" loading="lazy" /></button>
-  <figcaption>先取 Metadata，再取 Payload；写入同样区分索引状态与实际字段的传输</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图"><img width="760" height="396" src="../public/diagrams/tq-put-get-sequence.svg" alt="Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图" loading="lazy" /></button></div>
+  <figcaption><div align="center">先取 Metadata，再取 Payload；写入同样区分索引状态与实际字段的传输</div></figcaption>
 </figure>
 </div>
 
@@ -197,8 +193,8 @@ if meta.size:
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装"><img width="670" height="349" src="../public/diagrams/tq-storage-routing.svg" alt="Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装" loading="lazy" /></button>
-  <figcaption>示例使用两个 Unit，演示按索引路由和输出位置恢复；不是固定的物理集群拓扑</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装"><img width="670" height="349" src="../public/diagrams/tq-storage-routing.svg" alt="Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装" loading="lazy" /></button></div>
+  <figcaption><div align="center">示例使用两个 Unit，演示按索引路由和输出位置恢复；不是固定的物理集群拓扑</div></figcaption>
 </figure>
 </div>
 
@@ -210,8 +206,8 @@ if meta.size:
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：从 Prompt 到 Rollout Reward Trainer 的 DataFlow"><img width="700" height="518" src="../public/diagrams/tq-figure-4.svg" alt="从 Prompt 到 Rollout Reward Trainer 的 DataFlow" loading="lazy" /></button>
-  <figcaption>字段就绪驱动任务消费，但 Iteration 边界仍由上层管理</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：从 Prompt 到 Rollout Reward Trainer 的 DataFlow"><img width="700" height="518" src="../public/diagrams/tq-figure-4.svg" alt="从 Prompt 到 Rollout Reward Trainer 的 DataFlow" loading="lazy" /></button></div>
+  <figcaption><div align="center">字段就绪驱动任务消费，但 Iteration 边界仍由上层管理</div></figcaption>
 </figure>
 </div>
 
@@ -224,11 +220,10 @@ if meta.size:
 
 对训练侧，可以把上述读取逻辑进一步包装成 DataLoader / Iterator，让模型训练代码关注 Batch，而不必直接了解 Controller 与 StorageUnit 的通信协议。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 735px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：传统工作流与 TransferQueue 流式 DataLoader 的重叠"><img width="735" height="448" src="../public/images/figures/transferqueue-05.png" alt="传统工作流与 TransferQueue 流式 DataLoader 的重叠" loading="lazy" /></button>
-  <figcaption>按字段就绪推进不同阶段，提供流水线重叠机会。横轴与箭头为机制示意，图中的 End-to-End Benefit 不是本文设备上的实测值。来源：<a href="https://zhuanlan.zhihu.com/p/1933259599953232589">知乎 @小波基 · 算法编排</a>。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：传统工作流与 TransferQueue 流式 DataLoader 的重叠"><img width="735" height="448" src="../public/images/figures/transferqueue-05.png" alt="传统工作流与 TransferQueue 流式 DataLoader 的重叠" loading="lazy" /></button></div>
+  <figcaption><div align="center">按字段就绪推进不同阶段，提供流水线重叠机会。横轴与箭头为机制示意，图中的 End-to-End Benefit 不是本文设备上的实测值。来源：<a href="https://zhuanlan.zhihu.com/p/1933259599953232589">知乎 @小波基 · 算法编排</a>。</div></figcaption>
 </figure>
 </div>
 
@@ -248,8 +243,8 @@ Response 长度不同会造成每个 DP Worker 的 Token 工作量不同。合�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：StorageManager 对多个 Backend 暴露统一数据操作"><img width="620" height="310" src="../public/diagrams/tq-figure-7.svg" alt="StorageManager 对多个 Backend 暴露统一数据操作" loading="lazy" /></button>
-  <figcaption>相同逻辑数据请求可以交由不同后端处理，但它们的内存与网络路径不同</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：StorageManager 对多个 Backend 暴露统一数据操作"><img width="620" height="310" src="../public/diagrams/tq-figure-7.svg" alt="StorageManager 对多个 Backend 暴露统一数据操作" loading="lazy" /></button></div>
+  <figcaption><div align="center">相同逻辑数据请求可以交由不同后端处理，但它们的内存与网络路径不同</div></figcaption>
 </figure>
 </div>
 
@@ -287,11 +282,10 @@ backend:
 
 上述配置用于说明关键参数，并非完整部署文件。MooncakeStore 的实际传输协议以配置为准：启用该后端不意味着必然使用 RDMA，GPUDirect RDMA 还依赖受支持的 GPU、NIC、驱动与初始化条件。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：SimpleStorage 与 MooncakeStore 的存储和传输路径"><img width="740" height="470" src="../public/diagrams/tq-backend-paths.svg" alt="SimpleStorage 与 MooncakeStore 的存储和传输路径" loading="lazy" /></button>
-  <figcaption>基础 CPU 内存路径与可配置的分层 KV / TCP / RDMA 路径；实际拷贝与 Staging 由后端、字段和配置决定。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：SimpleStorage 与 MooncakeStore 的存储和传输路径"><img width="740" height="470" src="../public/diagrams/tq-backend-paths.svg" alt="SimpleStorage 与 MooncakeStore 的存储和传输路径" loading="lazy" /></button></div>
+  <figcaption><div align="center">基础 CPU 内存路径与可配置的分层 KV / TCP / RDMA 路径；实际拷贝与 Staging 由后端、字段和配置决定。</div></figcaption>
 </figure>
 </div>
 
@@ -383,8 +377,8 @@ backend:
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 690px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Tensor 从生产端到网络、接收端的可能内存路径"><img width="690" height="359" src="../public/diagrams/tq-memory-path.svg" alt="Tensor 从生产端到网络、接收端的可能内存路径" loading="lazy" /></button>
-  <figcaption>启用 RDMA 不等于全流程没有 CPU Staging、布局转换和额外拷贝</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Tensor 从生产端到网络、接收端的可能内存路径"><img width="690" height="359" src="../public/diagrams/tq-memory-path.svg" alt="Tensor 从生产端到网络、接收端的可能内存路径" loading="lazy" /></button></div>
+  <figcaption><div align="center">启用 RDMA 不等于全流程没有 CPU Staging、布局转换和额外拷贝</div></figcaption>
 </figure>
 </div>
 

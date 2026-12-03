@@ -25,8 +25,8 @@ lastUpdated: false
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 RL 后训练迭代数据链路"><img width="700" height="416" src="../public/diagrams/rl-posttraining-flow.svg" alt="RL 后训练中 Prompt、Rollout、Reward、Advantage、Update 数据路径" /></button>
-  <figcaption>无论采用何种具体策略优化算法，都需要明确各阶段输入输出与数据所有权。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 RL 后训练迭代数据链路"><img width="700" height="416" src="../public/diagrams/rl-posttraining-flow.svg" alt="RL 后训练中 Prompt、Rollout、Reward、Advantage、Update 数据路径" /></button></div>
+  <figcaption><div align="center">无论采用何种具体策略优化算法，都需要明确各阶段输入输出与数据所有权。</div></figcaption>
 </figure>
 </div>
 
@@ -87,7 +87,6 @@ PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Ad
 
 
 $$
-
 r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}
 {\pi_{\mathrm{old}}(a_t\mid s_t)}
 $$
@@ -103,7 +102,6 @@ GRPO 针对相同 Prompt 采样多个 Response，并通过组内奖励分布构�
 
 
 $$
-
 A_i=\frac{R_i-\mathrm{mean}(R_1,\ldots,R_G)}
 {\mathrm{std}(R_1,\ldots,R_G)+\epsilon}
 $$
@@ -155,11 +153,10 @@ $$
 
 这只是常见配置对照，不代表每个框架的所有算法变体都严格遵循这一张表。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 700px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：PPO 与 GRPO 按同一逻辑步骤排列的流程对照"><img width="700" height="611" src="../public/images/figures/rl-posttraining-frameworks-01.png" alt="PPO 与 GRPO 按同一逻辑步骤排列的流程对照" loading="lazy" /></button>
-  <figcaption>蓝色表示共享系统职责，橙色表示典型算法差异；虚线体现可选 Reference 路径与不同循环。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：PPO 与 GRPO 按同一逻辑步骤排列的流程对照"><img width="700" height="611" src="../public/images/figures/rl-posttraining-frameworks-01.png" alt="PPO 与 GRPO 按同一逻辑步骤排列的流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">蓝色表示共享系统职责，橙色表示典型算法差异；虚线体现可选 Reference 路径与不同循环。</div></figcaption>
 </figure>
 </div>
 
@@ -291,8 +288,8 @@ Agentic RL 则在普通文本 Rollout 上增加了工具调用、环境状态、
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：在线 PPO GRPO 与离线 DPO 的训练流程对照"><img width="760" height="514" src="../public/images/figures/rl-posttraining-frameworks-03.png" alt="在线 PPO GRPO 与离线 DPO 的训练流程对照" loading="lazy" /></button>
-  <figcaption>典型在线 RL 会生成新轨迹；离线 DPO 使用已有偏好对，在给定参考策略下优化偏好目标。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：在线 PPO GRPO 与离线 DPO 的训练流程对照"><img width="760" height="514" src="../public/images/figures/rl-posttraining-frameworks-03.png" alt="在线 PPO GRPO 与离线 DPO 的训练流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">典型在线 RL 会生成新轨迹；离线 DPO 使用已有偏好对，在给定参考策略下优化偏好目标。</div></figcaption>
 </figure>
 </div>
 
@@ -302,8 +299,8 @@ Agentic RL 则在普通文本 Rollout 上增加了工具调用、环境状态、
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照"><img width="820" height="462" src="../public/images/figures/rl-posttraining-frameworks-04.png" alt="FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照" loading="lazy" /></button>
-  <figcaption>扩散模型后训练的概念对照：在线采样、奖励、比值或重构目标与离线偏好优化。图中名称 Flow-DPO 指该图的在线方法，不能与离线 Diffusion-DPO 混同。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照"><img width="820" height="462" src="../public/images/figures/rl-posttraining-frameworks-04.png" alt="FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">扩散模型后训练的概念对照：在线采样、奖励、比值或重构目标与离线偏好优化。图中名称 Flow-DPO 指该图的在线方法，不能与离线 Diffusion-DPO 混同。</div></figcaption>
 </figure>
 </div>
 

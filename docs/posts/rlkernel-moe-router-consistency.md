@@ -28,7 +28,6 @@ lastUpdated: false
 
 
 $$
-
 p_e=\frac{\exp(z_e)}{\sum_j\exp(z_j)}
 $$
 
@@ -40,11 +39,10 @@ $$
 
 以两个专家的 Top-1 选择为例，微小分数偏移就可能跨过排序边界。图中没有出现完全相等的分数，因此它说明的是近似值的排序敏感性，不是精确平分时的 Tie-Breaking。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 670px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：近似分数跨过 Top-1 边界，导致 Expert ID 改变"><img width="670" height="353" src="../public/diagrams/moe-routing-boundary.svg" alt="近似分数跨过 Top-1 边界，导致 Expert ID 改变" loading="lazy" /></button>
-  <figcaption>分数的最大绝对差只有 0.0002，Top-1 却选择了不同专家。数值容差与离散选择需要分别检查。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：近似分数跨过 Top-1 边界，导致 Expert ID 改变"><img width="670" height="353" src="../public/diagrams/moe-routing-boundary.svg" alt="近似分数跨过 Top-1 边界，导致 Expert ID 改变" loading="lazy" /></button></div>
+  <figcaption><div align="center">分数的最大绝对差只有 0.0002，Top-1 却选择了不同专家。数值容差与离散选择需要分别检查。</div></figcaption>
 </figure>
 </div>
 
@@ -100,8 +98,8 @@ $$
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 730px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 MoE Router 训推验证分层图"><img width="730" height="441" src="../public/diagrams/rlkernel-verification.svg" alt="确定性重放、Batch 不变性、CPU 参考实现和跨引擎一致性四层验证" /></button>
-  <figcaption>从单实现稳定性开始，逐步增加对输入布局、参考语义和跨引擎环境的约束。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 MoE Router 训推验证分层图"><img width="730" height="441" src="../public/diagrams/rlkernel-verification.svg" alt="确定性重放、Batch 不变性、CPU 参考实现和跨引擎一致性四层验证" /></button></div>
+  <figcaption><div align="center">从单实现稳定性开始，逐步增加对输入布局、参考语义和跨引擎环境的约束。</div></figcaption>
 </figure>
 </div>
 

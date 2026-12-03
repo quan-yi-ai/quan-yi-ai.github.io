@@ -53,11 +53,10 @@ def work(x):
 
 定义 `work` 时，`@timer` 会把原函数传给 `timer`，再把得到的 `wrapper` 绑定到 `work`。之后每次调用 `work()` 都进入包装函数，包装函数再通过闭包调用原函数。`functools.wraps` 保留原函数的名称和文档字符串等元数据。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 620px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：装饰器定义时包装与闭包持有原函数"><img width="620" height="378" src="../public/diagrams/python-decorator-closure.svg" alt="装饰器定义时包装与闭包持有原函数" loading="lazy" /></button>
-  <figcaption>定义时建立 wrapper 并重新绑定函数名；调用时才执行包装逻辑和原函数。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：装饰器定义时包装与闭包持有原函数"><img width="620" height="378" src="../public/diagrams/python-decorator-closure.svg" alt="装饰器定义时包装与闭包持有原函数" loading="lazy" /></button></div>
+  <figcaption><div align="center">定义时建立 wrapper 并重新绑定函数名；调用时才执行包装逻辑和原函数。</div></figcaption>
 </figure>
 </div>
 
@@ -139,8 +138,8 @@ print(next(g))  # produce 1, 然后得到 1
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Python 函数与资源协议图"><img width="710" height="407" src="../public/diagrams/python-runtime-protocols.svg" alt="闭包、生成器、上下文管理器与 asyncio 的不同状态边界" loading="lazy" /></button>
-  <figcaption>闭包保存词法环境，生成器保存暂停位置，上下文管理器定义资源退出协议。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Python 函数与资源协议图"><img width="710" height="407" src="../public/diagrams/python-runtime-protocols.svg" alt="闭包、生成器、上下文管理器与 asyncio 的不同状态边界" loading="lazy" /></button></div>
+  <figcaption><div align="center">闭包保存词法环境，生成器保存暂停位置，上下文管理器定义资源退出协议。</div></figcaption>
 </figure>
 </div>
 
@@ -183,11 +182,10 @@ with Managed():
 
 这里的“退出”不意味着一定在函数调用之后立即释放所有对象，真正发生的操作由上下文管理器的实现决定；例如文件关闭与数据库事务提交/回滚是不同语义。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 620px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：with 进入使用退出与异常处理"><img width="620" height="381" src="../public/diagrams/python-context-lifecycle.svg" alt="with 进入使用退出与异常处理" loading="lazy" /></button>
-  <figcaption>__enter__ 成功后进入代码块，__exit__ 处理正常收尾或异常；返回真值可抑制代码块异常。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：with 进入使用退出与异常处理"><img width="620" height="381" src="../public/diagrams/python-context-lifecycle.svg" alt="with 进入使用退出与异常处理" loading="lazy" /></button></div>
+  <figcaption><div align="center">__enter__ 成功后进入代码块，__exit__ 处理正常收尾或异常；返回真值可抑制代码块异常。</div></figcaption>
 </figure>
 </div>
 

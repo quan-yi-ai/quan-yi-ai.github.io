@@ -58,8 +58,8 @@ Actor 通过远程方法操作自己的状态，适合模型 Worker、持续运�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 630px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray Task Actor 生命周期图"><img width="630" height="325" src="../public/diagrams/ray-task-actor.svg" alt="Ray Task 一次执行与 Actor 有状态进程对比" /></button>
-  <figcaption>Task 与 Actor：一次性远程执行与持续维护状态的远程进程。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Ray Task Actor 生命周期图"><img width="630" height="325" src="../public/diagrams/ray-task-actor.svg" alt="Ray Task 一次执行与 Actor 有状态进程对比" /></button></div>
+  <figcaption><div align="center">Task 与 Actor：一次性远程执行与持续维护状态的远程进程。</div></figcaption>
 </figure>
 </div>
 
@@ -83,11 +83,10 @@ print(ray.get(ref_b))  # 6
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray ObjectRef 数据依赖图"><img width="670" height="345" src="../public/diagrams/ray-object-dag.svg" alt="Ray 的任务数据依赖和 Object Store" loading="lazy" /></button>
-  <figcaption>传递 ObjectRef 描述依赖，真正的对象值可在其他 Worker 或节点上。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Ray ObjectRef 数据依赖图"><img width="670" height="345" src="../public/diagrams/ray-object-dag.svg" alt="Ray 的任务数据依赖和 Object Store" loading="lazy" /></button></div>
+  <figcaption><div align="center">传递 ObjectRef 描述依赖，真正的对象值可在其他 Worker 或节点上。</div></figcaption>
 </figure>
 </div>
-
 
 动态任务图既可以描述对象依赖，也可以记录任务调用关系和 Actor 状态顺序。三类边应分开理解：
 
@@ -159,8 +158,8 @@ print(ray.get(ref_b))  # 6
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray GCS Raylet Object Store 架构图"><img width="760" height="392" src="../public/diagrams/ray-cluster-architecture.svg" alt="Ray 集群控制面、Raylet、Worker 与对象存储的关系" loading="lazy" /></button>
-  <figcaption>控制元数据、任务调度与实际对象传输属于不同层面。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Ray GCS Raylet Object Store 架构图"><img width="760" height="392" src="../public/diagrams/ray-cluster-architecture.svg" alt="Ray 集群控制面、Raylet、Worker 与对象存储的关系" loading="lazy" /></button></div>
+  <figcaption><div align="center">控制元数据、任务调度与实际对象传输属于不同层面。</div></figcaption>
 </figure>
 </div>
 
@@ -179,15 +178,15 @@ Ray 对资源的分配和执行地点的决定，不等于它同时负责业务�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 630px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 应用层系统层和全局控制存储架构"><img width="630" height="326" src="../public/images/figures/ray-distributed-framework-03.png" alt="早期 Ray 应用层系统层和全局控制存储架构" loading="lazy" /></button>
-  <figcaption>早期架构中的 Global Scheduler、Local Scheduler、Object Store 与 GCS。图中署名：CSDN @zhaojiew10。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 应用层系统层和全局控制存储架构"><img width="630" height="326" src="../public/images/figures/ray-distributed-framework-03.png" alt="早期 Ray 应用层系统层和全局控制存储架构" loading="lazy" /></button></div>
+  <figcaption><div align="center">早期架构中的 Global Scheduler、Local Scheduler、Object Store 与 GCS。图中署名：CSDN @zhaojiew10。</div></figcaption>
 </figure>
 </div>
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 670px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 任务提交调度与负载信息传播"><img width="670" height="311" src="../public/images/figures/ray-distributed-framework-04.png" alt="早期 Ray 任务提交调度与负载信息传播" loading="lazy" /></button>
-  <figcaption>黑色为任务提交、蓝色为调度、红色为负载信息；属于早期两级调度模型。图中署名：CSDN @zhaojiew10。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 任务提交调度与负载信息传播"><img width="670" height="311" src="../public/images/figures/ray-distributed-framework-04.png" alt="早期 Ray 任务提交调度与负载信息传播" loading="lazy" /></button></div>
+  <figcaption><div align="center">黑色为任务提交、蓝色为调度、红色为负载信息；属于早期两级调度模型。图中署名：CSDN @zhaojiew10。</div></figcaption>
 </figure>
 </div>
 
@@ -195,8 +194,8 @@ Ray 对资源的分配和执行地点的决定，不等于它同时负责业务�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 710px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 跨节点 add remote 和 ray get 示例"><img width="710" height="330" src="../public/images/figures/ray-distributed-framework-05.png" alt="早期 Ray 跨节点 add remote 和 ray get 示例" loading="lazy" /></button>
-  <figcaption>远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10；当前调度机制参见 <a href="https://docs.ray.io/en/latest/ray-core/scheduling/index.html">Ray Scheduling</a>。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 跨节点 add remote 和 ray get 示例"><img width="710" height="330" src="../public/images/figures/ray-distributed-framework-05.png" alt="早期 Ray 跨节点 add remote 和 ray get 示例" loading="lazy" /></button></div>
+  <figcaption><div align="center">远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10；当前调度机制参见 <a href="https://docs.ray.io/en/latest/ray-core/scheduling/index.html">Ray Scheduling</a>。</div></figcaption>
 </figure>
 </div>
 
@@ -220,8 +219,8 @@ GCS 主要管理集群级控制信息，而非保存全部对象数据或提供�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 690px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray vLLM 资源管理示意"><img width="690" height="356" src="../public/diagrams/ray-vllm-boundary.svg" alt="Ray 负责 GPU Worker 放置，vLLM 负责模型执行和 NCCL 通信" loading="lazy" /></button>
-  <figcaption>Ray 解决 Worker 放在哪里，vLLM 解决 GPU Worker 如何协作计算。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Ray vLLM 资源管理示意"><img width="690" height="356" src="../public/diagrams/ray-vllm-boundary.svg" alt="Ray 负责 GPU Worker 放置，vLLM 负责模型执行和 NCCL 通信" loading="lazy" /></button></div>
+  <figcaption><div align="center">Ray 解决 Worker 放在哪里，vLLM 解决 GPU Worker 如何协作计算。</div></figcaption>
 </figure>
 </div>
 

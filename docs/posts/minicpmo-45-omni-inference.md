@@ -27,8 +27,8 @@ MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 680px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构"><img width="680" height="495" src="../public/images/figures/minicpmo-45-omni-inference-01.png" alt="MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构" loading="lazy" /></button>
-  <figcaption>Omni-Flow 的编码器、全双工语言主干、交错语音解码与流式波形恢复。来源：<a href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB / MiniCPM-o 4.5</a>。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构"><img width="680" height="495" src="../public/images/figures/minicpmo-45-omni-inference-01.png" alt="MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构" loading="lazy" /></button></div>
+  <figcaption><div align="center">Omni-Flow 的编码器、全双工语言主干、交错语音解码与流式波形恢复。来源：<a href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB / MiniCPM-o 4.5</a>。</div></figcaption>
 </figure>
 </div>
 
@@ -36,8 +36,8 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 680px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o TDM 输入主动发言判断和流式输出"><img width="680" height="425" src="../public/diagrams/minicpm-tdm.svg" alt="MiniCPM-o TDM 输入主动发言判断和流式输出" loading="lazy" /></button>
-  <figcaption>共享时间轴允许模型一边说话一边继续接收输入。依据 <a href="https://openbmb.cn/en/model/minicpm-o-4-5">官方模型说明</a>。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o TDM 输入主动发言判断和流式输出"><img width="680" height="425" src="../public/diagrams/minicpm-tdm.svg" alt="MiniCPM-o TDM 输入主动发言判断和流式输出" loading="lazy" /></button></div>
+  <figcaption><div align="center">共享时间轴允许模型一边说话一边继续接收输入。依据 <a href="https://openbmb.cn/en/model/minicpm-o-4-5">官方模型说明</a>。</div></figcaption>
 </figure>
 </div>
 
@@ -53,8 +53,8 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 740px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 MiniCPM-o 4.5 三阶段流程"><img width="740" height="463" src="../public/diagrams/minicpm-three-stage.svg" alt="MiniCPM-o 4.5 Thinker Talker Code2Wav 三阶段推理图" loading="lazy" /></button>
-  <figcaption>语言理解与文本生成、音频 Token 生成、波形恢复是不同的计算阶段。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 MiniCPM-o 4.5 三阶段流程"><img width="740" height="463" src="../public/diagrams/minicpm-three-stage.svg" alt="MiniCPM-o 4.5 Thinker Talker Code2Wav 三阶段推理图" loading="lazy" /></button></div>
+  <figcaption><div align="center">语言理解与文本生成、音频 Token 生成、波形恢复是不同的计算阶段。</div></figcaption>
 </figure>
 </div>
 
@@ -99,8 +99,8 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大多模态推理软件栈"><img width="620" height="378" src="../public/diagrams/minicpm-stack.svg" alt="vLLM、vLLM-Omni 与 vLLM-Ascend 的功能边界" /></button>
-  <figcaption>模型 Pipeline、通用推理运行时与硬件后端是三个需要分别分析的层次。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大多模态推理软件栈"><img width="620" height="378" src="../public/diagrams/minicpm-stack.svg" alt="vLLM、vLLM-Omni 与 vLLM-Ascend 的功能边界" /></button></div>
+  <figcaption><div align="center">模型 Pipeline、通用推理运行时与硬件后端是三个需要分别分析的层次。</div></figcaption>
 </figure>
 </div>
 
@@ -132,7 +132,6 @@ vLLM-Omni 复用了部分 vLLM 的运行时思想，但多 Stage 的复杂性要
 
 
 $$
-
 T_{\text{total}} \approx T_{\text{preprocess}} + T_{\text{thinker}} + T_{\text{talker}} + T_{\text{code2wav}} + T_{\text{handoff}}
 $$
 

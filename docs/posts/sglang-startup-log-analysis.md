@@ -30,8 +30,8 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 730px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 启动阶段图"><img width="730" height="437" src="../public/diagrams/sglang-startup-stages.svg" alt="SGLang 配置、Distributed、权重、KV Cache、CUDA Graph 和 HTTP 服务初始化" /></button>
-  <figcaption>启动阶段之间存在依赖，但细节和顺序受版本、执行后端与功能开关影响。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 启动阶段图"><img width="730" height="437" src="../public/diagrams/sglang-startup-stages.svg" alt="SGLang 配置、Distributed、权重、KV Cache、CUDA Graph 和 HTTP 服务初始化" /></button></div>
+  <figcaption><div align="center">启动阶段之间存在依赖，但细节和顺序受版本、执行后端与功能开关影响。</div></figcaption>
 </figure>
 </div>
 
@@ -151,8 +151,8 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 630px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 显存账本"><img width="630" height="279" src="../public/diagrams/sglang-gpu-budget.svg" alt="日志中模型权重、KV Cache K/V 和其他显存资源的占用关系" loading="lazy" /></button>
-  <figcaption>数字来自这次 RTX 5090 启动记录，不是 SGLang 通用的显存划分比例。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 显存账本"><img width="630" height="279" src="../public/diagrams/sglang-gpu-budget.svg" alt="日志中模型权重、KV Cache K/V 和其他显存资源的占用关系" loading="lazy" /></button></div>
+  <figcaption><div align="center">数字来自这次 RTX 5090 启动记录，不是 SGLang 通用的显存划分比例。</div></figcaption>
 </figure>
 </div>
 
