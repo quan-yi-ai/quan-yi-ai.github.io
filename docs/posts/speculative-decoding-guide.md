@@ -72,6 +72,10 @@ $$
 
 ## 三、草稿更准，为什么还可能更慢？
 
+**为什么一次验证多个位置，可能比逐个跑便宜？** 低 batch 的普通 Decode 中，目标模型的线性层每一步要读权重，却只处理少量新位置。验证时，候选位置的输入已经摆好，同一轮的矩阵乘法能让更多位置复用权重。这样，每读取一字节数据可能完成更多计算，也就是提高了计算访存比。小模型起草也可能因为每步读取的权重更少而比较便宜；但 Draft 并没有免掉访存，一些草稿器仍要串行生成候选。
+
+这里要区分**算过的候选**和**真正提交的 token**。批量验证多算了位置，可能还要读更多 KV、做更多注意力计算；被拒绝的位置不产生可用输出。所以下面的比较以每个提交 token 的成本为准。高并发下如果普通 Decode 已经把 GPU 用得很满，或者草稿通过率偏低，验证的额外工作也可能拖低总吞吐。
+
 对串行执行的一轮，记 $A$ 为平均提交的 token 数， $T_d$ 和 $T_v$ 分别为起草和验证耗时， $T_{\mathrm{overhead}}$ 为本轮的管理开销。平均每个提交 token 的耗时约为
 
 $$
@@ -334,6 +338,6 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 ## 参考资料
 
-[Speculative Decoding 原始论文](https://arxiv.org/abs/2211.17192) · [vLLM Speculative Decoding](https://docs.vllm.ai/en/stable/features/speculative_decoding/) · [Speculators Algorithms](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/) · [DSpark](https://arxiv.org/abs/2607.05147) · [EAGLE](https://arxiv.org/abs/2401.15077)
+[Speculative Decoding 原始论文](https://proceedings.mlr.press/v202/leviathan23a.html) · [vLLM Speculative Decoding](https://docs.vllm.ai/en/stable/features/speculative_decoding/) · [Speculators Algorithms](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/) · [DSpark](https://arxiv.org/abs/2607.05147) · [EAGLE](https://arxiv.org/abs/2401.15077)
 
 [PEARL](https://arxiv.org/abs/2408.11850) · [PipeSpec](https://arxiv.org/abs/2505.01572) · [Online Speculative Decoding](https://proceedings.mlr.press/v235/liu24y.html) · [CPU 投机执行机制](https://cdrdv2-public.intel.com/758913/Hardware-Features-Behavior-Speculative-Execution-758913-0200-20260120.pdf)

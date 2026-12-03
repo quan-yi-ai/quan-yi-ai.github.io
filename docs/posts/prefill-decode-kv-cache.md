@@ -45,6 +45,14 @@ lastUpdated: false
 
 拆分后，Decode 不必和长 Prefill 争同一批 GPU，两边也可以选不同的并行方式和批大小。代价是 KV 传输、等待交接和两边负载不均。**首 token 之前发生的开销会影响 TTFT；若首 token 已经发出，之后才等待 KV，就可能先表现为首、次 token 间隔变长。** 所以不能只看某一个阶段变快了没有，也不能说分离一定同时提高吞吐、降低延迟。实际对照应在相同请求分布、并发和资源预算下看 TTFT、TPOT、吞吐和尾延迟。
 
+### P 和 D 为什么不一定用同样大的 batch？
+
+Prefill 一条长 prompt 就能提供很多待计算的位置。GPU 接近算力上限后，再往一批里放请求，输入 token/s 可能不再明显增长，一次前向却会更久，等首 token 的请求也要多等。反过来，如果多是短 prompt，或者前缀命中后只剩很短的后缀，适度合批仍可能有收益。P 侧通常更值得盯的是**这一轮实际要算多少输入 token，以及请求等首 token 等了多久**。
+
+Decode 每轮给每条活跃请求推进一个位置（以普通逐 token 解码为例）。把多条请求放进同一轮，线性层可以让更多 token 共用读入的模型权重，低并发时总输出 token/s 往往有上升空间。但每条请求各自的历史 KV 仍要读；batch 太大时，KV 容量、访存或计算都可能成为限制，单条请求的 TPOT 也可能变差。D 侧要找的是**还能满足 TPOT 目标的并发和组批大小**，不是把 batch 一味加大。
+
+这也是 PD 分离能独立调优的具体含义。连续批处理则是另一件事：每轮可以重新决定哪些请求参与计算，不必等原批次所有请求结束才补进新请求。它和分离不冲突，也不等于前缀缓存。
+
 ## 3. 把「放在哪里」和「是否算过」分开
 
 KV Cache 里存的不是「每个字符对应一个向量」。对于这里讨论的常规因果注意力，它存的是**按位置、按层计算出的 K 和 V**。就算两处 token ID 相同，只要前面的序列或位置不同，那里的状态也不能直接互换。
@@ -85,6 +93,13 @@ RadixAttention 的前缀缓存可以用压缩前缀树来理解。树里可以�
 
 在多轮对话或树状分支里，如果分叉常落在块或页的中间，细粒度匹配有机会多复用一小段。如果共享前缀本来就很长而且边界对齐，或者缓存被淘汰、请求落到了没这份缓存的 Worker，实际收益就会不同。要比较两个框架，得固定模型、请求分布、缓存容量和部署方式，再看命中的 token 数及 TTFT，不能仅凭索引是树还是哈希表判高下。
 
+### 查到前缀之后：哪些缓存可以腾掉，哪些请求先算？
+
+这两个问题由不同策略回答：
+
+- **淘汰决定腾哪段 KV。** 以 SGLang 的普通 RadixCache 配置 LRU（最近最少使用）为例，空间不足时，从没有被活跃请求引用、且没有子节点的候选里，先淘汰最久未访问的叶节点。比如两条缓存分支共用一段系统提示词，先删掉一个旧后缀，并不会删掉另一条分支还依赖的公共前缀。等最后一个子节点也删掉，公共前缀本身又没有活跃引用，才可能成为新的淘汰候选，甚至在同一轮继续被淘汰。
+- **调度决定哪个等待请求先算。** SGLang 可选 LPM（Longest Prefix Match，最长前缀匹配）。简单看，若本轮两个请求只能先放进一个，A 先到但没有命中，B 后到但命中了一大段已缓存的前缀，按 LPM 排序有可能先处理 B，省下这次 Prefill 的一部分计算。这里比较的是**每条请求能命中已有缓存多少 token**，不是光看排队请求彼此像不像。实际入批还受预算、等待队列和实现里的排序限制；LPM 不是所有部署的默认行为，也不保证每轮都让命中最长的请求先跑。按 FCFS（先到先服务）排队时，请求获准执行后照样可以复用已命中的前缀。
+
 ## 5. 回到那条长 prompt：三种「复用」别混在一起
 
 - **一条请求往后生成**：读历史 KV，只为新位置写 KV。
@@ -95,7 +110,9 @@ RadixAttention 的前缀缓存可以用压缩前缀树来理解。树里可以�
 
 ## 参考资料
 
-- [DistServe：分离 Prefill 与 Decode](https://www.usenix.org/conference/osdi24/presentation/zhong-yinmin) · [vLLM Benchmark：TTFT 与 TPOT 的口径](https://docs.vllm.ai/en/stable/benchmarking/cli/)
+- [DistServe §3：分离后的组批与并行取舍](https://arxiv.org/html/2401.09670v3#S3) · [vLLM Benchmark：TTFT 与 TPOT 的口径](https://docs.vllm.ai/en/stable/benchmarking/cli/)
 - [PagedAttention 论文](https://arxiv.org/abs/2309.06180) · [vLLM 前缀缓存设计](https://docs.vllm.ai/en/latest/design/prefix_caching/) · [vLLM 分离式 Prefill](https://docs.vllm.ai/en/latest/features/disagg_prefill/)
 - [vLLM 缓存块大小的后端解析](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/platforms/interface.py#L797-L829) · [混合 KV 布局的匹配粒度](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/v1/core/kv_cache_utils.py#L824-L905)
 - [SGLang 论文：RadixAttention](https://arxiv.org/abs/2312.07104) · [SGLang RadixCache 匹配与页对齐源码](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/mem_cache/radix_cache.py#L408-L461) · [SGLang Decode 侧可选前缀复用](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/disaggregation/decode.py#L1833-L1850)
+
+- [SGLang 普通 RadixCache 的叶节点淘汰](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/mem_cache/radix_cache.py#L596-L624) · [SGLang LPM 排序](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/managers/schedule_policy.py#L807-L817)
