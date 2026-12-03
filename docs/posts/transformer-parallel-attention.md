@@ -18,8 +18,8 @@ lastUpdated: false
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行"><img width="780" height="298" src="../public/diagrams/parallel-overview.svg" alt="并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行" /></button>
-  <figcaption>从单卡计算到分布式并行的六种切分方式</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行"><img width="780" height="298" src="../public/diagrams/parallel-overview.svg" alt="并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行" /></button></div>
+  <figcaption><div align="center">从单卡计算到分布式并行的六种切分方式</div></figcaption>
 </figure>
 </div>
 
@@ -163,8 +163,8 @@ ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stag
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 820px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 GPU DP × TP × PP 示例中的进程组与流水阶段"><img width="820" height="395" src="../public/diagrams/parallel-8gpu-layout.svg" alt="8 GPU DP × TP × PP 示例中的进程组与流水阶段" loading="lazy" /></button>
-  <figcaption>8 GPU 逻辑并行拓扑：两个 DP 副本，每个副本划分两个 PP Stage，每个 Stage 包含一个两卡 TP 组</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 GPU DP × TP × PP 示例中的进程组与流水阶段"><img width="820" height="395" src="../public/diagrams/parallel-8gpu-layout.svg" alt="8 GPU DP × TP × PP 示例中的进程组与流水阶段" loading="lazy" /></button></div>
+  <figcaption><div align="center">8 GPU 逻辑并行拓扑：两个 DP 副本，每个副本划分两个 PP Stage，每个 Stage 包含一个两卡 TP 组</div></figcaption>
 </figure>
 </div>
 
@@ -176,8 +176,8 @@ ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stag
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 690px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：单卡 Transformer Attention 与 FFN 前向数据流"><img width="690" height="275" src="../public/images/parallel/figure-1.svg" alt="单卡 Transformer 的 Attention 与 FFN 前向计算流程" loading="lazy" /></button>
-  <figcaption>单卡 Transformer 的 Attention 与 FFN 计算流程</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：单卡 Transformer Attention 与 FFN 前向数据流"><img width="690" height="275" src="../public/images/parallel/figure-1.svg" alt="单卡 Transformer 的 Attention 与 FFN 前向计算流程" loading="lazy" /></button></div>
+  <figcaption><div align="center">单卡 Transformer 的 Attention 与 FFN 计算流程</div></figcaption>
 </figure>
 </div>
 
@@ -198,12 +198,19 @@ $$
 
 ### FFN 的计算公式
 
+**普通 FFN**先做上投影和激活，再做下投影：
+
 $$
 \begin{aligned}
-&\text{FFN} \\
 U &= \phi(X\enspace W_{\mathrm{up}}) \\
-Y &= U\enspace W_{\mathrm{down}} \\
-&\text{SwiGLU} \\
+Y &= U\enspace W_{\mathrm{down}}
+\end{aligned}
+$$
+
+**SwiGLU** 多了一条门控分支。两条分支的输出逐元素相乘，再做下投影：
+
+$$
+\begin{aligned}
 U &= \mathrm{SiLU}(X\enspace W_{\mathrm{gate}}) \odot (X\enspace W_{\mathrm{up}}) \\
 Y &= U\enspace W_{\mathrm{down}}
 \end{aligned}
@@ -235,8 +242,8 @@ Attention 与 FFN 的典型 TP 实现都可以由 Column Parallel 和 Row Parall
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：张量并行的 Attention Head 切分与部分和归约"><img width="760" height="318" src="../public/diagrams/tp-attention-heads.svg" alt="TP Attention 的 Head 切分和两个 GPU 的输出投影部分和归约矢量图" loading="lazy" /></button>
-  <figcaption>Tensor Parallelism：每卡处理部分 Attention Head，输出投影后归约部分和</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：张量并行的 Attention Head 切分与部分和归约"><img width="760" height="318" src="../public/diagrams/tp-attention-heads.svg" alt="TP Attention 的 Head 切分和两个 GPU 的输出投影部分和归约矢量图" loading="lazy" /></button></div>
+  <figcaption><div align="center">Tensor Parallelism：每卡处理部分 Attention Head，输出投影后归约部分和</div></figcaption>
 </figure>
 </div>
 
@@ -277,12 +284,10 @@ $$
 
 在 Megatron 风格的 TP+SP 中，常将 Norm / 残差等位置的激活沿序列维保留为 $[B, S/T, H]$。进入需要完整 Token 的 Column Parallel GEMM 前，先在 TP 组 AllGather；Row Parallel GEMM 后使用 ReduceScatter，直接把输出恢复成 Token 分片。
 
-
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状"><img width="760" height="502" src="../public/diagrams/sequence-parallel-layout.svg" alt="TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状" loading="lazy" /></button>
-  <figcaption>AllGather 恢复完整 Token，Row Parallel 产生部分和，ReduceScatter 求和后重新保留各自的 Token 分片。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状"><img width="760" height="502" src="../public/diagrams/sequence-parallel-layout.svg" alt="TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状" loading="lazy" /></button></div>
+  <figcaption><div align="center">AllGather 恢复完整 Token，Row Parallel 产生部分和，ReduceScatter 求和后重新保留各自的 Token 分片。</div></figcaption>
 </figure>
 </div>
 
@@ -290,12 +295,10 @@ $$
 
 ## 五　上下文并行与专家并行
 
-
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 660px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：张量并行切 Head 和上下文并行切 Token 的局部形状"><img width="660" height="282" src="../public/diagrams/tp-cp-shapes.svg" alt="张量并行切 Head 和上下文并行切 Token 的局部形状" loading="lazy" /></button>
-  <figcaption>标准 MHA 中，TP 沿 Head 维分组，CP 沿序列维分段；每个 Head 的宽度 D_h 不变。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：张量并行切 Head 和上下文并行切 Token 的局部形状"><img width="660" height="282" src="../public/diagrams/tp-cp-shapes.svg" alt="张量并行切 Head 和上下文并行切 Token 的局部形状" loading="lazy" /></button></div>
+  <figcaption><div align="center">标准 MHA 中，TP 沿 Head 维分组，CP 沿序列维分段；每个 Head 的宽度 Dₕ 不变。</div></figcaption>
 </figure>
 </div>
 
@@ -313,11 +316,10 @@ EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若�
 
 例如下图将两个 Token 路由到两张卡上的专家。Dispatch 按目标专家重排，Combine 则要恢复原 Token 身份；图中未画跨卡通信与本地计算的重叠。
 
-
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 780px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：两个 Token 经 Top-2 路由派发到专家，再按原位置合并"><img width="780" height="439" src="../public/diagrams/expert-parallel-dispatch.svg" alt="两个 Token 经 Top-2 路由派发到专家，再按原位置合并" loading="lazy" /></button>
-  <figcaption>一个 Token 可发往多个专家；不同专家的输出返回后，按该 Token 对应的路由权重与逆映射完成合并。</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：两个 Token 经 Top-2 路由派发到专家，再按原位置合并"><img width="780" height="439" src="../public/diagrams/expert-parallel-dispatch.svg" alt="两个 Token 经 Top-2 路由派发到专家，再按原位置合并" loading="lazy" /></button></div>
+  <figcaption><div align="center">一个 Token 可发往多个专家；不同专家的输出返回后，按该 Token 对应的路由权重与逆映射完成合并。</div></figcaption>
 </figure>
 </div>
 
@@ -352,8 +354,8 @@ $$
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Online Softmax 的跨块归一化状态更新"><img width="760" height="319" src="../public/diagrams/online-softmax.svg" alt="Online Softmax 逐块遍历 KV Tile，并更新运行最大值、指数和与加权输出的原创矢量数据流图" loading="lazy" /></button>
-  <figcaption>Online Softmax：逐块扫描 KV 并维护归一化状态</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Online Softmax 的跨块归一化状态更新"><img width="760" height="319" src="../public/diagrams/online-softmax.svg" alt="Online Softmax 逐块遍历 KV Tile，并更新运行最大值、指数和与加权输出的原创矢量数据流图" loading="lazy" /></button></div>
+  <figcaption><div align="center">Online Softmax：逐块扫描 KV 并维护归一化状态</div></figcaption>
 </figure>
 </div>
 
@@ -406,8 +408,8 @@ Q、K、V 按 tile 搬到片上，分数和概率就地消费，避免把完整 
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 680px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：四 GPU Ring Attention 的 K/V 分片轮转"><img width="680" height="271" src="../public/images/parallel/figure-5.svg" alt="四 GPU Ring Attention 中的 K/V 分片轮转" loading="lazy" /></button>
-  <figcaption>Context Parallelism 中的 Ring Attention 数据交换</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：四 GPU Ring Attention 的 K/V 分片轮转"><img width="680" height="271" src="../public/images/parallel/figure-5.svg" alt="四 GPU Ring Attention 中的 K/V 分片轮转" loading="lazy" /></button></div>
+  <figcaption><div align="center">Context Parallelism 中的 Ring Attention 数据交换</div></figcaption>
 </figure>
 </div>
 
@@ -434,8 +436,8 @@ $$
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图"><img width="780" height="313" src="../public/diagrams/ring-vs-tree-attention.svg" alt="Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图" loading="lazy" /></button>
-  <figcaption>Ring 与 Tree Attention 的通信思路对比</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图"><img width="780" height="313" src="../public/diagrams/ring-vs-tree-attention.svg" alt="Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图" loading="lazy" /></button></div>
+  <figcaption><div align="center">Ring 与 Tree Attention 的通信思路对比</div></figcaption>
 </figure>
 </div>
 
@@ -609,8 +611,8 @@ MLA（Multi-head Latent Attention）使用低秩潜变量压缩 KV。以 DeepSee
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 680px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：PagedAttention 逻辑 KV 块到物理块的映射"><img width="680" height="271" src="../public/images/parallel/figure-4.svg" alt="PagedAttention 中逻辑 KV 块与物理存储块的映射" loading="lazy" /></button>
-  <figcaption>PagedAttention 的 KV Cache 块映射</figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：PagedAttention 逻辑 KV 块到物理块的映射"><img width="680" height="271" src="../public/images/parallel/figure-4.svg" alt="PagedAttention 中逻辑 KV 块与物理存储块的映射" loading="lazy" /></button></div>
+  <figcaption><div align="center">PagedAttention 的 KV Cache 块映射</div></figcaption>
 </figure>
 </div>
 
