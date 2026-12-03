@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="286" viewBox="0 0 640 286" role="img" aria-labelledby="title desc">
+ <title id="title">策略更新与参考约束用的是两对分布</title>
+ <desc id="desc">TRPO 或 PPO 的 KL 惩罚版中，旧策略在左，当前策略在右；RLHF 参考约束中，当前策略在左，冻结的参考模型在右。</desc>
+ <rect x="1" y="1" width="638" height="284" rx="17" fill="#F7F9FD" stroke="#CED8E6" stroke-width="2"/>
+ <g text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+  <text x="320" y="33" fill="#162742" font-size="22" font-weight="700">策略更新与参考约束用的是两对分布</text>
+  <text x="160" y="60" fill="#3E4F67" font-size="15">KL 左项 · 用来加权</text>
+  <text x="480" y="60" fill="#3E4F67" font-size="15">KL 右项 · 用来比较</text>
+  <text x="320" y="82" fill="#162742" font-size="16" font-weight="700">更新控制：这一步离旧策略多远？</text>
+  <rect x="38" y="94" width="244" height="68" rx="11" fill="#EAF1FF" stroke="#1B4F9E" stroke-width="1.25"/>
+  <rect x="358" y="94" width="244" height="68" rx="11" fill="#E0F7EF" stroke="#14654F" stroke-width="1.25"/>
+  <text x="160" y="121" fill="#1B4F9E" font-size="21" font-weight="700">旧策略</text>
+  <text x="160" y="144" fill="#273950" font-size="15">本轮采样时的快照</text>
+  <text x="480" y="121" fill="#14654F" font-size="21" font-weight="700">当前策略</text>
+  <text x="480" y="144" fill="#273950" font-size="15">训练中更新</text>
+  <path d="M315 115v26 M325 115v26" fill="none" stroke="#627188" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="320" y="184" fill="#162742" font-size="16" font-weight="700">参考约束：当前策略偏离参考多远？</text>
+  <rect x="38" y="196" width="244" height="68" rx="11" fill="#E0F7EF" stroke="#14654F" stroke-width="1.25"/>
+  <rect x="358" y="196" width="244" height="68" rx="11" fill="#FFF0DA" stroke="#865314" stroke-width="1.25"/>
+  <text x="160" y="223" fill="#14654F" font-size="21" font-weight="700">当前策略</text>
+  <text x="160" y="246" fill="#273950" font-size="15">训练中更新</text>
+  <text x="480" y="223" fill="#865314" font-size="21" font-weight="700">参考模型</text>
+  <text x="480" y="246" fill="#273950" font-size="15">通常冻结，不随采样刷新</text>
+  <path d="M315 217v26 M325 217v26" fill="none" stroke="#627188" stroke-width="2.5" stroke-linecap="round"/>
+ </g>
+</svg>

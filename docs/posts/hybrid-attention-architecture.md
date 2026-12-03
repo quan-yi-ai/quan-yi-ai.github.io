@@ -1,0 +1,235 @@
+---
+title: "混合注意力架构：GLM、Kimi、DeepSeek 和 Qwen 怎样保留长上下文"
+description: "对比线性、稀疏与全量注意力的层间组合。"
+sidebar: false
+aside: right
+outline: [2, 2]
+pageClass: asb-reading
+editLink: false
+lastUpdated: false
+---
+
+<div class="asb-story-header">
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
+  <h1 id="hybrid-attention-architecture" tabindex="-1">混合注意力架构：GLM、Kimi、DeepSeek 和 Qwen 怎样保留长上下文</h1>
+  <p class="asb-story-subtitle"><strong>对比线性、稀疏与全量注意力的层间组合。</strong></p>
+</div>
+
+一个代码 Agent 读过几十份文件，后来需要找回早前的一条具体配置。模型可以为每个历史 token 留下可寻址的表示，也可以把一段历史压成少量条目，或者把全部历史滚动写进一个固定大小的状态。这三个选择分别影响了**保存多少数据、能按什么粒度找回信息，以及每生成一个 token 要读多少历史**。理解混合注意力，可以先把这三件事拆开。
+
+## 1. 基础知识与缩写
+
+下表的缓存增长均以**单层、单请求**为口径，假设头数、隐藏维度、窗口与压缩倍率固定。普通 KV Cache 保存历史 key 和 value，以免 decode 每次重算前缀。循环状态同样要驻留，但它的组织方式与按位置索引的 KV Cache 不同。
+
+<table align="center">
+<thead>
+<tr>
+<th>简称</th>
+<th>全称</th>
+<th>类型</th>
+<th>缓存特性</th>
+<th>核心原理</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MHA</td>
+<td>Multi-Head Attention</td>
+<td>多头注意力</td>
+<td>每个 KV 头按 token 留缓存，大小随上下文线性增长</td>
+<td>各 Query 头有对应的 K/V 头。密集因果形式在每一步读全部可见历史</td>
+<td>理解 GQA、MQA 与 MLA 的基线</td>
+</tr>
+<tr>
+<td>GQA / MQA</td>
+<td>Grouped-Query Attention / Multi-Query Attention</td>
+<td>共享 KV 头的注意力</td>
+<td>仍按 token 增长，KV 头更少。MQA 共享单个 KV 头</td>
+<td>多个 Query 头共享一组 K/V。共享头的方式可与稠密或稀疏选择组合</td>
+<td>减少每 token 的缓存和访存</td>
+</tr>
+<tr>
+<td>SWA</td>
+<td>Sliding Window Attention</td>
+<td>局部滑动窗口注意力</td>
+<td>单独只保留最近固定窗口时，活跃 KV 随窗口而定</td>
+<td>每个 Query 读取最近的可见位置</td>
+<td>DeepSeek-V4 等模型的局部近期信息分支</td>
+</tr>
+<tr>
+<td>GDN</td>
+<td>Gated DeltaNet</td>
+<td>门控 Delta 线性注意力</td>
+<td>固定大小的循环状态，随序列长度保持常数</td>
+<td>遗忘门控制旧状态保留量，Delta 更新根据当前键的预测误差改写状态</td>
+<td>Qwen3.8-Flash-Next 的主力层</td>
+</tr>
+<tr>
+<td>KDA</td>
+<td>Kimi Delta Attention</td>
+<td>通道级门控的线性注意力</td>
+<td>固定大小的循环状态，随序列长度保持常数</td>
+<td>在 GDN 的基础上把遗忘控制细化到 key 通道，不同通道可采用不同的衰减</td>
+<td>Kimi K3、GLM-5.3-Flash 的主力层</td>
+</tr>
+<tr>
+<td>DSA</td>
+<td>DeepSeek Sparse Attention</td>
+<td>动态稀疏注意力</td>
+<td>主 KV 仍按历史位置保留，随序列增长</td>
+<td>经典 DSA 用 Lightning Indexer 为可见位置打分，再选 Top-K 供主注意力读取。DeepSeek-V3.2 将它建立在 MLA 上</td>
+<td>DeepSeek-V3.2 的稀疏层，GLM-5.3-Flash 采用带 IndexPool 的变体</td>
+</tr>
+<tr>
+<td>Gated MLA</td>
+<td>Gated Multi-head Latent Attention</td>
+<td>带输出门的低秩潜在注意力</td>
+<td>每 token 留低秩 latent 及实现所需的附加 key 分量，仍随序列增长</td>
+<td>在 MLA 输出路径加入依赖输入的 sigmoid 门。部分实现可在 decode 将投影吸收进 Query 与输出，直接读压缩缓存</td>
+<td>Kimi K3 的稠密全局层，为保留的位置提供全局访问</td>
+</tr>
+<tr>
+<td>CSA</td>
+<td>Compressed Sparse Attention</td>
+<td>压缩稀疏注意力</td>
+<td>全局缓存约每 4 个 token 留一项，另有最近窗口</td>
+<td>先压缩主 KV，再用 Lightning Indexer 从压缩条目选 Top-K，注意力读被选中的压缩 KV 和局部窗口 KV</td>
+<td>DeepSeek-V4 的历史检索层</td>
+</tr>
+<tr>
+<td>HCA</td>
+<td>Heavily Compressed Attention</td>
+<td>高倍率压缩注意力</td>
+<td>全局缓存约每 128 个 token 留一项，另有最近窗口</td>
+<td>在可见的压缩条目上做稠密注意力，配合未压缩局部窗口</td>
+<td>DeepSeek-V4 的粗粒度全局上下文汇总</td>
+</tr>
+<tr>
+<td>QSA</td>
+<td>Qwen Sparse Attention</td>
+<td>Micro-block 级动态稀疏注意力</td>
+<td>主 KV 按 token 保留，索引器只为块留池化表示</td>
+<td>池化投影后的索引 key，在块级打分选块，再展开为 token 位置供主注意力读取</td>
+<td>Qwen3.8-Flash-Next 的稀疏全局层</td>
+</tr>
+</tbody>
+</table>
+
+GDN、KDA 的状态每步做一次固定形状更新。对长度为 $L$ 的序列，更新工作量随 $L$ 线性增长。远处信息可以通过状态影响当前输出，但模型没有一个可按原 token 位置回查的缓存。DSA、QSA 则保留了位置级 KV，只有被选进候选集的部分参与主注意力。CSA 和 HCA 的远端缓存保留的是多 token 压缩后的条目。[Gated DeltaNet](https://arxiv.org/abs/2412.06464) · [Kimi Linear](https://arxiv.org/abs/2510.26692) · [DeepSeek-V3.2](https://arxiv.org/abs/2512.02556) · [DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
+
+## 2. 四家怎么交错，缓存成本又落到哪里
+
+<table align="center">
+<thead>
+<tr>
+<th>模型</th>
+<th>Attention 主干层数与组成</th>
+<th>层级排布</th>
+<th>残差流</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GLM-5.3-Flash</td>
+<td>45 层，34 KDA + 11 DSA</td>
+<td>11 组「3 KDA + 1 DSA」，末尾再接 1 KDA</td>
+<td>mHC</td>
+</tr>
+<tr>
+<td>Kimi K3</td>
+<td>93 层，69 KDA + 24 Gated MLA</td>
+<td>每四层一个 Gated MLA，最后一层也是 Gated MLA。按配置的 1-based 编号是第 4、8、…、92、93 层</td>
+<td>Block AttnRes</td>
+</tr>
+<tr>
+<td>DeepSeek-V4-Pro</td>
+<td>61 层，30 CSA + 31 HCA</td>
+<td>开头 2 个 HCA，后面从 CSA 开始交替。CSA Top-K 为 1,024</td>
+<td>mHC</td>
+</tr>
+<tr>
+<td>DeepSeek-V4-Flash</td>
+<td>43 层，21 CSA + 20 HCA + 2 纯 SWA</td>
+<td>开头 2 个纯 SWA，后面从 CSA 开始交替。CSA Top-K 为 512</td>
+<td>mHC</td>
+</tr>
+<tr>
+<td>Qwen3.8-Flash-Next</td>
+<td>48 层，36 GDN + 12 QSA</td>
+<td>12 组「3 GDN + 1 QSA」</td>
+<td>GR（Gated Residual）</td>
+</tr>
+</tbody>
+</table>
+
+以上是语言主干。不计额外 MTP 预测层。Top-K 在此指被 CSA 选中的**压缩条目**数，局部滑窗单独计入。[GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [Kimi K3 配置](https://huggingface.co/moonshotai/Kimi-K3/blob/main/config.json) · [V4-Pro 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/blob/main/config.json) · [V4-Flash 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/blob/main/config.json) · [Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)
+
+GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留沿长度增长的 KV。三个模型的区别同时落在全局层上：GLM 选出一部分历史位置，Kimi K3 的 Gated MLA 可覆盖全部可见位置，Qwen 先选 micro-block 再展开。DeepSeek-V4 走另一条路线：在 CSA 和 HCA 层都保留沿序列增长的压缩历史，用两种倍率和读取策略承担不同任务。它的局部窗口保留近期细节。
+
+单请求的注意力缓存可粗略理解为**循环层固定状态之和 + 全局层保留的条目数乘以每条字节数 + 局部窗口与索引器缓存**。由此可以看出，交错比例相同，整体显存也可能因为 latent 宽度、精度、索引缓存和每层状态尺寸而不同。
+
+## 3. 先问压缩了什么，再比较 IndexPool、QSA 与 CSA
+
+```mermaid
+flowchart TD
+    H["历史 token 表示"] --> I["GLM IndexPool 和 Qwen QSA"]
+    H --> C["DeepSeek CSA"]
+    I --> P["池化索引 key，选历史块"]
+    P --> T["展开位置，读取 token 级主 KV"]
+    C --> V["压缩主 KV，给压缩条目打分"]
+    V --> K["读取选中的压缩 KV"]
+```
+
+**GLM-5.3-Flash 的 IndexPool** 对每四个索引 key 做学习型加权池化，把完整块变成一份打分代表。主注意力拿到块对应的 token 位置，再读取这些位置的主 KV。配置的 2,048 个 token 预算，对应 512 个完整池的预算，尾部处理另有配置。这里降低的是索引候选的数量。主注意力依然可以在块内访问多个位置。[智谱技术博客](https://z.ai/blog/glm-5.3-flash?trk=article-ssr-frontend-pulse_little-text-block) · [GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [IndexPool 位置展开说明](https://naatyu.github.io/atlas/training/frontier-recipes/)
+
+**Qwen3.8-Flash-Next 的 QSA** 也在 micro-block 粒度筛选。公开的 SGLang 路径先用 FP32 对组内索引 key 求均值，再做块级 Top-K，最后把逻辑块编号展开为 token 编号。平均池化作用于已经投影的索引 key，索引器的其他投影仍可学习。[Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [SGLang QSA 池化和索引展开](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/attention/qsa/kernel.py)
+
+**DeepSeek-V4 的 CSA** 在写缓存时就压缩主 KV，再给压缩条目打分。输出给主注意力的 ID 指向压缩 KV，远端块里的原始位置不会随该 ID 展开。CSA 的压缩器可使用有重叠的来源窗口，四倍是条目数的比例。**HCA** 则用更高倍率的无重叠压缩，并让 Query 读全部可见压缩条目。两者都额外读取近期滑窗分支。[DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
+
+考虑同一段 8,192-token 历史。为方便说明，暂不计局部窗口、部分块和地址元数据。每四个位置池化一次，索引器有 2,048 个完整候选块。如果选 512 个块，主注意力可读取其中最多 2,048 个原始位置。使用 CSA 的四倍主 KV 压缩时，8,192 个位置也对应约 2,048 个候选条目，但选出的 512 项就直接是 512 个压缩 KV。使用 HCA 的 128 倍压缩时，远端约有 64 个摘要条目供稠密读取。三个数字描述的是不同张量里的条目，比较运算和显存时还要乘上各自的向量宽度与 dtype。
+
+稀疏 attention 每步的选中集合有上界。若索引器仍扫描所有可见候选，索引开销依旧会随上下文增长。完整位置表示也只能在块入选后被精细读取。想比较信息召回或速度，需同时看索引粒度、候选覆盖、被读表示和测试条件。
+
+## 4. 残差流沿模型深度传信息
+
+序列注意力决定一个 token 怎样访问历史位置。残差机制决定一个 token 的表示在层与层之间如何传递。Block AttnRes 虽然带有 Attention 一词，聚合的对象是前面层块的表示。
+
+<table align="center">
+<thead>
+<tr>
+<th>结构</th>
+<th>跨层怎样传递</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>普通残差</td>
+<td>把子层输出加回单条残差流，形如 x + F(x)</td>
+</tr>
+<tr>
+<td>HC / mHC</td>
+<td>将残差流扩成多条。mHC 约束残差混合矩阵为双重随机矩阵，即条目非负且每行、每列分别和为 1，控制深度上的信号传播</td>
+</tr>
+<tr>
+<td>Block AttnRes</td>
+<td>块内累积残差表示，对可用的先前层块表示做输入相关的 softmax 加权，减少逐层保存和跨阶段传输的开销</td>
+</tr>
+<tr>
+<td>GR</td>
+<td>Qwen 将残差流扩为多条分支。读入时用数据相关的逐元素门，写回时用每分支一个标量门。Flash-Next 的公开实现使用 4 条流</td>
+</tr>
+</tbody>
+</table>
+
+这条轴可以与不同序列注意力组合。DeepSeek-V4 与 GLM-5.3-Flash 同样采用 mHC，长历史的保存与访问仍有各自的设计。[mHC 论文](https://arxiv.org/abs/2512.24880) · [Attention Residuals 论文](https://arxiv.org/abs/2603.15031) · [Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [NeMo 实现说明](https://docs.nvidia.com/nemo/automodel/latest/model-coverage/large-language-models/qwen/Qwen3.8-Flash-Next)
+
+## 5. 接到推理框架时要核对什么
+
+- **状态怎么存。** GDN/KDA 要维护每请求的固定形状状态，按位置检索的层则要维护可索引的 KV 条目。做前缀复用或投机解码时，检查状态保存、恢复和提交边界。
+- **地址怎么算。** 索引流水可能需要同时维护压缩块编号、逻辑 token 位置和物理 KV 页地址。对照 IndexPool、QSA 与 CSA 分别跟到 attention kernel 真正读取的缓存。
+- **瓶颈在哪里。** 分开测 prefill 与 decode，记录 KV 字节数、索引候选数、实际读取条目数和各阶段耗时。仅看 Top-K 或交错比例很难判断整条路径的性能。
+
+DeepSeek-V4.1-Flash 又把 DeepSeek-V4 的 CSA 推进一步。CSA2 将主 KV、索引器 K 和 Top-K 索引的跨层复用解耦。理解了这里的两个阶段，就能读懂为什么 Reindex 可以沿用同一份缓存，同时为当前层重算选中的位置。[DeepSeek-V4.1-Flash §2.3](https://arxiv.org/html/2609.19969v1#S2.SS3)
+
+回到开头的跨文件配置：能否按位置重新读取它，取决于哪些层保留了可查的历史。判断长上下文代价时，则要把保存状态、筛选位置和实际读取三步分开看。

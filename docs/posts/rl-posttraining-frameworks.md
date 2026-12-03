@@ -10,24 +10,25 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rl-posttraining-frameworks" tabindex="-1">大模型 RL 后训练框架：算法数据流与系统架构</h1>
-  <p class="asb-story-subtitle">从 PPO / GRPO 的共性数据路径理解训推解耦与权重同步</p>
-  <p class="asb-story-deck">后训练框架真正需要管理的，不只是 Actor 的 Loss，而是 Prompt、Rollout、Reward、Logprob、Advantage 和策略版本在不同 GPU 和 Worker 之间的流动。先看算法必需的字段，再讨论共置、分离、同步与异步。</p>
+  <p class="asb-story-subtitle"><strong>从 PPO / GRPO 的共性数据路径理解训推解耦与权重同步</strong></p>
 </div>
 
-为什么同一套 Rollout + Trainer 架构可以同时实现 PPO、GRPO 乃至很多其他 RL 算法？关键在于区分<strong>相对稳定的系统数据流</strong>与<strong>随算法变化的优势估计、Loss 和优化策略</strong>。但这不意味着不同算法只需替换某一个小函数：Reward 设计、Reference Policy、轨迹采样、更新次数与数据分组方式都可能影响系统执行。
+为什么同一套系统架构可以支持 PPO 和 GRPO？两者都要采样、打分、更新策略，再把权重同步给采样端。差异从轨迹进入训练前就开始出现：用哪些参考数据、怎样组织采样结果、如何计算优势。沿着一次更新看这些步骤，才能判断哪些组件可以复用、哪些要随算法调整。
 
 ## 一、从一次后训练迭代出发
 
-大模型 RL 后训练通常需要经历：
+以一次 PPO 或 GRPO 迭代为例。采样阶段生成回答，并记录行为策略版本及训练所需的概率和掩码。奖励和算法所需的估计量就绪后，Trainer 再计算优势并更新策略。
 
-<strong>Prompt → Policy Rollout → Reward → 训练所需的 Logprobs / Mask → Advantage → Actor Update → 同步推理权重 → 下一批采样。</strong>
+<strong>Prompt → Rollout（含行为版本、Logprobs 和 Mask）→ 奖励与优势估计 → 策略更新 → 发布权重 → 后续采样。</strong>
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 RL 后训练迭代数据链路"><img width="960" height="570" src="/diagrams/rl-posttraining-flow.svg" alt="RL 后训练中 Prompt、Rollout、Reward、Advantage、Update 数据路径" /></button>
-  <figcaption>无论采用何种具体策略优化算法，都需要明确各阶段输入输出与数据所有权。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 RL 后训练迭代数据链路"><img width="700" height="416" src="../public/diagrams/rl-posttraining-flow.svg" alt="RL 后训练中 Prompt、Rollout、Reward、Advantage、Update 数据路径" /></button></div>
+  <figcaption><div align="center">无论采用何种具体策略优化算法，都需要明确各阶段输入输出与数据所有权。</div></figcaption>
 </figure>
+</div>
 
 Rollout 侧的目标是生成轨迹；Trainer 侧的目标是根据选定的目标函数计算梯度。这两类工作负载的最优 Batch、显存使用和并行布局未必相同，因此会自然引出<strong>共置（Colocated）</strong>与<strong>分离（Disaggregated）</strong>两种部署方式。
 
@@ -39,21 +40,53 @@ PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Ad
 
 对一个采样轨迹，关键字段可包括：
 
-| 字段 | 可能的生产者 | 主要用途 |
-| --- | --- | --- |
-| Prompt / Response | Dataset / Rollout | 标识生成轨迹 |
-| Old Logprob | Rollout 或训练侧重算 | 构造 PPO Importance Ratio |
-| Reward | 规则、奖励模型或环境 | 计算回报 |
-| Value | Critic | 估计优势与价值损失 |
-| Advantage / Return | 算法层 | 更新 Actor/Critic |
-| Loss Mask | 数据处理 / 训练侧 | 排除无效或 Padding Token |
+<table align="center">
+<thead>
+<tr>
+<th>字段</th>
+<th>可能的生产者</th>
+<th>主要用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prompt / Response</td>
+<td>Dataset / Rollout</td>
+<td>标识生成轨迹</td>
+</tr>
+<tr>
+<td>Old Logprob</td>
+<td>Rollout 或训练侧重算</td>
+<td>构造 PPO Importance Ratio</td>
+</tr>
+<tr>
+<td>Reward</td>
+<td>规则、奖励模型或环境</td>
+<td>计算回报</td>
+</tr>
+<tr>
+<td>Value</td>
+<td>Critic</td>
+<td>估计优势与价值损失</td>
+</tr>
+<tr>
+<td>Advantage / Return</td>
+<td>算法层</td>
+<td>更新 Actor/Critic</td>
+</tr>
+<tr>
+<td>Loss Mask</td>
+<td>数据处理 / 训练侧</td>
+<td>排除无效或 Padding Token</td>
+</tr>
+</tbody>
+</table>
 
 例如 PPO 的重要性采样比例可以写作
 
 
 
 $$
-
 r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}
 {\pi_{\mathrm{old}}(a_t\mid s_t)}
 $$
@@ -69,7 +102,6 @@ GRPO 针对相同 Prompt 采样多个 Response，并通过组内奖励分布构�
 
 
 $$
-
 A_i=\frac{R_i-\mathrm{mean}(R_1,\ldots,R_G)}
 {\mathrm{std}(R_1,\ldots,R_G)+\epsilon}
 $$
@@ -82,33 +114,100 @@ $$
 
 ### PPO 与 GRPO 的系统差异
 
-| 问题 | 典型 PPO | 典型 GRPO |
-| --- | --- | --- |
-| Advantage 来源 | Value / GAE | 同 Prompt 多 Response 的相对 Reward |
-| Critic | 通常需要 | 典型设计不需要 |
-| Rollout 采样 | 轨迹与时间步 | 强调同 Prompt 的 Group |
-| 样本元数据 | Old Policy、Value、Mask | Prompt Group、Reward、Mask、Logprobs |
-| 系统重点 | Actor/Critic 协作 | 组完整性、变长序列与 Batch Packing |
+<table align="center">
+<thead>
+<tr>
+<th>问题</th>
+<th>典型 PPO</th>
+<th>典型 GRPO</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Advantage 来源</td>
+<td>Value / GAE</td>
+<td>同 Prompt 多 Response 的相对 Reward</td>
+</tr>
+<tr>
+<td>Critic</td>
+<td>通常需要</td>
+<td>典型设计不需要</td>
+</tr>
+<tr>
+<td>Rollout 采样</td>
+<td>轨迹与时间步</td>
+<td>强调同 Prompt 的 Group</td>
+</tr>
+<tr>
+<td>样本元数据</td>
+<td>Old Policy、Value、Mask</td>
+<td>Prompt Group、Reward、Mask、Logprobs</td>
+</tr>
+<tr>
+<td>系统重点</td>
+<td>Actor/Critic 协作</td>
+<td>组完整性、变长序列与 Batch Packing</td>
+</tr>
+</tbody>
+</table>
 
 这只是常见配置对照，不代表每个框架的所有算法变体都严格遵循这一张表。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：PPO 与 GRPO 按同一逻辑步骤排列的流程对照"><img width="1890" height="1651" src="/images/figures/rl-posttraining-frameworks-01.png" alt="PPO 与 GRPO 按同一逻辑步骤排列的流程对照" loading="lazy" /></button>
-  <figcaption>蓝色表示共享系统职责，橙色表示典型算法差异；虚线体现可选 Reference 路径与不同循环。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 700px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：PPO 与 GRPO 按同一逻辑步骤排列的流程对照"><img width="700" height="611" src="../public/images/figures/rl-posttraining-frameworks-01.png" alt="PPO 与 GRPO 按同一逻辑步骤排列的流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">蓝色表示共享系统职责，橙色表示典型算法差异；虚线体现可选 Reference 路径与不同循环。</div></figcaption>
 </figure>
+</div>
 
 图中的“一条 Response / Prompt”只是 PPO 的一个采样配置示例，PPO 同样允许每个 Prompt 采多个 Response。Old Logprob 必须对应实际行为策略；训练侧重算需要匹配其版本与语义。Reward 可以来自规则或环境，不要求独立奖励模型；KL、Reference 与组内标准化也由具体配方决定。
 
-| 流程步骤 | 典型 PPO | 典型 GRPO |
-| --- | --- | --- |
-| Prompt 与采样 | 从任务分布采轨迹，可每 Prompt 多条 | 同 Prompt 采一组 Response |
-| Reward | 逐轨迹、逐 Token 或环境反馈 | 用组内奖励构造相对优势 |
-| Old Logprob | 对应实际行为策略 | 同样须匹配生成策略 |
-| Reference Logprob | 使用相关 KL 项时需要 | 使用相关 KL 项时需要 |
-| Value / Advantage | Critic 估值与 GAE 等方法 | 典型设计以组内奖励替代 Critic |
-| Loss / 更新对象 | Actor + Critic | Actor |
-| 权重同步 | 按迭代与异步约束更新 Rollout | 同样需要版本管理 |
+<table align="center">
+<thead>
+<tr>
+<th>流程步骤</th>
+<th>典型 PPO</th>
+<th>典型 GRPO</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prompt 与采样</td>
+<td>从任务分布采轨迹，可每 Prompt 多条</td>
+<td>同 Prompt 采一组 Response</td>
+</tr>
+<tr>
+<td>Reward</td>
+<td>逐轨迹、逐 Token 或环境反馈</td>
+<td>用组内奖励构造相对优势</td>
+</tr>
+<tr>
+<td>Old Logprob</td>
+<td>对应实际行为策略</td>
+<td>同样须匹配生成策略</td>
+</tr>
+<tr>
+<td>Reference Logprob</td>
+<td>使用相关 KL 项时需要</td>
+<td>使用相关 KL 项时需要</td>
+</tr>
+<tr>
+<td>Value / Advantage</td>
+<td>Critic 估值与 GAE 等方法</td>
+<td>典型设计以组内奖励替代 Critic</td>
+</tr>
+<tr>
+<td>Loss / 更新对象</td>
+<td>Actor + Critic</td>
+<td>Actor</td>
+</tr>
+<tr>
+<td>权重同步</td>
+<td>按迭代与异步约束更新 Rollout</td>
+<td>同样需要版本管理</td>
+</tr>
+</tbody>
+</table>
 
 
 ## 三、为何要区分两个循环？
@@ -123,13 +222,42 @@ $$
 
 ## 四、共置与分离：什么时候适合？
 
-| 维度 | Colocated | Disaggregated |
-| --- | --- | --- |
-| 资源使用 | 训练/推理可复用相同 GPU | 可以按阶段独立配置 GPU |
-| 显存管理 | 常需切换模型状态、Offload/Onload | 组件内存驻留可以更独立 |
-| 模型布局 | 可能涉及训推 Resharding | 需要跨资源的权重更新 |
-| 数据路径 | 部分情况下本机可达 | 明确存在跨进程/跨节点传输 |
-| 端到端效率 | 取决于切换与空闲开销 | 取决于资源利用率和传输同步 |
+<table align="center">
+<thead>
+<tr>
+<th>维度</th>
+<th>Colocated</th>
+<th>Disaggregated</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>资源使用</td>
+<td>训练/推理可复用相同 GPU</td>
+<td>可以按阶段独立配置 GPU</td>
+</tr>
+<tr>
+<td>显存管理</td>
+<td>常需切换模型状态、Offload/Onload</td>
+<td>组件内存驻留可以更独立</td>
+</tr>
+<tr>
+<td>模型布局</td>
+<td>可能涉及训推 Resharding</td>
+<td>需要跨资源的权重更新</td>
+</tr>
+<tr>
+<td>数据路径</td>
+<td>部分情况下本机可达</td>
+<td>明确存在跨进程/跨节点传输</td>
+</tr>
+<tr>
+<td>端到端效率</td>
+<td>取决于切换与空闲开销</td>
+<td>取决于资源利用率和传输同步</td>
+</tr>
+</tbody>
+</table>
 
 分离不是天然更高效；共置也不是“简单版的错误方案”。选择需要结合 Model Size、Rollout/Update 耗时比例、硬件拓扑和允许的异步程度。
 
@@ -151,26 +279,30 @@ $$
 
 <strong>Online RL</strong> 通常在训练过程中持续产生与当前或近期策略有关的数据；<strong>Offline RL</strong> 则从已收集的数据中学习，通常不会为每次更新实时执行新的 Policy Rollout。二者的采样分布与策略评估问题不同。
 
-DPO 的偏好学习形式与 PPO/GRPO 的在线 RL Pipeline 也有区别，不宜仅仅把 DPO 看成一条“省略 Reward 模块的 PPO”。
+离线 DPO 接收事先收集的优劣回答对，用参考策略构造偏好目标。PPO 和 GRPO 的在线路径则先让策略生成新样本，再根据奖励构造更新信号。
 
 Agentic RL 则在普通文本 Rollout 上增加了工具调用、环境状态、可变 Turn 数、任务级 Reward 和更明显的长尾轨迹。此时数据系统不能只传一个最终 Response；它需要保留轨迹与状态边界，供相应的 Loss 和采样策略使用。
 
 
 ### PPO、GRPO 与离线 DPO 的流程对照
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：在线 PPO GRPO 与离线 DPO 的训练流程对照"><img width="1852" height="1253" src="/images/figures/rl-posttraining-frameworks-03.png" alt="在线 PPO GRPO 与离线 DPO 的训练流程对照" loading="lazy" /></button>
-  <figcaption>典型在线 RL 会生成新轨迹；离线 DPO 使用已有偏好对，在给定参考策略下优化偏好目标。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：在线 PPO GRPO 与离线 DPO 的训练流程对照"><img width="760" height="514" src="../public/images/figures/rl-posttraining-frameworks-03.png" alt="在线 PPO GRPO 与离线 DPO 的训练流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">典型在线 RL 会生成新轨迹；离线 DPO 使用已有偏好对，在给定参考策略下优化偏好目标。</div></figcaption>
 </figure>
+</div>
 
 图中 DPO 的“不生成”指训练更新不调用在线 Rollout，偏好数据仍需要在此前收集。Reference Logprob 可以预计算，部分变体也采用不同参考构造；它与 PPO 的行为策略 Old Logprob 承担不同角色。
 
 ### 扩展到扩散模型：保留数据主干，改变优化目标
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照"><img width="2180" height="1227" src="/images/figures/rl-posttraining-frameworks-04.png" alt="FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照" loading="lazy" /></button>
-  <figcaption>扩散模型后训练的概念对照：在线采样、奖励、比值或重构目标与离线偏好优化。图中名称 Flow-DPO 指该图的在线方法，不能与离线 Diffusion-DPO 混同。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照"><img width="820" height="462" src="../public/images/figures/rl-posttraining-frameworks-04.png" alt="FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">扩散模型后训练的概念对照：在线采样、奖励、比值或重构目标与离线偏好优化。图中名称 Flow-DPO 指该图的在线方法，不能与离线 Diffusion-DPO 混同。</div></figcaption>
 </figure>
+</div>
 
 扩散或 Flow 模型的生成轨迹由去噪步骤构成。使用策略比值的方法需要明确随机采样过程及其转移概率；采用 ratio-free 重构目标的方法则改变损失与旧模型/EMA 的用途。离线偏好优化消费已收集的优劣样本对，不执行同样的在线奖励采集循环。
 

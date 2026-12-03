@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" role="img" aria-labelledby="tri-inv-title tri-inv-desc">
+<title id="tri-inv-title">下三角矩阵求逆的分块数据流</title>
+<desc id="tri-inv-desc">分别求左上块和右下块的逆，得到 A 和 D。再计算左下块 B 等于负 D 乘 X 二一 再乘 A。上三角块保持为零。</desc>
+<rect x="0.5" y="0.5" width="959" height="299" rx="16" fill="#f9fbff" stroke="#cbd5e1"/>
+<g font-family="system-ui,PingFang SC,Microsoft YaHei,sans-serif" fill="#18283f">
+<g font-size="22" font-weight="650">
+<text x="40" y="53">原矩阵 X</text>
+<text x="350" y="53">求两个对角块的逆</text>
+<text x="670" y="53">组装逆矩阵</text>
+</g>
+<g stroke="#ccd8e8">
+<rect x="40" y="81" width="236" height="150" rx="9" fill="#fff"/>
+<rect x="41" y="82" width="117" height="74" rx="8" fill="#e0ebfb" stroke="none"/>
+<rect x="158" y="156" width="117" height="74" rx="8" fill="#e0ebfb" stroke="none"/>
+<path d="M158 82v148M41 156h234"/>
+<rect x="350" y="81" width="238" height="64" rx="9" fill="#e0ebfb"/>
+<rect x="350" y="167" width="238" height="64" rx="9" fill="#e0ebfb"/>
+<rect x="670" y="81" width="248" height="150" rx="9" fill="#fff"/>
+<rect x="671" y="82" width="123" height="74" rx="8" fill="#e0ebfb" stroke="none"/>
+<rect x="794" y="156" width="123" height="74" rx="8" fill="#e0ebfb" stroke="none"/>
+<rect x="671" y="156" width="123" height="74" rx="8" fill="#dbf3e8" stroke="none"/>
+<path d="M794 82v148M671 156h246"/>
+</g>
+<g font-size="25" text-anchor="middle" dominant-baseline="middle">
+<text x="99" y="118">X₁₁</text><text x="216" y="118">0</text>
+<text x="99" y="194">X₂₁</text><text x="216" y="194">X₂₂</text>
+<text x="469" y="113">A = X₁₁⁻¹</text><text x="469" y="199">D = X₂₂⁻¹</text>
+<text x="732" y="118">A</text><text x="855" y="118">0</text>
+<text x="732" y="194">B</text><text x="855" y="194">D</text>
+</g>
+<g fill="none" stroke="#4d6384" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M292 156h42m-9-7 9 7-9 7"/>
+<path d="M608 156h44m-9-7 9 7-9 7"/>
+</g>
+<text x="670" y="267" font-size="20" font-weight="650" fill="#146247">左下块 B = −D X₂₁ A</text>
+</g>
+</svg>

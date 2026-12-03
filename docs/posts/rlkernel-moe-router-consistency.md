@@ -10,15 +10,14 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rlkernel-consistency" tabindex="-1">RL-Kernel：MoE Router 的训推数值一致性如何验证？</h1>
-  <p class="asb-story-subtitle">从 Token 路由差异到逐层可定位的跨引擎验证</p>
-  <p class="asb-story-deck">训练引擎与推理引擎即使使用相同权重，也不总会得到逐比特一致的数值结果。对 MoE Router 而言，浮点舍入与 Top-K 边界附近的微小偏差可能改变被选中的专家。如何建立可重复、可解释、可追责的验证基础设施？</p>
+  <p class="asb-story-subtitle"><strong>从 Token 路由差异到逐层可定位的跨引擎验证</strong></p>
 </div>
 
-大模型 RL 后训练中，Rollout 可能由 vLLM/SGLang 完成，而训练在 Megatron 等引擎上执行。算法会反复比较 Old Policy 与 Current Policy 的 Logprob，因此数值差异不只是一个 Benchmark 误差：它可能沿 Token 路由、模型输出和策略损失向后传播。
+用同一份权重和同一组 token 对照训练引擎与推理引擎。如果第 K 名和第 K+1 名的专家得分接近，微小的数值差异就可能让选中的专家换一个，随后影响模型输出和 logprob。等差异传到策略损失，再反查是哪一个 token 开始走错路由，就难得多。
 
-[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注跨训练与推理引擎的算子级一致性与高性能实现。本文以 MoE Router 为案例，设计一个从最小操作到跨引擎执行的<strong>验证方法论</strong>。其中的分层测试方案是可复用的工程设计，不代表所有测试均已在某个仓库版本中落地。
+[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注算子在训推两端的一致性。本文先明确要比较的路由分数、选中专家与组合权重，再用重跑、批次布局变更、参考实现和跨引擎对照逐层定位差异。具体实现范围以对应仓库版本为准。
 
 ## 一、MoE Router 为什么是敏感节点？
 
@@ -29,7 +28,6 @@ lastUpdated: false
 
 
 $$
-
 p_e=\frac{\exp(z_e)}{\sum_j\exp(z_j)}
 $$
 
@@ -41,33 +39,69 @@ $$
 
 以两个专家的 Top-1 选择为例，微小分数偏移就可能跨过排序边界。图中没有出现完全相等的分数，因此它说明的是近似值的排序敏感性，不是精确平分时的 Tie-Breaking。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：近似分数跨过 Top-1 边界，导致 Expert ID 改变"><img width="1120" height="590" src="/diagrams/moe-routing-boundary.svg" alt="近似分数跨过 Top-1 边界，导致 Expert ID 改变" loading="lazy" /></button>
-  <figcaption>分数的最大绝对差只有 0.0002，Top-1 却选择了不同专家。数值容差与离散选择需要分别检查。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 670px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：近似分数跨过 Top-1 边界，导致 Expert ID 改变"><img width="670" height="353" src="../public/diagrams/moe-routing-boundary.svg" alt="近似分数跨过 Top-1 边界，导致 Expert ID 改变" loading="lazy" /></button></div>
+  <figcaption><div align="center">分数的最大绝对差只有 0.0002，Top-1 却选择了不同专家。数值容差与离散选择需要分别检查。</div></figcaption>
 </figure>
+</div>
 
 ## 二、为什么跨引擎会产生差异？
 
 常见差异来源包括：
 
-| 层次 | 变化来源 | 可能导致的结果 |
-| --- | --- | --- |
-| 输入布局 | Padding、Packing、Token 排列 | Router 看到的有效 Token 集不一致 |
-| 浮点实现 | FP32 / BF16 / FP16、Reduction 顺序 | Score 在近似值范围内偏移 |
-| Kernel 调度 | Block Size、Warp、设备架构 | 非结合浮点运算的结果变化 |
-| Top-K | 排序算法、稳定性和 Tie-Breaking | Expert ID 或顺序变化 |
-| Expert Combine | Weighted Sum、累加次序 | 输出与梯度差异 |
-| 框架语义 | 训练和推理的附加 Bias / Mask | 业务逻辑不一致 |
+<table align="center">
+<thead>
+<tr>
+<th>层次</th>
+<th>变化来源</th>
+<th>可能导致的结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>输入布局</td>
+<td>Padding、Packing、Token 排列</td>
+<td>Router 看到的有效 Token 集不一致</td>
+</tr>
+<tr>
+<td>浮点实现</td>
+<td>FP32 / BF16 / FP16、Reduction 顺序</td>
+<td>Score 在近似值范围内偏移</td>
+</tr>
+<tr>
+<td>Kernel 调度</td>
+<td>Block Size、Warp、设备架构</td>
+<td>非结合浮点运算的结果变化</td>
+</tr>
+<tr>
+<td>Top-K</td>
+<td>排序算法、稳定性和 Tie-Breaking</td>
+<td>Expert ID 或顺序变化</td>
+</tr>
+<tr>
+<td>Expert Combine</td>
+<td>Weighted Sum、累加次序</td>
+<td>输出与梯度差异</td>
+</tr>
+<tr>
+<td>框架语义</td>
+<td>训练和推理的附加 Bias / Mask</td>
+<td>业务逻辑不一致</td>
+</tr>
+</tbody>
+</table>
 
 要判断某种差异是否属于 Bug，必须先定义“相同输入与配置”的约束。不同数据精度、不同 Router 语义却要求 Bitwise Equality，本身就不构成合理的测试目标。
 
 ## 三、由浅入深的四层验证
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 MoE Router 训推验证分层图"><img width="960" height="580" src="/diagrams/rlkernel-verification.svg" alt="确定性重放、Batch 不变性、CPU 参考实现和跨引擎一致性四层验证" /></button>
-  <figcaption>从单实现稳定性开始，逐步增加对输入布局、参考语义和跨引擎环境的约束。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 730px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 MoE Router 训推验证分层图"><img width="730" height="441" src="../public/diagrams/rlkernel-verification.svg" alt="确定性重放、Batch 不变性、CPU 参考实现和跨引擎一致性四层验证" /></button></div>
+  <figcaption><div align="center">从单实现稳定性开始，逐步增加对输入布局、参考语义和跨引擎环境的约束。</div></figcaption>
 </figure>
+</div>
 
 ### L1：同配置重复执行
 

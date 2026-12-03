@@ -1,5 +1,5 @@
 ---
-title: 并行方式
+title: Transformer 的多维并行与跨卡通信
 description: 从单卡 Transformer 的张量形状出发，推导 TP、DP、PP、SP、CP、EP 的切分与通信，以 8 GPU 示例串联 Ring/Tree Attention 和 NCCL 通信成本。
 sidebar: false
 aside: right
@@ -10,18 +10,20 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
-  <h1 id="并行方式" tabindex="-1">并行方式</h1>
-  <p class="asb-story-subtitle">Transformer 并行方式与 Attention 实现</p>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
+  <h1 id="并行方式" tabindex="-1">Transformer 的多维并行与跨卡通信</h1>
+  <p class="asb-story-subtitle"><strong>Transformer 并行方式与 Attention 实现</strong></p>
   <p class="asb-story-deck">如何把一个 Transformer 拆到多张 GPU 上？沿着每个张量的切分轴，理解 TP、DP、PP、SP、CP、EP 的计算分工、跨卡依赖和通信代价。</p>
 </div>
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行"><img width="1100" height="420" src="/diagrams/parallel-overview.svg" alt="并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行" /></button>
-  <figcaption>从单卡计算到分布式并行的六种切分方式</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行"><img width="780" height="298" src="../public/diagrams/parallel-overview.svg" alt="并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行" /></button></div>
+  <figcaption><div align="center">从单卡计算到分布式并行的六种切分方式</div></figcaption>
 </figure>
+</div>
 
-模型并行需要明确以下问题：<strong>每张 GPU 保留什么，独立计算什么，在哪个算子边界必须交换什么数据？</strong> 理解这一点，比单纯记住 TP / PP / DP 等缩写更重要。
+假如单卡放不下整个 Transformer，可以把不同层放到不同 GPU；如果单层也太大，就得进一步沿张量维度切开。每次切分都要回答三个问题：每张卡存什么、算什么、什么时候要交换数据。
 
 全文使用同一组记号和一个 8 GPU 示例，从单卡公式开始推导切分、通信和进程组；再讨论长上下文 Attention 为何需要跨设备交换 K/V 或归约 Softmax 状态。FlashAttention 演进及 KV Cache 分层管理属于相关但不同的问题，放在文末延伸部分。
 
@@ -31,36 +33,140 @@ lastUpdated: false
 
 不同并行技术分担的对象并不相同：
 
-| 约束或目标 | 优先考虑 | 核心切分与新增依赖 |
-| --- | --- | --- |
-| 增加样本吞吐 | DP | 每个副本处理不同样本；训练时同步梯度或分片状态 |
-| 单层权重 / GEMM 太大 | TP | 按 Head 或矩阵特征切；产生归约或收集通信 |
-| 模型层数太多 | PP | 按层切；跨 Stage 传激活与梯度 |
-| TP 组中激活重复占用显存 | SP | 在部分算子之间切 Token；必要时 AllGather / ReduceScatter |
-| 长上下文无法在单卡高效计算 | CP | 切上下文 Token；Attention 需要跨卡访问 K/V 的贡献 |
-| MoE 专家太多 | EP | 按专家分配；需要 Token Dispatch / Combine |
+<table align="center">
+<thead>
+<tr>
+<th>约束或目标</th>
+<th>优先考虑</th>
+<th>核心切分与新增依赖</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>增加样本吞吐</td>
+<td>DP</td>
+<td>每个副本处理不同样本；训练时同步梯度或分片状态</td>
+</tr>
+<tr>
+<td>单层权重 / GEMM 太大</td>
+<td>TP</td>
+<td>按 Head 或矩阵特征切；产生归约或收集通信</td>
+</tr>
+<tr>
+<td>模型层数太多</td>
+<td>PP</td>
+<td>按层切；跨 Stage 传激活与梯度</td>
+</tr>
+<tr>
+<td>TP 组中激活重复占用显存</td>
+<td>SP</td>
+<td>在部分算子之间切 Token；必要时 AllGather / ReduceScatter</td>
+</tr>
+<tr>
+<td>长上下文无法在单卡高效计算</td>
+<td>CP</td>
+<td>切上下文 Token；Attention 需要跨卡访问 K/V 的贡献</td>
+</tr>
+<tr>
+<td>MoE 专家太多</td>
+<td>EP</td>
+<td>按专家分配；需要 Token Dispatch / Combine</td>
+</tr>
+</tbody>
+</table>
 
 这些是<strong>逻辑上的计算与数据分工</strong>，不等于 NCCL 必须采用何种 Ring / Tree 通信算法。DP、TP、PP、CP、EP 在条件合适时可以组合；SP 在 Megatron 常见实现中通常复用 TP 组，并非总是新增独立维度。
+
+### 从单层切分到多维组合
+
+2019 年的 Megatron-LM 用 TP 拆开 Transformer 层内的大矩阵，降低单卡的权重和计算负担。在常见实现里，Attention 和 FFN 都有层内集合通信；当每层的通信模式相同时，一个阶段负责的层越多，每个 microbatch 触发的 TP 集合通信就越多。也因此，TP 通常优先放在 NVLink 等高速互联的节点内，跨节点时更容易受带宽和延迟限制。
+
+到 2021 年，Megatron 已经公开展示了 TP、PP、DP 的组合：TP 分担单层，PP 把层分给不同阶段，DP 让多个模型副本并行处理样本。PP 在相邻阶段之间传 microbatch 的激活和反向的激活梯度，不必为跨阶段分工在每层做集合通信，因此常用来跨节点扩展；通信量和流水线空闲时间仍取决于模型与调度。DeepSpeed 也有三维并行，ZeRO 则是沿数据并行组切分训练状态的技术，不是 TP、PP、DP 的另一种叫法。
+
+并行方式还在解决不同的瓶颈。Megatron 风格的 SP 在 2022 年的论文中就已有介绍，用于减少 TP 组内重复保存的激活；CP 把长序列分给多卡，Attention 仍要处理跨卡的上下文依赖；EP 把 MoE 的路由专家分给多卡。这里按瓶颈理解这几种方式，不把它们当作先后替代的版本。
+
+### 用两张卡区分 DP 和 TP
+
+假设同一个训练批次里有样本 A 和 B，先只看这两张卡之间怎么分工。
+
+- **数据并行（DP）分样本。** 普通 DP 在两张卡上各放一份完整权重。GPU 0 用完整模型处理 A，GPU 1 用完整模型处理 B。反向传播时同步两张卡算出的梯度，使模型副本按同一份梯度更新。这样会多占用总显存来存模型副本，换来同时处理更多样本，提高的是吞吐量，不是单条样本的计算速度。普通 DP 仍要求一份模型能放进单卡。
+- **张量并行（TP）分同一层的计算。** 两张卡共同处理 A 和 B，不是各拿走一半样本。比如把线性层的权重按输出特征切成两份，每张卡都用 A 和 B 的输入计算自己负责的输出特征。换一种切法，卡上得到的也可能是同一输出的部分和，需要相加；是否立刻拼接或归约，取决于切法和后续计算。TP 可以降低单卡持有的权重和计算量，代价是层内需要跨卡通信。
+
+接下来的八卡示例把两者组合起来：两个 DP 副本处理不同样本，而一个副本内部的 TP 卡共同计算同一层。这里的“副本”指整个模型副本，不是指一张卡。
+
+### 六种并行下，每张卡存什么？
+
+下表只看所列策略本身带来的变化，SP 一行以 Megatron 的 TP+SP 为准。KV Cache 指推理时保存的缓存，激活、梯度和优化器状态主要看训练。均匀切分时的“约为几分之一”只适用于被切分的部分，不是整卡峰值显存的比例。
+
+<table align="center">
+<thead>
+<tr><th>策略</th><th>权重</th><th>KV Cache</th><th>激活</th><th>梯度和优化器状态</th></tr>
+</thead>
+<tbody>
+<tr><td>TP：切层内张量</td><td>保留各层；可分片的矩阵约为 1/TP，Norm 等参数可复制</td><td>标准 MHA 可按 KV head 均分；GQA/MQA 不一定能均分，部分实现会复制 KV head</td><td>Attention 和 FFN 内部的部分张量按 head 或特征切；未开启 SP 时，层内部分边界的残差流及其 Norm、Dropout 输入仍在 TP 组内复制</td><td>分片权重对应的梯度和优化器状态也分片；复制的参数不满足统一的 1/TP</td></tr>
+<tr><td>PP：切层</td><td>只持有本阶段的层；层数均匀不代表参数量均匀</td><td>同一请求只缓存本阶段各层的 K/V；各层规格一致且层数均分时，约为 1/PP</td><td>保存本阶段所需激活；峰值还取决于同时在途的 microbatch、调度和重计算</td><td>只对应本阶段持有的参数</td></tr>
+<tr><td>DP：切样本</td><td>普通 DP 每个副本都有完整的逻辑模型；只用 DP 时每卡一份</td><td>推理副本各自缓存所服务的请求，不因 DP 切分同一请求的 K/V</td><td>每卡只保存本地样本的激活；单个样本的层内张量不因 DP 切分</td><td>普通 DP 每个副本保留完整梯度和优化器状态，并在更新前同步梯度；ZeRO 按阶段分片</td></tr>
+<tr><td>CP：切上下文 token</td><td>参数不因 CP 分片</td><td>如果推理实现也沿 token 分片缓存，持久 K/V 可约为 1/CP；训练中本地 K/V 分片不等于推理 KV Cache</td><td>逐 token 的激活在均分时约为 1/CP；Attention 的临时缓冲取决于通信实现</td><td>梯度贡献需跨 CP 组汇总；参数梯度和优化器状态本身不因 CP 分片</td></tr>
+<tr><td>SP：在 TP 组内切部分激活的 token</td><td>沿用 TP 的权重布局，不再切一遍</td><td>沿用 Attention 的 TP 布局，SP 本身不切缓存</td><td>Norm、Dropout 和残差路径上的部分激活沿 token 切；进入相应 GEMM 前会聚集 token，不是整层激活都除以 TP</td><td>沿用 TP 布局；SP 不新增梯度或优化器状态分片</td></tr>
+<tr><td>EP：切路由专家</td><td>各卡只放分配给自己的路由专家；均匀分配时专家数约为 1/EP。Attention 和共享专家不由 EP 这一维切分</td><td>EP 本身不改变 Attention 的 KV Cache 布局</td><td>专家计算处理所有被派发到本地专家的 token，也包括其他卡发来的 token；峰值随路由和负载变化</td><td>本地持有路由专家的梯度和优化器状态；非路由专家部分遵循其自身的并行布局</td></tr>
+</tbody>
+</table>
+
+ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stage 2 再分梯度，Stage 3 也分参数。分片大小说的是各卡所持有的状态，不能直接用来估算计算时临时聚合后的显存峰值。
 
 ### 八 GPU 组合并行示例
 
 假设一个用于<strong>讲解张量形状</strong>的稠密 Transformer：
 
-| 参数 | 示例值 |
-| --- | --- |
-| GPU 总数 | 8 |
-| Transformer 层数 | 24 |
-| 隐藏维度 $H$ | 4096 |
-| Attention Head 数 $N_h$ / Head 宽度 $D_h$ | 32 / 128 |
-| FFN 中间维度 $F$ | 11008 |
-| 序列长度 $S$ | 4096 |
-| 逻辑并行配置 | DP = 2，TP = 2，PP = 2 |
-| 每个 DP 副本的 Microbatch $b$ | 2 |
+<table align="center">
+<thead>
+<tr>
+<th>参数</th>
+<th>示例值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU 总数</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Transformer 层数</td>
+<td>24</td>
+</tr>
+<tr>
+<td>隐藏维度 H</td>
+<td>4096</td>
+</tr>
+<tr>
+<td>Attention Head 数 Nₕ / Head 宽度 Dₕ</td>
+<td>32 / 128</td>
+</tr>
+<tr>
+<td>FFN 中间维度 F</td>
+<td>11008</td>
+</tr>
+<tr>
+<td>序列长度 S</td>
+<td>4096</td>
+</tr>
+<tr>
+<td>逻辑并行配置</td>
+<td>DP = 2，TP = 2，PP = 2</td>
+</tr>
+<tr>
+<td>每个 DP 副本的 Microbatch 大小 b</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 GPU DP × TP × PP 示例中的进程组与流水阶段"><img width="1120" height="540" src="/diagrams/parallel-8gpu-layout.svg" alt="8 GPU DP × TP × PP 示例中的进程组与流水阶段" loading="lazy" /></button>
-  <figcaption>8 GPU 逻辑并行拓扑：两个 DP 副本，每个副本划分两个 PP Stage，每个 Stage 包含一个两卡 TP 组</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 GPU DP × TP × PP 示例中的进程组与流水阶段"><img width="820" height="395" src="../public/diagrams/parallel-8gpu-layout.svg" alt="8 GPU DP × TP × PP 示例中的进程组与流水阶段" loading="lazy" /></button></div>
+  <figcaption><div align="center">8 GPU 逻辑并行拓扑：两个 DP 副本，每个副本划分两个 PP Stage，每个 Stage 包含一个两卡 TP 组</div></figcaption>
 </figure>
+</div>
 
 对于这个示例，每个 PP Stage 负责约 12 层；每个 TP Rank 负责 16 个 Attention Head、5504 个 FFN 中间特征。DP 两个副本处理不同的样本。
 
@@ -68,27 +174,46 @@ lastUpdated: false
 
 ## 二　单卡 Transformer 的计算与张量布局
 
-<figure class="asb-figure asb-figure--source">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：单卡 Transformer Attention 与 FFN 前向数据流"><img width="1080" height="430" src="/images/parallel/figure-1.svg" alt="单卡 Transformer 的 Attention 与 FFN 前向计算流程" loading="lazy" /></button>
-  <figcaption>单卡 Transformer 的 Attention 与 FFN 计算流程</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 690px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：单卡 Transformer Attention 与 FFN 前向数据流"><img width="690" height="275" src="../public/images/parallel/figure-1.svg" alt="单卡 Transformer 的 Attention 与 FFN 前向计算流程" loading="lazy" /></button></div>
+  <figcaption><div align="center">单卡 Transformer 的 Attention 与 FFN 计算流程</div></figcaption>
 </figure>
+</div>
 
 设 X 的布局为 [B, S, H]。B 是 batch，S 是 token 数，H 是模型宽度，L 是 block 层数，F 是 FFN 中间宽度。Nₕ 是 MHA 的 head 数，Dₕ 是每个 head 的宽度，A = Nₕ · Dₕ 是合并后的 Attention 宽度。线性层的权重写成 [输入宽度, 输出宽度]，批和序列可展平为 M = B · S 行。前向公式省略 bias 和 dropout。
 
 ### Attention 的计算公式
 
 $$
-
-\begin{aligned} Q &= X W_Q,\qquad K = X W_K,\qquad V = X W_V \\[6pt] S_h &= \frac{Q_h\,K_h^{\mathsf T}}{\sqrt{D_h}} + \mathrm{Mask} \\[6pt] O_h &= \mathrm{softmax}_{\mathrm{key}}(S_h)\,V_h \\[6pt] Y &= \mathrm{Concat}_{\mathrm{heads}}(O_h)\,W_O \end{aligned}
+\begin{aligned}
+Q &= X W_Q,\qquad K = X W_K,\qquad V = X W_V \\
+S_h &= \frac{Q_h\enspace K_h^{\mathsf T}}{\sqrt{D_h}} + \mathrm{Mask} \\
+O_h &= \mathrm{softmax}_{\mathrm{key}}(S_h)\enspace V_h \\
+Y &= \mathrm{Concat}_{\mathrm{heads}}(O_h)\enspace W_O
+\end{aligned}
 $$
 
 自注意力先做 Q、K、V 三组投影。MHA 的每组权重为 [H, A]，输出各重排成 [B, S, Nₕ, Dₕ]。逐 head 的分数形状为 [S, S]。因果掩码将未来 key 的分数设为 −∞，softmax 沿 key 轴计算。各 head 输出为 [S, Dₕ]，拼接并做输出投影后回到 [B, S, H]。
 
 ### FFN 的计算公式
 
+**普通 FFN**先做上投影和激活，再做下投影：
+
+$$
+\begin{aligned}
+U &= \phi(X\enspace W_{\mathrm{up}}) \\
+Y &= U\enspace W_{\mathrm{down}}
+\end{aligned}
 $$
 
-\begin{aligned} &\text{FFN} \\[3pt] U &= \phi(X\,W_{\mathrm{up}}) \\[4pt] Y &= U\,W_{\mathrm{down}} \\[9pt] &\text{SwiGLU} \\[3pt] U &= \mathrm{SiLU}(X\,W_{\mathrm{gate}}) \odot (X\,W_{\mathrm{up}}) \\[4pt] Y &= U\,W_{\mathrm{down}} \end{aligned}
+**SwiGLU** 多了一条门控分支。两条分支的输出逐元素相乘，再做下投影：
+
+$$
+\begin{aligned}
+U &= \mathrm{SiLU}(X\enspace W_{\mathrm{gate}}) \odot (X\enspace W_{\mathrm{up}}) \\
+Y &= U\enspace W_{\mathrm{down}}
+\end{aligned}
 $$
 
 上投影和下投影的权重形状为 [H, F] 和 [F, H]。展平后激活依次为 [M, H] → [M, F] → [M, H]。SwiGLU 的 gate 和 up 沿同一中间宽度 F 切分，逐元素乘法在本地完成。
@@ -115,10 +240,12 @@ Attention 与 FFN 的典型 TP 实现都可以由 Column Parallel 和 Row Parall
 
 ### Attention Head 切分与输出归约
 
-<figure class="asb-figure asb-figure--source">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：张量并行的 Attention Head 切分与部分和归约"><img width="1100" height="460" src="/diagrams/tp-attention-heads.svg" alt="TP Attention 的 Head 切分和两个 GPU 的输出投影部分和归约矢量图" loading="lazy" /></button>
-  <figcaption>Tensor Parallelism：每卡处理部分 Attention Head，输出投影后归约部分和</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：张量并行的 Attention Head 切分与部分和归约"><img width="760" height="318" src="../public/diagrams/tp-attention-heads.svg" alt="TP Attention 的 Head 切分和两个 GPU 的输出投影部分和归约矢量图" loading="lazy" /></button></div>
+  <figcaption><div align="center">Tensor Parallelism：每卡处理部分 Attention Head，输出投影后归约部分和</div></figcaption>
 </figure>
+</div>
 
 每个 rank 的 Q、K、V 权重按输出特征列切为 [H, A / T]，都处理完整 S 个 token。MHA 的每张卡负责 Nₕ / T 个完整 head，head 宽度 Dₕ 不变。本地分数形状为 [B, Nₕ / T, S, S]。本地 head 拼成 [M, A / T]，乘本地输出投影权重 [A / T, H] 得到 [M, H] 部分和。纯 TP 用 AllReduce 求和，TP+SP 用 ReduceScatter 求和并把 token 分回各卡。对 GQA/MQA，KV head 数比 Q head 少，KV 如何分布或复制要看实现。
 
@@ -142,11 +269,10 @@ DP 的基本形式是让每个副本拥有一套完整的逻辑模型，对不�
 
 PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 CP 的例子里，阶段之间点对点传递形状 [b, S, H] 的 microbatch 激活。反向沿相反方向传激活梯度。多个 microbatch 可以同时在不同阶段运行。普通 DDP 的每个副本都跑全部 L 层，各自处理不同样本，反向后同步权重梯度。
 
-在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2,4096,4096]$。使用 BF16，每次单向传输的数据量为：
+在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2, 4096, 4096]$。使用 BF16，每次单向传输的数据量为：
 
 $$
-
-2\times4096\times4096\times2\ \mathrm{bytes}=64\ \mathrm{MiB}.
+2\times4096\times4096\times2\enspace \mathrm{bytes}=64\enspace \mathrm{MiB}.
 $$
 
 这只是<strong>一个 Microbatch 的单个 Stage 边界激活</strong>，不包括反向梯度、额外通信或流水调度开销。PP 的关键工程问题是 Microbatch 数量、Stage 负载均衡与 Pipeline Bubble。
@@ -156,25 +282,25 @@ $$
 
 ### Sequence Parallel：让部分激活不必在整个 TP 组复制
 
-在 Megatron 风格的 TP+SP 中，常将 Norm / 残差等位置的激活沿序列维保留为 $[B,S/T,H]$。进入需要完整 Token 的 Column Parallel GEMM 前，先在 TP 组 AllGather；Row Parallel GEMM 后使用 ReduceScatter，直接把输出恢复成 Token 分片。
+在 Megatron 风格的 TP+SP 中，常将 Norm / 残差等位置的激活沿序列维保留为 $[B, S/T, H]$。进入需要完整 Token 的 Column Parallel GEMM 前，先在 TP 组 AllGather；Row Parallel GEMM 后使用 ReduceScatter，直接把输出恢复成 Token 分片。
 
-
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状"><img width="1120" height="740" src="/diagrams/sequence-parallel-layout.svg" alt="TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状" loading="lazy" /></button>
-  <figcaption>AllGather 恢复完整 Token，Row Parallel 产生部分和，ReduceScatter 求和后重新保留各自的 Token 分片。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状"><img width="760" height="502" src="../public/diagrams/sequence-parallel-layout.svg" alt="TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状" loading="lazy" /></button></div>
+  <figcaption><div align="center">AllGather 恢复完整 Token，Row Parallel 产生部分和，ReduceScatter 求和后重新保留各自的 Token 分片。</div></figcaption>
 </figure>
+</div>
 
 这解释了一个容易混淆的点：<strong>SP 和 CP 都出现“Token 切分”，但它们的目的和 Attention 跨卡依赖并不相同。</strong> SP 常用于降低 TP 场景中的激活冗余；CP 则要让超长上下文的 Attention 跨卡完成。
 
 ## 五　上下文并行与专家并行
 
-
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：张量并行切 Head 和上下文并行切 Token 的局部形状"><img width="960" height="410" src="/diagrams/tp-cp-shapes.svg" alt="张量并行切 Head 和上下文并行切 Token 的局部形状" loading="lazy" /></button>
-  <figcaption>标准 MHA 中，TP 沿 Head 维分组，CP 沿序列维分段；每个 Head 的宽度 D_h 不变。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 660px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：张量并行切 Head 和上下文并行切 Token 的局部形状"><img width="660" height="282" src="../public/diagrams/tp-cp-shapes.svg" alt="张量并行切 Head 和上下文并行切 Token 的局部形状" loading="lazy" /></button></div>
+  <figcaption><div align="center">标准 MHA 中，TP 沿 Head 维分组，CP 沿序列维分段；每个 Head 的宽度 Dₕ 不变。</div></figcaption>
 </figure>
+</div>
 
 ### Context Parallel：切 Token，但 Attention 还要看到全局上下文
 
@@ -190,11 +316,12 @@ EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若�
 
 例如下图将两个 Token 路由到两张卡上的专家。Dispatch 按目标专家重排，Combine 则要恢复原 Token 身份；图中未画跨卡通信与本地计算的重叠。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：两个 Token 经 Top-2 路由派发到专家，再按原位置合并"><img width="1120" height="630" src="/diagrams/expert-parallel-dispatch.svg" alt="两个 Token 经 Top-2 路由派发到专家，再按原位置合并" loading="lazy" /></button>
-  <figcaption>一个 Token 可发往多个专家；不同专家的输出返回后，按该 Token 对应的路由权重与逆映射完成合并。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 780px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：两个 Token 经 Top-2 路由派发到专家，再按原位置合并"><img width="780" height="439" src="../public/diagrams/expert-parallel-dispatch.svg" alt="两个 Token 经 Top-2 路由派发到专家，再按原位置合并" loading="lazy" /></button></div>
+  <figcaption><div align="center">一个 Token 可发往多个专家；不同专家的输出返回后，按该 Token 对应的路由权重与逆映射完成合并。</div></figcaption>
 </figure>
+</div>
 
 与 CP 的 Token-to-Token 注意力依赖不同，EP 的跨 GPU 通信来自 <strong>Router 选出的 Token-to-Expert 映射</strong>。实际通信量取决于专家分布、Token 数、Top-k 与负载不均；不是简单由专家数 $E$ 除以 EP 度就能判断耗时。没有 MoE 层的稠密模型也不需要 EP。
 
@@ -207,7 +334,6 @@ EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若�
 可以用只有两个 Key 的例子看出差别：GPU 0 持有 $s_0=0,v_0=0$，GPU 1 持有 $s_1=2,v_1=10$。各 GPU 对自己的唯一 Key 做 Softmax，局部输出分别为 0 和 10；直接取平均得到 5。然而真正的全局输出是
 
 $$
-
 O=\frac{e^0\cdot 0+e^2\cdot 10}{e^0+e^2}\approx 8.81.
 $$
 
@@ -215,23 +341,33 @@ $$
 
 ### Online Softmax：将全局归一化变成可合并的状态
 
-普通 Softmax。固定一个 batch、head 和 query，令 sᵢ 为该 query 对第 i 个可见 key 的注意力分数，pᵢ 为归一化后的权重。
+先固定一个 batch、head 和 query。令 sᵢ 为该 query 对第 i 个可见 key 的注意力分数，pᵢ 为归一化后的权重。Online Softmax 要在分块扫描时恢复的，就是下面这个全局权重。
 
 $$
-
-\begin{aligned} p_i &= \frac{\exp(s_i)}{\sum_j \exp(s_j)} \\[8pt] m &= \max_j s_j, \qquad p_i = \frac{\exp(s_i-m)}{\sum_j \exp(s_j-m)} \end{aligned}
+\begin{aligned}
+p_i &= \frac{\exp(s_i)}{\sum_j \exp(s_j)} \\
+m &= \max_j s_j, \qquad p_i = \frac{\exp(s_i-m)}{\sum_j \exp(s_j-m)}
+\end{aligned}
 $$
 
 求和沿 key 维进行。分子和分母同乘 exp(−m)，结果相同，并能避免指数上溢。掩码位置的权重为 0。下面的 Online Softmax 把跨所有可见 key 的归一化改成逐块更新。
 
-<figure class="asb-figure asb-figure--source">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Online Softmax 的跨块归一化状态更新"><img width="1120" height="470" src="/diagrams/online-softmax.svg" alt="Online Softmax 逐块遍历 KV Tile，并更新运行最大值、指数和与加权输出的原创矢量数据流图" loading="lazy" /></button>
-  <figcaption>Online Softmax：逐块扫描 KV 并维护归一化状态</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Online Softmax 的跨块归一化状态更新"><img width="760" height="319" src="../public/diagrams/online-softmax.svg" alt="Online Softmax 逐块遍历 KV Tile，并更新运行最大值、指数和与加权输出的原创矢量数据流图" loading="lazy" /></button></div>
+  <figcaption><div align="center">Online Softmax：逐块扫描 KV 并维护归一化状态</div></figcaption>
 </figure>
+</div>
 
 $$
-
-\begin{aligned} m' &= \max(m,\; \max s_j) \\[5pt] \alpha &= e^{m-m'} \\[5pt] p_j &= e^{s_j-m'} \\[5pt] \ell' &= \alpha\,\ell + \sum p_j \\[5pt] a' &= \alpha\,a + \sum_j p_j\,V_j \\[5pt] O &= \frac{a'}{\ell'} \end{aligned}
+\begin{aligned}
+m' &= \max(m,\enspace  \max s_j) \\
+\alpha &= e^{m-m'} \\
+p_j &= e^{s_j-m'} \\
+\ell' &= \alpha\enspace \ell + \sum p_j \\
+a' &= \alpha\enspace a + \sum_j p_j\enspace V_j \\
+O &= \frac{a'}{\ell'}
+\end{aligned}
 $$
 
 固定某个 query 行，设 key 块 j 的有效分数是 sⱼ、对应 value 是 Vⱼ。每行维护运行最大值 m、指数和 ℓ、未归一化的加权和 a，初始为 (−∞, 0, 0)。处理每个有效块时：
@@ -270,10 +406,12 @@ Q、K、V 按 tile 搬到片上，分数和概率就地消费，避免把完整 
 
 ### Ring Attention：K/V 分片轮转
 
-<figure class="asb-figure asb-figure--source">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：四 GPU Ring Attention 的 K/V 分片轮转"><img width="1080" height="430" src="/images/parallel/figure-5.svg" alt="四 GPU Ring Attention 中的 K/V 分片轮转" loading="lazy" /></button>
-  <figcaption>Context Parallelism 中的 Ring Attention 数据交换</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：四 GPU Ring Attention 的 K/V 分片轮转"><img width="680" height="271" src="../public/images/parallel/figure-5.svg" alt="四 GPU Ring Attention 中的 K/V 分片轮转" loading="lazy" /></button></div>
+  <figcaption><div align="center">Context Parallelism 中的 Ring Attention 数据交换</div></figcaption>
 </figure>
+</div>
 
 设 CP 组有 C 个 rank。rank r 保留本地 Qᵣ，大小是 [B, S / C, Nₕ, Dₕ]，并持有自己的 Kᵣ、Vᵣ。每轮用当前 K、V 块计算局部 Attention，同时把 K、V 转给环上的邻居并接收下一块。mask 决定哪些 query-key 对有效。各 rank 用前面的 Online Softmax 合并各块的贡献，计算结束时只产生自己 query 分片的输出。
 
@@ -286,7 +424,6 @@ Ring Attention 的思路是把 K/V 分片沿环传到需要计算的位置；另
 假设各 GPU 持有不同的 K/V 分片，而本次解码的 Query 可以在参与计算的设备上获得。GPU `r` 对其本地可见的 Key 计算三个统计量：局部最大值 `m_r`、以该最大值为基准的指数和 `l_r`，以及尚未归一化的加权向量 `a_r`。这是前文 Online Softmax 的同一套数学量。两组统计量 `A`、`B` 可以按以下公式合并：
 
 $$
-
 \begin{aligned}
 m &= \max(m_A,m_B) \\
 \ell &= e^{m_A-m}\ell_A + e^{m_B-m}\ell_B \\
@@ -297,10 +434,12 @@ $$
 
 这使得 Attention 结果能够按树形结构逐层归约：设备不必传输完整的历史 K/V，只需交换与当前 Query 对应的归约统计量（具体实现还需计入 Query 的分发等开销）。归约时仍需处理因果掩码、数值稳定性和全掩码行等情况。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图"><img width="1120" height="450" src="/diagrams/ring-vs-tree-attention.svg" alt="Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图" loading="lazy" /></button>
-  <figcaption>Ring 与 Tree Attention 的通信思路对比</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图"><img width="780" height="313" src="../public/diagrams/ring-vs-tree-attention.svg" alt="Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图" loading="lazy" /></button></div>
+  <figcaption><div align="center">Ring 与 Tree Attention 的通信思路对比</div></figcaption>
 </figure>
+</div>
 
 两者不能简单判断“哪个总是更快”：Ring Attention 的长序列训练 / prefill 路径与 Tree Attention 重点优化的长上下文 decode 路径并不完全相同，性能也受互连拓扑、序列长度、批大小和实现细节影响。
 
@@ -318,11 +457,32 @@ $$
 上面的 Tree Attention 是一种<strong>跨设备的精确 Attention 归约算法</strong>。在推测解码、多分支推理或 Agent RL 中，“Tree Attention”还可能指根据<strong>共享前缀 / 树状生成路径</strong>复用计算的技术，例如 [DeFT](https://arxiv.org/abs/2404.00242) 和 [AREAL-DTA](https://arxiv.org/abs/2602.00482)。后者的“Tree”来自输入序列的分叉关系，而不是 GPU 归约拓扑。两类算法不能混为一谈。
 :::
 
-| 方法 | 跨卡主要交换什么 | 适合从哪个角度理解 |
-| --- | --- | --- |
-| Ring Attention | K/V 分片 | 保留本地 Query，边接收 K/V 边算并累积 |
-| Tree Attention | Query 分发及每个 Query 的局部 Attention 统计量 | KV 留在持有它的 GPU，上层合并 Softmax 状态 |
-| Ulysses | 经 All-to-All 重排的序列 / Head 分片 | 先改变布局，再执行局部 Head Attention |
+<table align="center">
+<thead>
+<tr>
+<th>方法</th>
+<th>跨卡主要交换什么</th>
+<th>适合从哪个角度理解</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ring Attention</td>
+<td>K/V 分片</td>
+<td>保留本地 Query，边接收 K/V 边算并累积</td>
+</tr>
+<tr>
+<td>Tree Attention</td>
+<td>Query 分发及每个 Query 的局部 Attention 统计量</td>
+<td>KV 留在持有它的 GPU，上层合并 Softmax 状态</td>
+</tr>
+<tr>
+<td>Ulysses</td>
+<td>经 All-to-All 重排的序列 / Head 分片</td>
+<td>先改变布局，再执行局部 Head Attention</td>
+</tr>
+</tbody>
+</table>
 
 <strong>Ring Attention ≠ NCCL Ring AllReduce，Tree Attention ≠ NCCL Tree AllReduce。</strong> 前者是完成 Attention 的算法与数据依赖，后者是通信库实现集合操作时可能采用的拓扑 / 算法。通信库内部使用什么 Ring、Tree 或其他算法，不能直接从 Attention 名称反推。
 
@@ -336,13 +496,12 @@ $$
 
 ### TP AllReduce 的通信量示例
 
-在示例中，单个 Microbatch 的输出激活形状是 $[2,4096,4096]$，BF16 大小约为 <strong>64 MiB</strong>。使用 TP=2、且不启用 SP 的 Row Parallel 输出投影时，每个 Rank 各持有这个形状的部分和，因此需要归约后才能让两个 Rank 都获得完整结果。
+在示例中，单个 Microbatch 的输出激活形状是 $[2, 4096, 4096]$，BF16 大小约为 <strong>64 MiB</strong>。使用 TP=2、且不启用 SP 的 Row Parallel 输出投影时，每个 Rank 各持有这个形状的部分和，因此需要归约后才能让两个 Rank 都获得完整结果。
 
-对于理想化 Ring AllReduce、组大小 $R=2$、每 Rank 完整张量大小 $U=64\ \mathrm{MiB}$，单 Rank 发送量为：
+对于理想化 Ring AllReduce、组大小 $R=2$、每 Rank 完整张量大小 $U=64\enspace \mathrm{MiB}$，单 Rank 发送量为：
 
 $$
-
-2\frac{R-1}{R}U = 64\ \mathrm{MiB}.
+2\frac{R-1}{R}U = 64\enspace \mathrm{MiB}.
 $$
 
 接收量相同；真实时间还受到通信启动、链路拓扑、内核融合和重叠程度影响。这个公式不能直接代替端到端性能测量。
@@ -401,12 +560,32 @@ $$
 
 <div class="asb-table-kicker">FlashAttention 各版本的核心优化</div>
 
-| 版本 | 主要改变 |
-| --- | --- |
-| FA1 | IO 分块与在线归一化，降低 HBM 流量。 |
-| FA2 | 改善线程块和 warp 的工作分配，减少非矩阵乘操作。 |
-| FA3 | 面向 Hopper，利用 TMA 和 Tensor Core 异步流水，支持 FP8 路径。 |
-| FA4 | 面向 Blackwell，联合设计算法和流水，使用指数近似等手段缓解计算单元增长不均衡。 |
+<table align="center">
+<thead>
+<tr>
+<th>版本</th>
+<th>主要改变</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FA1</td>
+<td>IO 分块与在线归一化，降低 HBM 流量。</td>
+</tr>
+<tr>
+<td>FA2</td>
+<td>改善线程块和 warp 的工作分配，减少非矩阵乘操作。</td>
+</tr>
+<tr>
+<td>FA3</td>
+<td>面向 Hopper，利用 TMA 和 Tensor Core 异步流水，支持 FP8 路径。</td>
+</tr>
+<tr>
+<td>FA4</td>
+<td>面向 Blackwell，联合设计算法和流水，使用指数近似等手段缓解计算单元增长不均衡。</td>
+</tr>
+</tbody>
+</table>
 
 <strong>各版本的变化可归纳为：</strong>
 
@@ -430,10 +609,12 @@ MLA（Multi-head Latent Attention）使用低秩潜变量压缩 KV。以 DeepSee
 
 推理服务还需要解决另一个独立问题：历史 K/V 怎样存放、查找、复用并迁移，而不是只考虑一次 Attention 如何在 GPU 之间计算。
 
-<figure class="asb-figure asb-figure--source">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：PagedAttention 逻辑 KV 块到物理块的映射"><img width="1080" height="430" src="/images/parallel/figure-4.svg" alt="PagedAttention 中逻辑 KV 块与物理存储块的映射" loading="lazy" /></button>
-  <figcaption>PagedAttention 的 KV Cache 块映射</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：PagedAttention 逻辑 KV 块到物理块的映射"><img width="680" height="271" src="../public/images/parallel/figure-4.svg" alt="PagedAttention 中逻辑 KV 块与物理存储块的映射" loading="lazy" /></button></div>
+  <figcaption><div align="center">PagedAttention 的 KV Cache 块映射</div></figcaption>
 </figure>
+</div>
 
 PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块之间的映射</strong>，不是新的一种跨 GPU Attention 并行轴。若每个 KV block 容纳 J 个 token，逻辑位置 t 的块号是 floor(t/J)，块内偏移是 t mod J。块表把逻辑块号映射到物理块，物理块可不连续。请求增长时按需申请，支持前缀共享，减少碎片和预留浪费。每个有效 token 的 KV payload 由模型结构和精度决定。
 
@@ -441,11 +622,36 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 
 <div class="asb-table-kicker">KV Cache 相关系统对比</div>
 
-| 项目 | 是什么 | 层级 |
-| --- | --- | --- |
-| LMCache | 独立的 KV Cache 管理层，挂在 vLLM/SGLang 外面 | 引擎外置的"存储中间件" |
-| Mooncake | 以 KVCache 为中心的分离式推理架构（PD 分离 + 分布式缓存池） | 集群级架构 |
-| HiCache | SGLang 内置的三级缓存模块 | 引擎内部机制 |
+<table align="center">
+<thead>
+<tr>
+<th>项目</th>
+<th>是什么</th>
+<th>层级</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LMCache</td>
+<td>独立的 KV Cache 管理层，挂在 vLLM/SGLang 外面</td>
+<td>
+
+引擎外置的"存储中间件"
+
+</td>
+</tr>
+<tr>
+<td>Mooncake</td>
+<td>以 KVCache 为中心的分离式推理架构（PD 分离 + 分布式缓存池）</td>
+<td>集群级架构</td>
+</tr>
+<tr>
+<td>HiCache</td>
+<td>SGLang 内置的三级缓存模块</td>
+<td>引擎内部机制</td>
+</tr>
+</tbody>
+</table>
 
 <strong>LMCache：引擎外置的 KV Cache 管理层。</strong> 它关注 KV Cache 跨请求的复用、卸载和跨存储层迁移。常见层级包括 GPU HBM（活跃工作集）、CPU DRAM（热缓存）、本地 SSD / NVMe，以及远端存储。前缀复用、缓存卸载和 Prefill/Decode 间的传输是相关但不同的使用方式。
 
@@ -459,20 +665,69 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 
 <strong>NCCL 通信路径涉及的典型组件</strong>
 
-| 阶段 | 核心操作 | 备注 |
-| --- | --- | --- |
-| 初始化（建链） | 初始化通信域及连接资源 | 单节点通信路径取决于硬件互连，不一定使用 TCP |
-| 拓扑发现 | 发现 GPU 和网络互连拓扑 | NVLink、PCIe、InfiniBand 等 |
-| Ring/Tree 等通信组织 | 根据算法和拓扑组织通信关系 | 具体选择因规模与硬件而异 |
-| channel分配 | 数据切chunk，多路并行传 | 每个chunk走一个channel |
-| Proxy 线程 | 某些通信协议或网络路径需要 CPU 端 Proxy 协作 | 并非每个 Channel 都必然有独立线程 |
-| QP 建立 | RDMA 网络路径可能需要建立 Queue Pair | 单机 NVLink/PCIe 路径不一定涉及 QP |
-| 数据传输 | 通过选定协议与互连传输数据 | RDMA 只是可能的传输方式之一 |
+<table align="center">
+<thead>
+<tr>
+<th>阶段</th>
+<th>核心操作</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>初始化（建链）</td>
+<td>初始化通信域及连接资源</td>
+<td>单节点通信路径取决于硬件互连，不一定使用 TCP</td>
+</tr>
+<tr>
+<td>拓扑发现</td>
+<td>发现 GPU 和网络互连拓扑</td>
+<td>NVLink、PCIe、InfiniBand 等</td>
+</tr>
+<tr>
+<td>Ring/Tree 等通信组织</td>
+<td>根据算法和拓扑组织通信关系</td>
+<td>具体选择因规模与硬件而异</td>
+</tr>
+<tr>
+<td>channel分配</td>
+<td>数据切chunk，多路并行传</td>
+<td>每个chunk走一个channel</td>
+</tr>
+<tr>
+<td>Proxy 线程</td>
+<td>某些通信协议或网络路径需要 CPU 端 Proxy 协作</td>
+<td>并非每个 Channel 都必然有独立线程</td>
+</tr>
+<tr>
+<td>QP 建立</td>
+<td>RDMA 网络路径可能需要建立 Queue Pair</td>
+<td>单机 NVLink/PCIe 路径不一定涉及 QP</td>
+</tr>
+<tr>
+<td>数据传输</td>
+<td>通过选定协议与互连传输数据</td>
+<td>RDMA 只是可能的传输方式之一</td>
+</tr>
+</tbody>
+</table>
+
+#### 同样是 AllReduce，NCCL 怎么选算法？
+
+AllReduce 规定的是<strong>各卡把数据归约后都拿到结果</strong>。Ring 和 Tree 则是实现同一个操作的不同走法：Ring 让数据块沿环逐步归约和分发；Tree 让数据沿树汇总，再把结果向下分发。支持对应硬件和通信路径时，NVLS、NVLSTree 或 CollNet 也可能参与选择。
+
+NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。算法决定数据怎么在卡之间走（如 Ring、Tree）；协议决定数据怎么分块和传送（如 Simple、LL、LL128）。同一个 TP 组，两次 AllReduce 的消息大小不同，就可能选出不同的组合。小消息更在意启动和逐步通信的延迟，树形方案可能占优；大消息更在意有效带宽，环形方案可能占优。这不是固定规则，也没有一个适用于所有机器的切换阈值：参与的卡数、节点间链路和可用协议都会影响结果。
+
+`NCCL_ALGO` 和 `NCCL_PROTO` 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。
 
 ## 参考资料与进一步阅读
 
 [Megatron Core 并行指南](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/parallelism-guide.html) · [Megatron Core 上下文并行](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/context_parallel.html) · [Megatron Core MoE Dispatcher](https://docs.nvidia.com/megatron-core/developer-guide/latest/apidocs/core/core.transformer.moe.token_dispatcher.html)
 
+[早期 Megatron-LM](https://arxiv.org/abs/1909.08053) · [Megatron 的三维并行](https://arxiv.org/abs/2104.04473) · [Megatron 序列并行](https://arxiv.org/abs/2205.05198) · [DeepSpeed 流水线与三维并行](https://www.deepspeed.ai/tutorials/pipeline/) · [ZeRO](https://arxiv.org/abs/1910.02054)
+
 [GQA](https://arxiv.org/abs/2305.13245) · [DeepSeek-V2 与 MLA](https://arxiv.org/abs/2405.04434) · [FlashAttention](https://arxiv.org/abs/2205.14135) · [FA2](https://arxiv.org/abs/2307.08691) · [FA3](https://arxiv.org/abs/2407.08608) · [FA4](https://arxiv.org/abs/2603.05451)
 
 [PagedAttention](https://arxiv.org/abs/2309.06180) · [Ring Attention](https://arxiv.org/abs/2310.01889) · [DeepSpeed Ulysses](https://arxiv.org/abs/2309.14509)
+
+[NCCL 性能估算](https://github.com/NVIDIA/nccl/blob/master/docs/contrib/architecture/learning/en/math-and-performance.md) · [NCCL 环境变量](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-algo)

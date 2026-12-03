@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="194" viewBox="0 0 520 194" role="img" aria-labelledby="title desc">
+<title id="title">从整段 K 和 V 得到固定形状的 H</title>
+<desc id="desc">可见前缀的 K 为 N 乘 d_k，V 为 N 乘 d_v。K 转置乘 V 沿 N 个位置求和，得到 d_k 行、d_v 列的 H。</desc>
+<rect x="1" y="1" width="518" height="192" rx="12" fill="#fff" stroke="#d8dee8"/>
+<g font-family="system-ui, Noto Sans CJK SC, sans-serif" fill="#172033" text-anchor="middle">
+<text x="104" y="46" font-size="17" fill="#475569">N 个可见 token</text>
+<text x="104" y="86" font-size="21" font-weight="600">K：N × dₖ</text>
+<text x="104" y="125" font-size="21" font-weight="600">V：N × dᵥ</text>
+<text x="226" y="80" font-size="19" fill="#334155">KᵀV</text>
+<path d="M184 101h84m-9-7 9 7-9 7" fill="none" stroke="#52627c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="226" y="129" font-size="15" fill="#475569">沿 N 求和</text>
+<text x="351" y="45" font-size="18" fill="#475569">dᵥ 列（V）</text>
+<rect x="285" y="60" width="132" height="84" rx="4" fill="#fbe7eb" stroke="#934154" stroke-width="1.4"/>
+<path d="M311 60v84m80-84v84M285 85h132m-132 34h132" fill="none" stroke="#c77d8d"/>
+<g fill="#80384a" font-size="17">
+<text x="351" y="78">⋯</text><text x="299" y="108">⋮</text><text x="351" y="108">⋱</text><text x="404" y="108">⋮</text><text x="351" y="138">⋯</text>
+</g>
+<text x="470" y="108" font-size="18" fill="#475569">dₖ 行</text>
+<text x="470" y="132" font-size="17" fill="#475569">（K）</text>
+<text x="351" y="171" font-size="20" font-weight="700">H：dₖ × dᵥ</text>
+</g>
+</svg>

@@ -1,5 +1,5 @@
 ---
-title: Ray分布式计算框架
+title: Ray 分布式执行：任务调度、对象管理与 vLLM 推理
 description: 从 Task、Actor、ObjectRef 到 Raylet、GCS、Object Store，再到 Ray + vLLM 的分布式推理与故障排查。
 sidebar: false
 aside: right
@@ -10,9 +10,9 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
-  <h1 id="ray分布式计算框架" tabindex="-1">Ray分布式计算框架</h1>
-  <p class="asb-story-subtitle">从 Task、Actor、ObjectRef 到分布式推理资源编排</p>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
+  <h1 id="ray分布式计算框架" tabindex="-1">Ray 分布式执行：任务调度、对象管理与 vLLM 推理</h1>
+  <p class="asb-story-subtitle"><strong>从 Task、Actor、ObjectRef 到分布式推理资源编排</strong></p>
   <p class="asb-story-deck">将一个 Python 函数放到多台机器上执行，除了远程调用，还需要决定任务在哪里运行、结果在哪里保存、依赖如何传递，以及 Worker 失败以后怎样恢复。沿一组真实代码追踪 Ray 的分布式执行机制。</p>
 </div>
 
@@ -56,10 +56,12 @@ print(ray.get(counter.inc.remote()))  # 2
 
 Actor 通过远程方法操作自己的状态，适合模型 Worker、持续运行的服务或参数状态。<strong>状态持续存在不等于每个方法都可以并发执行</strong>：普通 Actor、异步 Actor 和并发组的执行语义不一样。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray Task Actor 生命周期图"><img width="960" height="495" src="/diagrams/ray-task-actor.svg" alt="Ray Task 一次执行与 Actor 有状态进程对比" /></button>
-  <figcaption>Task 与 Actor：一次性远程执行与持续维护状态的远程进程。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 630px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Ray Task Actor 生命周期图"><img width="630" height="325" src="../public/diagrams/ray-task-actor.svg" alt="Ray Task 一次执行与 Actor 有状态进程对比" /></button></div>
+  <figcaption><div align="center">Task 与 Actor：一次性远程执行与持续维护状态的远程进程。</div></figcaption>
 </figure>
+</div>
 
 ### ObjectRef 与任务依赖
 
@@ -79,36 +81,87 @@ print(ray.get(ref_b))  # 6
 
 顶层传入的 `ObjectRef` 可以建立执行依赖，消费者无需先在 Driver 上获取生产者的数据。Ray 会在依赖就绪后安排执行。在需要逐步获取完成结果时，`ray.wait(refs, num_returns=1)` 返回就绪与未就绪的 <strong>引用列表</strong>，不是直接返回数据对象。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray ObjectRef 数据依赖图"><img width="960" height="495" src="/diagrams/ray-object-dag.svg" alt="Ray 的任务数据依赖和 Object Store" loading="lazy" /></button>
-  <figcaption>传递 ObjectRef 描述依赖，真正的对象值可在其他 Worker 或节点上。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Ray ObjectRef 数据依赖图"><img width="670" height="345" src="../public/diagrams/ray-object-dag.svg" alt="Ray 的任务数据依赖和 Object Store" loading="lazy" /></button></div>
+  <figcaption><div align="center">传递 ObjectRef 描述依赖，真正的对象值可在其他 Worker 或节点上。</div></figcaption>
 </figure>
-
+</div>
 
 动态任务图既可以描述对象依赖，也可以记录任务调用关系和 Actor 状态顺序。三类边应分开理解：
 
-| 图中关系 | 表示什么 |
-| --- | --- |
-| 数据边（Data Edge） | 生产者生成对象，消费者读取该对象 |
-| 控制边（Control Edge） | 一个远程调用派生或提交另一个调用 |
-| 有状态边（Stateful Edge） | 同一个 Actor 连续方法调用间的状态依赖 |
+<table align="center">
+<thead>
+<tr>
+<th>图中关系</th>
+<th>表示什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>数据边（Data Edge）</td>
+<td>生产者生成对象，消费者读取该对象</td>
+</tr>
+<tr>
+<td>控制边（Control Edge）</td>
+<td>一个远程调用派生或提交另一个调用</td>
+</tr>
+<tr>
+<td>有状态边（Stateful Edge）</td>
+<td>同一个 Actor 连续方法调用间的状态依赖</td>
+</tr>
+</tbody>
+</table>
 
 数据对象、远程函数调用和 Actor 方法调用构成这种逻辑图的节点。Actor 方法的真实并发与顺序仍由 Actor 类型和配置决定，不能从示意关系推出所有调用都必须串行。
 
 ## 二、Ray 集群架构与分布式任务调度
 
-| 组件 | 主要负责 | 不应该误解成 |
-| --- | --- | --- |
-| Driver | 创建 Actor、提交任务、运行上层业务逻辑 | 执行所有远程计算的中央进程 |
-| Worker | 执行 Task 或 Actor 方法 | 永远具有相同的生命周期 |
-| Raylet | 本节点资源、Worker 管理和调度协作 | 只接受中央调度器指令的被动执行器 |
-| GCS（Global Control Service） | 节点、Actor、Placement Group 等集群级元数据 | 存放所有对象和 Tensor 的数据存储 |
-| Object Store | 缓存和共享部分 Ray 对象 | GCS 元数据服务 |
+沿用上节的远程任务：提交调用以后，Ray 要先确认依赖和资源是否就绪，再安排 Worker 执行。如果结果留在另一个节点，还要把数据送到消费者所在的位置。下面按这些工作看 Driver、Raylet、GCS 和对象存储的分工。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray GCS Raylet Object Store 架构图"><img width="960" height="495" src="/diagrams/ray-cluster-architecture.svg" alt="Ray 集群控制面、Raylet、Worker 与对象存储的关系" loading="lazy" /></button>
-  <figcaption>控制元数据、任务调度与实际对象传输属于不同层面。</figcaption>
+<table align="center">
+<thead>
+<tr>
+<th>组件</th>
+<th>主要负责</th>
+<th>不应该误解成</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Driver</td>
+<td>创建 Actor、提交任务、运行上层业务逻辑</td>
+<td>执行所有远程计算的中央进程</td>
+</tr>
+<tr>
+<td>Worker</td>
+<td>执行 Task 或 Actor 方法</td>
+<td>永远具有相同的生命周期</td>
+</tr>
+<tr>
+<td>Raylet</td>
+<td>本节点资源、Worker 管理和调度协作</td>
+<td>只接受中央调度器指令的被动执行器</td>
+</tr>
+<tr>
+<td>GCS（Global Control Service）</td>
+<td>节点、Actor、Placement Group 等集群级元数据</td>
+<td>存放所有对象和 Tensor 的数据存储</td>
+</tr>
+<tr>
+<td>Object Store</td>
+<td>缓存和共享部分 Ray 对象</td>
+<td>GCS 元数据服务</td>
+</tr>
+</tbody>
+</table>
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Ray GCS Raylet Object Store 架构图"><img width="760" height="392" src="../public/diagrams/ray-cluster-architecture.svg" alt="Ray 集群控制面、Raylet、Worker 与对象存储的关系" loading="lazy" /></button></div>
+  <figcaption><div align="center">控制元数据、任务调度与实际对象传输属于不同层面。</div></figcaption>
 </figure>
+</div>
 
 ### 节点级调度与资源放置
 
@@ -123,22 +176,28 @@ Ray 对资源的分配和执行地点的决定，不等于它同时负责业务�
 
 早期 Ray 资料常将架构分为应用层（Driver、Worker、Actor）与系统层（调度、对象存储、控制元数据）。其中“Local Scheduler → Global Scheduler”的两级调度图，描述的是早期设计；不能将它直接作为当前 Ray 每次提交任务的执行路径。
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 应用层系统层和全局控制存储架构"><img width="807" height="418" src="/images/figures/ray-distributed-framework-03.png" alt="早期 Ray 应用层系统层和全局控制存储架构" loading="lazy" /></button>
-  <figcaption>早期架构中的 Global Scheduler、Local Scheduler、Object Store 与 GCS。图中署名：CSDN @zhaojiew10。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 630px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 应用层系统层和全局控制存储架构"><img width="630" height="326" src="../public/images/figures/ray-distributed-framework-03.png" alt="早期 Ray 应用层系统层和全局控制存储架构" loading="lazy" /></button></div>
+  <figcaption><div align="center">早期架构中的 Global Scheduler、Local Scheduler、Object Store 与 GCS。图中署名：CSDN @zhaojiew10。</div></figcaption>
 </figure>
+</div>
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 任务提交调度与负载信息传播"><img width="961" height="446" src="/images/figures/ray-distributed-framework-04.png" alt="早期 Ray 任务提交调度与负载信息传播" loading="lazy" /></button>
-  <figcaption>黑色为任务提交、蓝色为调度、红色为负载信息；属于早期两级调度模型。图中署名：CSDN @zhaojiew10。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 670px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 任务提交调度与负载信息传播"><img width="670" height="311" src="../public/images/figures/ray-distributed-framework-04.png" alt="早期 Ray 任务提交调度与负载信息传播" loading="lazy" /></button></div>
+  <figcaption><div align="center">黑色为任务提交、蓝色为调度、红色为负载信息；属于早期两级调度模型。图中署名：CSDN @zhaojiew10。</div></figcaption>
 </figure>
+</div>
 
 下面以 a 在 N1、b 在 N2 为例，展示远程加法涉及的任务放置、依赖对象定位、跨节点传输和结果返回。图中的全局调度及 GCS 对象表细节同样属于早期模型；现代实现应按 Raylet 调度、对象所有权与当前对象传输协议阅读。
 
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 跨节点 add remote 和 ray get 示例"><img width="1243" height="577" src="/images/figures/ray-distributed-framework-05.png" alt="早期 Ray 跨节点 add remote 和 ray get 示例" loading="lazy" /></button>
-  <figcaption>远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10；当前调度机制参见 <a href="https://docs.ray.io/en/latest/ray-core/scheduling/index.html">Ray Scheduling</a>。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 710px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 跨节点 add remote 和 ray get 示例"><img width="710" height="330" src="../public/images/figures/ray-distributed-framework-05.png" alt="早期 Ray 跨节点 add remote 和 ray get 示例" loading="lazy" /></button></div>
+  <figcaption><div align="center">远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10；当前调度机制参见 <a href="https://docs.ray.io/en/latest/ray-core/scheduling/index.html">Ray Scheduling</a>。</div></figcaption>
 </figure>
+</div>
 
 ## 三、对象生命周期与故障恢复
 
@@ -158,10 +217,12 @@ GCS 主要管理集群级控制信息，而非保存全部对象数据或提供�
 
 <strong>Ray 管理 Worker 的分布式创建与资源放置；vLLM 负责模型加载、执行引擎、TP/PP 策略和所需 GPU 通信的初始化。</strong> GCS 并不参与执行模型的 NCCL AllReduce。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 Ray vLLM 资源管理示意"><img width="960" height="495" src="/diagrams/ray-vllm-boundary.svg" alt="Ray 负责 GPU Worker 放置，vLLM 负责模型执行和 NCCL 通信" loading="lazy" /></button>
-  <figcaption>Ray 解决 Worker 放在哪里，vLLM 解决 GPU Worker 如何协作计算。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 690px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Ray vLLM 资源管理示意"><img width="690" height="356" src="../public/diagrams/ray-vllm-boundary.svg" alt="Ray 负责 GPU Worker 放置，vLLM 负责模型执行和 NCCL 通信" loading="lazy" /></button></div>
+  <figcaption><div align="center">Ray 解决 Worker 放在哪里，vLLM 解决 GPU Worker 如何协作计算。</div></figcaption>
 </figure>
+</div>
 
 ### 双节点张量并行部署示例
 
@@ -194,14 +255,47 @@ Ray Actor 启动成功，不等于 NCCL 一定可用。vLLM 也存在不使用 R
 
 Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。排查分布式问题时，应先根据故障现象确定所在层级，再选择相应的日志、资源状态或性能指标。
 
-| 故障现象 | 首先观察 | 后续排查 |
-| --- | --- | --- |
-| Worker 节点未加入 | Cluster / 节点状态 | 网络、Head 地址、Ray 版本与启动日志 |
-| 请求 GPU 后始终 Pending | Cluster 资源、Placement Group | 资源总量及放置约束 |
-| Actor 创建或运行失败 | Actors + Logs | Actor 异常栈、模型加载与环境 |
-| 推理吞吐低，GPU 利用率低 | Metrics + 业务指标 | 负载、等待、并行策略及内核 |
-| 跨节点 GPU 通信失败 | Logs、节点网络状态 | NCCL、网络设备和端口 |
-| Ray 控制服务异常 | Ray 系统日志 | GCS、Dashboard / Agent 与节点服务 |
+<table align="center">
+<thead>
+<tr>
+<th>故障现象</th>
+<th>首先观察</th>
+<th>后续排查</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Worker 节点未加入</td>
+<td>Cluster / 节点状态</td>
+<td>网络、Head 地址、Ray 版本与启动日志</td>
+</tr>
+<tr>
+<td>请求 GPU 后始终 Pending</td>
+<td>Cluster 资源、Placement Group</td>
+<td>资源总量及放置约束</td>
+</tr>
+<tr>
+<td>Actor 创建或运行失败</td>
+<td>Actors + Logs</td>
+<td>Actor 异常栈、模型加载与环境</td>
+</tr>
+<tr>
+<td>推理吞吐低，GPU 利用率低</td>
+<td>Metrics + 业务指标</td>
+<td>负载、等待、并行策略及内核</td>
+</tr>
+<tr>
+<td>跨节点 GPU 通信失败</td>
+<td>Logs、节点网络状态</td>
+<td>NCCL、网络设备和端口</td>
+</tr>
+<tr>
+<td>Ray 控制服务异常</td>
+<td>Ray 系统日志</td>
+<td>GCS、Dashboard / Agent 与节点服务</td>
+</tr>
+</tbody>
+</table>
 
 ### vLLM Worker 启动异常的排查流程
 

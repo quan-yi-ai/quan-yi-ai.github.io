@@ -10,29 +10,30 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="sglang-startup-logs" tabindex="-1">SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache</h1>
-  <p class="asb-story-subtitle">用一份真实启动日志理解推理服务的资源与执行初始化</p>
-  <p class="asb-story-deck">模型加载为什么只花很短时间，CUDA Graph 却要逐个捕获不同形状？KV Cache 的预留容量如何影响可接纳请求？当 Hugging Face 连接失败时，哪些错误应当阻止启动，哪些只影响可选配置？沿同一份启动记录逐段分析。</p>
+  <p class="asb-story-subtitle"><strong>用一份真实启动日志理解推理服务的资源与执行初始化</strong></p>
 </div>
 
-本文分析一份具体的启动记录：2026 年 9 月 8 日，单张 <strong>RTX 5090（32 GB）</strong> 上启动 <strong>Qwen/Qwen3-0.6B</strong>，使用的命令为：
+SGLang 加载权重之后，还要为请求分配 KV Cache、捕获 CUDA Graph 并启动调度器。下面沿 2026 年 9 月 8 日的一份单卡日志，看这些步骤怎样反映在启动时间和显存占用上。环境是 <strong>RTX 5090（32 GB）</strong> 和 <strong>Qwen/Qwen3-0.6B</strong>。
 
 ```bash
 sglang serve --model-path Qwen/Qwen3-0.6B \
   --host 0.0.0.0 --port 30000
 ```
 
-日志数值属于这一台设备、这一模型和当时的软件配置，<strong>不是所有 SGLang 版本的固定默认值</strong>。以下会区分日志中明确出现的事实与基于推理框架机制的解释，避免将一次运行记录误当成普遍结论。
+下文的耗时与显存数字以这次运行的设备、模型和软件配置为准。
 
 ## 一、从启动过程看 SGLang 的主要工作
 
 启动不仅是加载一份模型权重，还包括解析配置、创建 Worker、初始化分布式上下文、分配 KV Cache、执行 Graph Capture、初始化调度和 HTTP 接口。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 启动阶段图"><img width="960" height="575" src="/diagrams/sglang-startup-stages.svg" alt="SGLang 配置、Distributed、权重、KV Cache、CUDA Graph 和 HTTP 服务初始化" /></button>
-  <figcaption>启动阶段之间存在依赖，但细节和顺序受版本、执行后端与功能开关影响。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 730px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 启动阶段图"><img width="730" height="437" src="../public/diagrams/sglang-startup-stages.svg" alt="SGLang 配置、Distributed、权重、KV Cache、CUDA Graph 和 HTTP 服务初始化" /></button></div>
+  <figcaption><div align="center">启动阶段之间存在依赖，但细节和顺序受版本、执行后端与功能开关影响。</div></figcaption>
 </figure>
+</div>
 
 可以粗略将运行时职责分为三部分：Tokenizer Manager 处理请求进入和 Token 编解码等工作；Scheduler 负责请求调度、Batch 与相关模型执行管理；Detokenizer Manager 负责生成结果的解码与输出。并不是每个日志行都能直接对应一个独立的 OS 进程或一个固定组件。
 
@@ -50,13 +51,62 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 本次日志中有以下参数：
 
-| 参数 | 日志中的值 | 影响 |
-| --- | --- | --- |
-| `mem_fraction_static` | 0.874 | 控制部分静态显存预留的资源预算 |
-| `context_len` | 40960 | 模型配置与运行时约束下的上下文长度 |
-| `chunked_prefill_size` | 2048 | Chunked Prefill 切分规模 |
-| `max_running_requests` | 3001 | 调度层的配置上限，不等于 GPU 真能同时容纳这么多长请求 |
-| `schedule_policy` | fcfs | 采用的请求调度策略 |
+<table align="center">
+<thead>
+<tr>
+<th>参数</th>
+<th>日志中的值</th>
+<th>影响</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+
+`mem_fraction_static`
+
+</td>
+<td>0.874</td>
+<td>控制部分静态显存预留的资源预算</td>
+</tr>
+<tr>
+<td>
+
+`context_len`
+
+</td>
+<td>40960</td>
+<td>模型配置与运行时约束下的上下文长度</td>
+</tr>
+<tr>
+<td>
+
+`chunked_prefill_size`
+
+</td>
+<td>2048</td>
+<td>Chunked Prefill 切分规模</td>
+</tr>
+<tr>
+<td>
+
+`max_running_requests`
+
+</td>
+<td>3001</td>
+<td>调度层的配置上限，不等于 GPU 真能同时容纳这么多长请求</td>
+</tr>
+<tr>
+<td>
+
+`schedule_policy`
+
+</td>
+<td>fcfs</td>
+<td>采用的请求调度策略</td>
+</tr>
+</tbody>
+</table>
 
 启动时还检测到了模型对应的 Reasoning / Tool Parser 配置，使后续服务能够处理适当的生成与解析语义。
 
@@ -88,7 +138,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 ## 四、KV Cache 分配：为什么它比模型权重更占显存？
 
-这次启动中最醒目的两个数值来自 KV Cache：
+先把权重与 KV Cache 分开看。权重随模型加载，KV Cache 则由运行时按显存预算预留，用于保存请求的历史信息。这次启动的分配日志如下：
 
 ```text
 [20:51:35] KV Cache is allocated.
@@ -99,14 +149,16 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 也就是说，日志记录的 K 与 V Cache 各约 <strong>12.82 GB</strong>，合计约 <strong>25.64 GB</strong>；与权重的 1.18 GB 相比，KV Cache 占了明显更大的显存比例。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 显存账本"><img width="960" height="425" src="/diagrams/sglang-gpu-budget.svg" alt="日志中模型权重、KV Cache K/V 和其他显存资源的占用关系" loading="lazy" /></button>
-  <figcaption>数字来自这次 RTX 5090 启动记录，不是 SGLang 通用的显存划分比例。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 630px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 SGLang 显存账本"><img width="630" height="279" src="../public/diagrams/sglang-gpu-budget.svg" alt="日志中模型权重、KV Cache K/V 和其他显存资源的占用关系" loading="lazy" /></button></div>
+  <figcaption><div align="center">数字来自这次 RTX 5090 启动记录，不是 SGLang 通用的显存划分比例。</div></figcaption>
 </figure>
+</div>
 
 ### 240120 个 Token 等于 240120 个并发请求吗？
 
-<strong>不是。</strong> `#tokens: 240120` 表示这份 KV Cache 的 Token 容量量级；一个请求可能占用上千 Token，多个请求还有不同长度的历史上下文、前缀缓存共享及临时工作区开销。能够同时运行多少请求，受每请求 KV 占用、模型结构、调度策略和剩余显存共同制约。
+`#tokens: 240120` 记录的是 KV Cache 可容纳的 token 数。比如请求的历史有上千个 token，就会占用相应的缓存位置；共享前缀时，一部分位置又可以被多个请求复用。实际并发还要看请求长度、调度上限和运行所需的显存。
 
 同理，`max_running_requests=3001` 是调度配置上限，不等于 3001 条请求都能在内存和算力条件下同时执行。
 
@@ -176,14 +228,51 @@ export HF_HUB_OFFLINE=1
 
 ## 八、看到这些日志时，应该怎么判断？
 
-| 日志现象 | 优先检查 | 不应立刻下的结论 |
-| --- | --- | --- |
-| Attention Backend 自动选择 | 实际设备与后端支持 | 所有版本都使用相同 Backend |
-| `lm_head.weight` 缺失提示 | 是否 Shared / Tied Weights | 任何缺失权重都可忽略 |
-| KV Cache 容量较大 | KV Token 数、剩余显存 | 请求并发数必然等于 Cache Token 数 |
-| CUDA Graph Capture 较慢 | Captured Shapes / Warmup 配置 | 所有模型启动都会同样慢 |
-| HF 网络请求超时 | 本地缓存完整性和离线配置 | 模型本体一定损坏 |
-| HTTP Server 已监听 | 模型执行健康检查 | 服务已经能正确处理所有推理请求 |
+<table align="center">
+<thead>
+<tr>
+<th>日志现象</th>
+<th>优先检查</th>
+<th>不应立刻下的结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Attention Backend 自动选择</td>
+<td>实际设备与后端支持</td>
+<td>所有版本都使用相同 Backend</td>
+</tr>
+<tr>
+<td>
+
+`lm_head.weight` 缺失提示
+
+</td>
+<td>是否 Shared / Tied Weights</td>
+<td>任何缺失权重都可忽略</td>
+</tr>
+<tr>
+<td>KV Cache 容量较大</td>
+<td>KV Token 数、剩余显存</td>
+<td>请求并发数必然等于 Cache Token 数</td>
+</tr>
+<tr>
+<td>CUDA Graph Capture 较慢</td>
+<td>Captured Shapes / Warmup 配置</td>
+<td>所有模型启动都会同样慢</td>
+</tr>
+<tr>
+<td>HF 网络请求超时</td>
+<td>本地缓存完整性和离线配置</td>
+<td>模型本体一定损坏</td>
+</tr>
+<tr>
+<td>HTTP Server 已监听</td>
+<td>模型执行健康检查</td>
+<td>服务已经能正确处理所有推理请求</td>
+</tr>
+</tbody>
+</table>
 
 ## 九、总结：把日志当作资源与状态转换的证据
 

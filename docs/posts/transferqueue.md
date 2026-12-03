@@ -1,5 +1,5 @@
 ---
-title: TransferQueue
+title: TransferQueue：RL 训推分离中的样本读写
 description: 从一条 RL 经验样本的写入、状态更新到微批消费，理解 TransferQueue 的控制面、数据面、异步编排和跨节点存储路径。
 sidebar: false
 aside: right
@@ -10,13 +10,13 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
-  <h1 id="transferqueue" tabindex="-1">TransferQueue</h1>
-  <p class="asb-story-subtitle">从一条经验样本出发，拆解 RL 流式数据系统</p>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
+  <h1 id="transferqueue" tabindex="-1">TransferQueue：RL 训推分离中的样本读写</h1>
+  <p class="asb-story-subtitle"><strong>从一条经验样本出发，拆解 RL 流式数据系统</strong></p>
   <p class="asb-story-deck">在 Rollout、Reward 与 Trainer 分开运行时，谁负责决定哪些样本已经就绪、由谁消费，又怎样把真实 Tensor 高效地送到下一个任务？从控制面与数据面的分工理解 TransferQueue。</p>
 </div>
 
-TransferQueue 解决的不只是“把 Tensor 从 A 传到 B”的问题。它还需要知道一个样本的哪些字段已经被生产、哪个任务准备消费、怎样组织 Microbatch，以及数据存放在哪个 StorageUnit 上。理解这些职责，才能把它与普通消息队列、显存卸载工具和底层 RDMA 传输区分开。
+假设 Rollout 已经写入回答，但 Reward 还没写入分数。只需要回答来做打分的任务可以读取它，训练任务却可能还要等待分数和 Logprobs。TransferQueue 跟踪这些字段的就绪状态，并把选中样本的数据送给提出请求的任务。
 
 本文先解释训推分离产生的数据需求，再沿 Controller → Metadata → StorageManager → Storage Backend 的路径理解完整的样本生命周期，最后讨论异步策略版本、存储后端与性能验证。
 
@@ -39,48 +39,54 @@ TransferQueue 解决的不只是“把 Tensor 从 A 传到 B”的问题。它�
 
 因此，系统需要明确三类职责：谁维护全局样本状态、谁决定哪个任务消费哪些样本、谁负责传输真实 Tensor。TransferQueue 正是在这些边界上提供统一的数据管理机制。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段"><img width="960" height="610" src="/diagrams/tq-figure-1.svg" alt="Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段" loading="lazy" /></button>
-  <figcaption>计算任务与数据系统解耦：生产者写入样本，消费者按字段就绪状态读取</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段"><img width="720" height="458" src="../public/diagrams/tq-figure-1.svg" alt="Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段" loading="lazy" /></button></div>
+  <figcaption><div align="center">计算任务与数据系统解耦：生产者写入样本，消费者按字段就绪状态读取</div></figcaption>
 </figure>
+</div>
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="1407" height="1226" src="/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button>
-  <figcaption>TransferQueue 在生产端与消费端之间动态重组数据流。图中署名：知乎 @小波基；来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">TransferQueue 介绍</a>。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 720px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="720" height="627" src="../public/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button></div>
+  <figcaption><div align="center">TransferQueue 在生产端与消费端之间动态重组数据流。图中署名：知乎 @小波基；来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">TransferQueue 介绍</a>。</div></figcaption>
 </figure>
+</div>
 
 ## 二、TransferQueue 的控制面与数据面
 
 TransferQueue 将<strong>控制面</strong>与<strong>数据面</strong>分离。控制面由 Controller 跟踪分区、样本索引、各字段的生产/消费状态与 Batch 选择；数据面由 StorageManager 与 StorageUnit 承载字段的存储、读取和传输。Ray 可以承担进程启动、发现等基础设施职责，但频繁的数据读写不等于每次都经过 Ray 对象传输。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="886" height="542" src="/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button>
-  <figcaption>Actor、Reference、Reward、Rollout Controller 与 StorageUnit 的交互。图中虚线与实线区分控制与数据关系。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 660px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="660" height="404" src="../public/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button></div>
+  <figcaption><div align="center">Actor、Reference、Reward、Rollout Controller 与 StorageUnit 的交互。图中虚线与实线区分控制与数据关系。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
 </figure>
-
+</div>
 
 ### 样本索引、字段就绪与消费状态
 
 把一个 Global Batch 看成一张逻辑表：<strong>行是样本索引，列是 Prompt、Response、Reward、Logprobs 等字段</strong>。不同任务接力生产字段，Controller 维护相应状态；真实字段值存放在数据面，而不是把所有 Tensor 都塞进 Metadata。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：四个样本的字段就绪和消费状态矩阵"><img width="960" height="500" src="/diagrams/tq-sample-lifecycle.svg" alt="四个样本的字段就绪和消费状态矩阵" loading="lazy" /></button>
-  <figcaption>按样本和字段组织的就绪状态示例（非运行时截图）</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：四个样本的字段就绪和消费状态矩阵"><img width="650" height="339" src="../public/diagrams/tq-sample-lifecycle.svg" alt="四个样本的字段就绪和消费状态矩阵" loading="lazy" /></button></div>
+  <figcaption><div align="center">按样本和字段组织的就绪状态示例（非运行时截图）</div></figcaption>
 </figure>
+</div>
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="1440" height="910" src="/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button>
-  <figcaption>字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="760" height="480" src="../public/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button></div>
+  <figcaption><div align="center">字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
 </figure>
+</div>
 
 例如，某 Trainer 要求字段 `response`、`reward` 和 `logprobs`，那么仅有 Prompt 或 Response 的样本都不能直接满足该请求。<strong>Ready 不是一个笼统的“样本完成”布尔值，而要结合请求字段和消费任务判断。</strong> 消费状态也需要区分 Task，不能把一个任务消费过直接理解成所有下游任务都不可再读。
 
 ## 三、PUT / GET 请求的完整执行路径
 
-这是理解 TransferQueue 最重要的一节。下面基于项目现有的 [TransferQueueClient](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)、[Python Controller](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py) 和 [AsyncSimpleStorageManager](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py) 路径，展示基本的调用关系；省略异常恢复、字段链接、定制解析器和不同后端的分支。
+沿用回答与奖励分开产出的例子。本节先追踪生产方怎样写字段、更新就绪状态，再看训练方怎样按要求选出样本并取回数据。调用路径对应 [TransferQueueClient](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)、[Python Controller](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py) 和 [AsyncSimpleStorageManager](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py)，聚焦正常读写流程。
 
 ### PUT：索引分配、字段存储与状态更新
 
@@ -109,29 +115,88 @@ if meta.size:
 
 对应的核心源码职责：
 
-| 代码入口 | 关键职责 |
-| --- | --- |
-| [`TransferQueueClient.async_get_meta`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py#L243) | 向 Controller 发送 `GET_META` ZMQ 请求并接收 `BatchMeta` |
-| [`TransferQueueController.get_meta`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py#L1413) | `fetch` 时筛选字段已 Ready 且未被当前任务消费的索引，运行 Sampler 并生成 Metadata |
-| [`TransferQueueClient.async_get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py#L566) | 根据 `BatchMeta` 调用 `storage_manager.get_data()` |
-| [`AsyncSimpleStorageManager.get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py#L816) | 路由到 StorageUnit，处理字段读取与返回数据组装 |
-| [`StorageUnitData.get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py#L220) | 按字段名和 Global Index 读取对应数据 |
+<table align="center">
+<thead>
+<tr>
+<th>代码入口</th>
+<th>关键职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+
+[`TransferQueueClient.async_get_meta`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py#L243)
+
+</td>
+<td>
+
+向 Controller 发送 `GET_META` ZMQ 请求并接收 `BatchMeta`
+
+</td>
+</tr>
+<tr>
+<td>
+
+[`TransferQueueController.get_meta`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py#L1413)
+
+</td>
+<td>
+
+`fetch` 时筛选字段已 Ready 且未被当前任务消费的索引，运行 Sampler 并生成 Metadata
+
+</td>
+</tr>
+<tr>
+<td>
+
+[`TransferQueueClient.async_get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py#L566)
+
+</td>
+<td>
+
+根据 `BatchMeta` 调用 `storage_manager.get_data()`
+
+</td>
+</tr>
+<tr>
+<td>
+
+[`AsyncSimpleStorageManager.get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py#L816)
+
+</td>
+<td>路由到 StorageUnit，处理字段读取与返回数据组装</td>
+</tr>
+<tr>
+<td>
+
+[`StorageUnitData.get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py#L220)
+
+</td>
+<td>按字段名和 Global Index 读取对应数据</td>
+</tr>
+</tbody>
+</table>
 
 如果尚未凑齐请求的 Batch，`fetch` 在一般情况下可能返回空 `BatchMeta`，等待后续生产者完成写入；并不是每次请求都会立即收到可训练的 Microbatch。不同 Sampler 还可能有缓存结果或可变大小 Batch 的行为。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图"><img width="960" height="500" src="/diagrams/tq-put-get-sequence.svg" alt="Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图" loading="lazy" /></button>
-  <figcaption>先取 Metadata，再取 Payload；写入同样区分索引状态与实际字段的传输</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图"><img width="760" height="396" src="../public/diagrams/tq-put-get-sequence.svg" alt="Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图" loading="lazy" /></button></div>
+  <figcaption><div align="center">先取 Metadata，再取 Payload；写入同样区分索引状态与实际字段的传输</div></figcaption>
 </figure>
+</div>
 
 ### 多 StorageUnit 路由与结果顺序恢复
 
 假设一次 GET 请求的 Global Index 顺序是 `[12, 7, 4, 9]`。使用两个 SimpleStorageUnit 且按 `global_index % 2` 路由：SU0 接收 `[12, 4]`，SU1 接收 `[7, 9]`。数据可能先后从不同 Unit 返回，但消费者预期的 Batch 顺序仍是 `[12, 7, 4, 9]`。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装"><img width="960" height="500" src="/diagrams/tq-storage-routing.svg" alt="Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装" loading="lazy" /></button>
-  <figcaption>示例使用两个 Unit，演示按索引路由和输出位置恢复；不是固定的物理集群拓扑</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装"><img width="670" height="349" src="../public/diagrams/tq-storage-routing.svg" alt="Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装" loading="lazy" /></button></div>
+  <figcaption><div align="center">示例使用两个 Unit，演示按索引路由和输出位置恢复；不是固定的物理集群拓扑</div></figcaption>
 </figure>
+</div>
 
 这段逻辑在 [`_group_by_hash`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py#L291) 中明确可见：一边记录各 Unit 需要的 `global_indexes`，一边保留它们在原 Batch 的 `batch_positions`。<strong>并发读写不仅要搬对数据，还要把它放回正确位置。</strong>
 
@@ -139,10 +204,12 @@ if meta.size:
 
 有了样本索引、字段就绪状态和按需读取机制，就可以让不同阶段的计算任务按自身进度推进，而不要求每次都由上游直接调用下游 RPC。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：从 Prompt 到 Rollout Reward Trainer 的 DataFlow"><img width="960" height="710" src="/diagrams/tq-figure-4.svg" alt="从 Prompt 到 Rollout Reward Trainer 的 DataFlow" loading="lazy" /></button>
-  <figcaption>字段就绪驱动任务消费，但 Iteration 边界仍由上层管理</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：从 Prompt 到 Rollout Reward Trainer 的 DataFlow"><img width="700" height="518" src="../public/diagrams/tq-figure-4.svg" alt="从 Prompt 到 Rollout Reward Trainer 的 DataFlow" loading="lazy" /></button></div>
+  <figcaption><div align="center">字段就绪驱动任务消费，但 Iteration 边界仍由上层管理</div></figcaption>
 </figure>
+</div>
 
 以一个 Global Batch 的生命周期为例：
 
@@ -153,11 +220,12 @@ if meta.size:
 
 对训练侧，可以把上述读取逻辑进一步包装成 DataLoader / Iterator，让模型训练代码关注 Batch，而不必直接了解 Controller 与 StorageUnit 的通信协议。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：传统工作流与 TransferQueue 流式 DataLoader 的重叠"><img width="916" height="558" src="/images/figures/transferqueue-05.png" alt="传统工作流与 TransferQueue 流式 DataLoader 的重叠" loading="lazy" /></button>
-  <figcaption>按字段就绪推进不同阶段，提供流水线重叠机会。横轴与箭头为机制示意，图中的 End-to-End Benefit 不是本文设备上的实测值。来源：<a href="https://zhuanlan.zhihu.com/p/1933259599953232589">知乎 @小波基 · 算法编排</a>。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 735px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：传统工作流与 TransferQueue 流式 DataLoader 的重叠"><img width="735" height="448" src="../public/images/figures/transferqueue-05.png" alt="传统工作流与 TransferQueue 流式 DataLoader 的重叠" loading="lazy" /></button></div>
+  <figcaption><div align="center">按字段就绪推进不同阶段，提供流水线重叠机会。横轴与箭头为机制示意，图中的 End-to-End Benefit 不是本文设备上的实测值。来源：<a href="https://zhuanlan.zhihu.com/p/1933259599953232589">知乎 @小波基 · 算法编排</a>。</div></figcaption>
 </figure>
+</div>
 
 ### 策略版本与一步异步约束
 
@@ -173,10 +241,12 @@ Response 长度不同会造成每个 DP Worker 的 Token 工作量不同。合�
 
 完成 Batch 选择之后，下一问题是<strong>真实 Tensor 存放在哪里、怎么跨节点交付</strong>。StorageManager 把上层请求与不同 Backend 分开，数据面并不是 Controller 内部的一个普通 Python List。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：StorageManager 对多个 Backend 暴露统一数据操作"><img width="960" height="480" src="/diagrams/tq-figure-7.svg" alt="StorageManager 对多个 Backend 暴露统一数据操作" loading="lazy" /></button>
-  <figcaption>相同逻辑数据请求可以交由不同后端处理，但它们的内存与网络路径不同</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：StorageManager 对多个 Backend 暴露统一数据操作"><img width="620" height="310" src="../public/diagrams/tq-figure-7.svg" alt="StorageManager 对多个 Backend 暴露统一数据操作" loading="lazy" /></button></div>
+  <figcaption><div align="center">相同逻辑数据请求可以交由不同后端处理，但它们的内存与网络路径不同</div></figcaption>
 </figure>
+</div>
 
 ### SimpleStorage 的索引存储与访问
 
@@ -212,44 +282,139 @@ backend:
 
 上述配置用于说明关键参数，并非完整部署文件。MooncakeStore 的实际传输协议以配置为准：启用该后端不意味着必然使用 RDMA，GPUDirect RDMA 还依赖受支持的 GPU、NIC、驱动与初始化条件。
 
-
-<figure class="asb-figure">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：SimpleStorage 与 MooncakeStore 的存储和传输路径"><img width="960" height="610" src="/diagrams/tq-backend-paths.svg" alt="SimpleStorage 与 MooncakeStore 的存储和传输路径" loading="lazy" /></button>
-  <figcaption>基础 CPU 内存路径与可配置的分层 KV / TCP / RDMA 路径；实际拷贝与 Staging 由后端、字段和配置决定。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：SimpleStorage 与 MooncakeStore 的存储和传输路径"><img width="740" height="470" src="../public/diagrams/tq-backend-paths.svg" alt="SimpleStorage 与 MooncakeStore 的存储和传输路径" loading="lazy" /></button></div>
+  <figcaption><div align="center">基础 CPU 内存路径与可配置的分层 KV / TCP / RDMA 路径；实际拷贝与 Staging 由后端、字段和配置决定。</div></figcaption>
 </figure>
+</div>
 
 ### 存储后端的选型维度
 
 <div class="asb-table-kicker">SimpleStorage 与 MooncakeStore 对比</div>
 
-| 评估项 | SimpleStorage | MooncakeStore |
-| --- | --- | --- |
-| 核心定位 | 易使用的 CPU 内存存储后端 | 支持分层存储和可配置网络传输的 KV 后端 |
-| 网络路径 | 原有实现以 ZMQ 为主 | 可根据配置选择 TCP / RDMA |
-| 部署前提 | 相对较少的外部依赖 | 需要额外组件、元信息服务与内存段配置 |
-| 重点核对 | CPU 拷贝、序列化、网络瓶颈 | RDMA/GDR 是否真的启用、注册与缓冲区开销 |
-| 性能结论 | 需结合实测 | 不能仅凭后端名称断言一定更快 |
+<table align="center">
+<thead>
+<tr>
+<th>评估项</th>
+<th>SimpleStorage</th>
+<th>MooncakeStore</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>核心定位</td>
+<td>易使用的 CPU 内存存储后端</td>
+<td>支持分层存储和可配置网络传输的 KV 后端</td>
+</tr>
+<tr>
+<td>网络路径</td>
+<td>原有实现以 ZMQ 为主</td>
+<td>可根据配置选择 TCP / RDMA</td>
+</tr>
+<tr>
+<td>部署前提</td>
+<td>相对较少的外部依赖</td>
+<td>需要额外组件、元信息服务与内存段配置</td>
+</tr>
+<tr>
+<td>重点核对</td>
+<td>CPU 拷贝、序列化、网络瓶颈</td>
+<td>RDMA/GDR 是否真的启用、注册与缓冲区开销</td>
+</tr>
+<tr>
+<td>性能结论</td>
+<td>需结合实测</td>
+<td>不能仅凭后端名称断言一定更快</td>
+</tr>
+</tbody>
+</table>
 
 
 选择后端不能仅看“是否支持 RDMA”。需要结合真实的字段类型、单次 Payload 大小、并发量、网络资源、部署维护成本和训练端的等待时间。
+
+### 样本存储与模型显存管理的区别
+
+<div class="asb-table-kicker">样本存储与显存卸载对比</div>
+
+<table align="center">
+<thead>
+<tr>
+<th>对象</th>
+<th>TransferQueue Storage Backend</th>
+<th>TMS / Selective Offload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>管理内容</td>
+<td>Prompt、Response、Reward、Logprobs 等经验样本字段</td>
+<td>模型参数或其他参与训练/推理的 GPU 内存占用</td>
+</tr>
+<tr>
+<td>主要目标</td>
+<td>解耦生产者与消费者，提供可靠的数据存储、调度与传输</td>
+<td>控制模型内存驻留，支持训推切换或资源复用</td>
+</tr>
+<tr>
+<td>核心问题</td>
+<td>样本何时就绪、由谁消费、怎样跨节点移动</td>
+<td>何时卸载 / 恢复、地址与缓冲区如何保持有效</td>
+</tr>
+<tr>
+<td>二者关系</td>
+<td>可以与内存管理工具同时使用</td>
+<td>不替代经验样本的数据系统</td>
+</tr>
+</tbody>
+</table>
+
+这两类机制可以配合使用：TransferQueue 把已就绪的样本交给 Trainer，Selective Offload 则在切换到 Rollout 时回收训练状态占用的 GPU 显存。
 
 ## 六、RDMA、零拷贝与性能验证
 
 分析跨节点数据交付效率，需要分别明确四个问题：<strong>源数据位于哪块内存、有没有中间 Buffer、网络使用哪种协议、最终 Tensor 在哪块设备上供训练消费。</strong>
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大图片：Tensor 从生产端到网络、接收端的可能内存路径"><img width="960" height="500" src="/diagrams/tq-memory-path.svg" alt="Tensor 从生产端到网络、接收端的可能内存路径" loading="lazy" /></button>
-  <figcaption>启用 RDMA 不等于全流程没有 CPU Staging、布局转换和额外拷贝</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 690px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Tensor 从生产端到网络、接收端的可能内存路径"><img width="690" height="359" src="../public/diagrams/tq-memory-path.svg" alt="Tensor 从生产端到网络、接收端的可能内存路径" loading="lazy" /></button></div>
+  <figcaption><div align="center">启用 RDMA 不等于全流程没有 CPU Staging、布局转换和额外拷贝</div></figcaption>
 </figure>
+</div>
 
 <div class="asb-table-kicker">RDMA、零拷贝与 GPUDirect 的区别</div>
 
-| 概念 | 含义 | 不能直接推断的事 |
-| --- | --- | --- |
-| RDMA | 在支持的网络、内存注册与协议条件下进行远程内存访问 | 使用 RDMA 不代表全链路零拷贝 |
-| CPU Host Buffer | 数据可先经过可访问、可注册的 CPU 内存缓冲区 | 可能仍存在 CPU 复制或布局转换 |
-| GPUDirect RDMA | 在硬件与驱动支持下，让 NIC 直接访问 GPU 相关内存 | 不代表应用层没有序列化、Staging 或额外拷贝 |
-| End-to-end Zero Copy | 需要逐段确认数据路径与内存所有权 | 不能只看网络协议名称作出判断 |
+<table align="center">
+<thead>
+<tr>
+<th>概念</th>
+<th>含义</th>
+<th>不能直接推断的事</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RDMA</td>
+<td>在支持的网络、内存注册与协议条件下进行远程内存访问</td>
+<td>使用 RDMA 不代表全链路零拷贝</td>
+</tr>
+<tr>
+<td>CPU Host Buffer</td>
+<td>数据可先经过可访问、可注册的 CPU 内存缓冲区</td>
+<td>可能仍存在 CPU 复制或布局转换</td>
+</tr>
+<tr>
+<td>GPUDirect RDMA</td>
+<td>在硬件与驱动支持下，让 NIC 直接访问 GPU 相关内存</td>
+<td>不代表应用层没有序列化、Staging 或额外拷贝</td>
+</tr>
+<tr>
+<td>End-to-end Zero Copy</td>
+<td>需要逐段确认数据路径与内存所有权</td>
+<td>不能只看网络协议名称作出判断</td>
+</tr>
+</tbody>
+</table>
 
 例如：即使网络阶段使用 RDMA，某个 Tensor 也可能先被复制到 CPU 的已注册缓冲区，再经网络传输。真正想证明“GPU 到 GPU 零拷贝”，需要检查每个缓冲区的位置、数据转换/序列化步骤，以及源和目的端的 GPU Direct 路径。
 
@@ -265,14 +430,79 @@ TransferQueue 的 Mooncake GDR 文档明确指出：GDR 是可选路径，依赖
 
 下列源码入口分别对应前文讨论的元数据选择、样本路由和字段访问流程。
 
-| 阅读顺序 | 代码 | 应当确认的问题 |
-| --- | --- | --- |
-| 1 | [`interface.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py) | 对上层训练/推理 Worker 暴露了哪些 API？ |
-| 2 | [`client.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py) | `async_get_meta`、`async_get_data` 与 `async_put` 如何分离请求？ |
-| 3 | [`controller.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py) | `fetch` 如何判断 Ready/Consumed，并交给 Sampler？ |
-| 4 | [`simple_storage_manager.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py) | Global Index 如何路由到 Unit、Batch 顺序如何恢复？ |
-| 5 | [`simple_storage.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py) | 字段值如何按 Index 真正写入和取回？ |
-| 6 | [`config.yaml`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml) | 实际使用何种 Backend、协议和内存选项？ |
+<table align="center">
+<thead>
+<tr>
+<th>阅读顺序</th>
+<th>代码</th>
+<th>应当确认的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>
+
+[`interface.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py)
+
+</td>
+<td>对上层训练/推理 Worker 暴露了哪些 API？</td>
+</tr>
+<tr>
+<td>2</td>
+<td>
+
+[`client.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)
+
+</td>
+<td>
+
+`async_get_meta`、`async_get_data` 与 `async_put` 如何分离请求？
+
+</td>
+</tr>
+<tr>
+<td>3</td>
+<td>
+
+[`controller.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py)
+
+</td>
+<td>
+
+`fetch` 如何判断 Ready/Consumed，并交给 Sampler？
+
+</td>
+</tr>
+<tr>
+<td>4</td>
+<td>
+
+[`simple_storage_manager.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py)
+
+</td>
+<td>Global Index 如何路由到 Unit、Batch 顺序如何恢复？</td>
+</tr>
+<tr>
+<td>5</td>
+<td>
+
+[`simple_storage.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py)
+
+</td>
+<td>字段值如何按 Index 真正写入和取回？</td>
+</tr>
+<tr>
+<td>6</td>
+<td>
+
+[`config.yaml`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml)
+
+</td>
+<td>实际使用何种 Backend、协议和内存选项？</td>
+</tr>
+</tbody>
+</table>
 
 <strong>阅读时要注意版本边界。</strong> 这些路径和行为根据本次查阅的 GitHub 默认分支实现整理；未来重构可能使 Controller 的语言、模块位置和部分接口发生变化。项目代码的提交版本和运行配置决定实际行为。
 
@@ -280,26 +510,13 @@ TransferQueue 的 Mooncake GDR 文档明确指出：GDR 是可选路径，依赖
 
 TransferQueue 的核心价值可以归结为三件事：用全局样本索引和字段状态管理生产/消费；让不同计算任务按需组装 Microbatch；使数据路由与具体的 Storage Backend 解耦。
 
-但它<strong>不自动保证</strong>所有 RL 算法的 On-policy 条件，不自动让所有 Backend 具备 GPUDirect 或端到端零拷贝，也不会替代模型权重和优化器状态的显存管理。
-
-### 样本存储与模型显存管理的区别
-
-<div class="asb-table-kicker">样本存储与显存卸载对比</div>
-
-| 对象 | TransferQueue Storage Backend | TMS / Selective Offload |
-| --- | --- | --- |
-| 管理内容 | Prompt、Response、Reward、Logprobs 等经验样本字段 | 模型参数或其他参与训练/推理的 GPU 内存占用 |
-| 主要目标 | 解耦生产者与消费者，提供可靠的数据存储、调度与传输 | 控制模型内存驻留，支持训推切换或资源复用 |
-| 核心问题 | 样本何时就绪、由谁消费、怎样跨节点移动 | 何时卸载 / 恢复、地址与缓冲区如何保持有效 |
-| 二者关系 | 可以与内存管理工具同时使用 | 不替代经验样本的数据系统 |
-
-这实际上是两个正交维度：TransferQueue 的 Storage Backend 处理“样本如何从生产者送到消费者”；TMS/Selective Offload 处理“训推切换时哪些模型显存应当释放、如何恢复”。即使同时部署，也不能把 MooncakeStore 当成模型权重卸载器，或把 TMS 当成经验数据队列。
+训练框架负责采样与参数版本约束。数据搬运性能取决于后端、通信配置和硬件条件。
 
 性能诊断需要区分 Trainer 等待 Controller 选择样本与等待 Storage Backend 搬运 Tensor 两种情况。是由于字段就绪不齐导致 Batch 被阻塞，还是网络与拷贝真的达到了瓶颈？这些问题对应不同的优化方向。
 
 ### Controller 与传输层的后续演进
 
-Python Controller 的高并发 Metadata 处理、Rust/PyO3 重构和可插拔传输层的实现分析，参见 [《从 TransferQueue 重构理解 Python、C++ 与 Rust》](/posts/transferqueue-python-cpp-rust)。
+Python Controller 的高并发 Metadata 处理、Rust/PyO3 重构和可插拔传输层的实现分析，参见 [《从 TransferQueue 重构理解 Python、C++ 与 Rust》](./transferqueue-python-cpp-rust.md)。
 
 ## 参考资料
 

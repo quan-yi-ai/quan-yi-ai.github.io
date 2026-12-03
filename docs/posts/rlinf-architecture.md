@@ -10,33 +10,64 @@ lastUpdated: false
 ---
 
 <div class="asb-story-header">
-  <div class="asb-story-breadcrumb"><a href="/posts/">← 返回文章列表</a></div>
+  <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rlinf-architecture" tabindex="-1">RLinf：从 Runner、WorkerGroup 到 Agentic RL 执行链路</h1>
-  <p class="asb-story-subtitle">分布式 RL 如何连接任务编排、模型计算与环境交互</p>
+  <p class="asb-story-subtitle"><strong>分布式 RL 如何连接任务编排、模型计算与环境交互</strong></p>
   <p class="asb-story-deck">在一个强化学习训练周期里，采样、奖励、环境交互、Actor 更新与权重同步可能使用不同设备和后端。RLinf 如何将这些职责组织成可配置的分布式执行系统？沿源码的 Runner → WorkerGroup → Channel 路径理解。</p>
 </div>
 
-在传统单进程训练代码中，数据输入、模型前向、Loss、反向传播与优化器更新可以写在一个循环里。然而 RL 后训练还涉及 <strong>Rollout 生成、环境交互、Reward 计算、训练模型和推理模型间的权重更新</strong>。各阶段可能运行在不同进程、设备甚至机器上；因此真正复杂的不是单个 GRPO 公式，而是任务生命周期、执行资源和数据流之间的组合关系。
+以一次 GRPO 更新为例：推理 Worker 为同一个 Prompt 生成多条回答，奖励 Worker 打分，训练 Worker 用这组样本更新策略。如果各阶段跑在不同进程或设备上，就要协调任务顺序、Worker 的放置，以及样本和权重怎样在阶段之间传递。
 
 本文以 [RLinf 开源仓库](https://github.com/RLinf/RLinf) 的配置、Runner、Scheduler 和 Worker 层为依据。讨论的是项目架构与源码阅读路径，不把不同算法配置或后端的能力视为任何环境下都能直接复现的性能结果。
 
 ## 一、RLinf 的分层模型
 
-RLinf 将分布式执行拆成几个相互配合的抽象：<strong>Runner</strong> 负责训练任务的生命周期，<strong>Worker</strong> 表示可远程部署的计算单元，<strong>WorkerGroup</strong> 表示一组并行 Worker，<strong>Channel</strong> 负责轨迹和其他数据交换，<strong>ComponentPlacement</strong> 描述组件的资源放置，<strong>Hybrid Engine</strong> 则连接 FSDP / Megatron 与推理后端。
+沿这次更新看组件分工：Runner 推进任务生命周期，WorkerGroup 启动并管理一组 Worker，ComponentPlacement 决定它们在哪些设备上运行。轨迹经 Channel 交给下游，训练端与推理端的模型状态衔接由 Hybrid Engine 等后端组件支持。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="960" height="600" src="/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button>
-  <figcaption>配置定义资源和任务，Runner 组织执行阶段，WorkerGroup 与 Channel 承载分布式计算及数据路径。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="760" height="475" src="../public/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button></div>
+  <figcaption><div align="center">配置定义资源和任务，Runner 组织执行阶段，WorkerGroup 与 Channel 承载分布式计算及数据路径。</div></figcaption>
 </figure>
+</div>
 
 一个有用的阅读框架是将系统分成四层：
 
-| 层次 | 代表组件 | 核心问题 |
-| --- | --- | --- |
-| 任务配置 | Hydra YAML、`rlinf/config.py` | 这一任务允许哪些算法、模型和部署组合？ |
-| 生命周期控制 | Runner | 何时启动 Rollout、何时计算 Reward、何时更新 Actor？ |
-| 执行与放置 | Cluster、Placement、WorkerGroup | 哪些 Worker 在哪些 GPU / 节点运行？ |
-| 数据和计算 | Channel、Actor、Rollout、Hybrid Engine | Trajectory 怎样传输？训练权重怎样更新到推理端？ |
+<table align="center">
+<thead>
+<tr>
+<th>层次</th>
+<th>代表组件</th>
+<th>核心问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>任务配置</td>
+<td>
+
+Hydra YAML、`rlinf/config.py`
+
+</td>
+<td>这一任务允许哪些算法、模型和部署组合？</td>
+</tr>
+<tr>
+<td>生命周期控制</td>
+<td>Runner</td>
+<td>何时启动 Rollout、何时计算 Reward、何时更新 Actor？</td>
+</tr>
+<tr>
+<td>执行与放置</td>
+<td>Cluster、Placement、WorkerGroup</td>
+<td>哪些 Worker 在哪些 GPU / 节点运行？</td>
+</tr>
+<tr>
+<td>数据和计算</td>
+<td>Channel、Actor、Rollout、Hybrid Engine</td>
+<td>Trajectory 怎样传输？训练权重怎样更新到推理端？</td>
+</tr>
+</tbody>
+</table>
 
 不要把每层都归结为 Ray 的功能。Ray 负责部分分布式执行与资源管理，而 RLinf 自己定义了 RL 任务生命周期、Batch Schema、Channel 和后端适配语义。
 
@@ -105,10 +136,12 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 训练引擎和推理引擎并不一定使用相同的并行拓扑。例如 Megatron 的 TP/PP/EP 分片与 SGLang/vLLM 的推理布局可能不同；即使参数数值相同，<strong>参数名、张量形状、Shard 和目标 Rank 的映射关系</strong>仍需要明确。
 
-<figure class="asb-figure asb-figure--cover">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 权重同步数据流"><img width="960" height="590" src="/diagrams/rlinf-weight-sync.svg" alt="RLinf 训练权重分片、转换、Rollout Engine 更新的流程" loading="lazy" /></button>
-  <figcaption>权重同步的核心不是发起一次复制，而是跨训练与推理数据布局正确映射、传输和应用模型版本。</figcaption>
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 权重同步数据流"><img width="710" height="436" src="../public/diagrams/rlinf-weight-sync.svg" alt="RLinf 训练权重分片、转换、Rollout Engine 更新的流程" loading="lazy" /></button></div>
+  <figcaption><div align="center">权重同步的核心不是发起一次复制，而是跨训练与推理数据布局正确映射、传输和应用模型版本。</div></figcaption>
 </figure>
+</div>
 
 典型问题包括：训练侧的 Shard 如何聚合或分桶；Rollout 侧采用何种 TP/PP；更新期间旧模型是否仍在生成；何时允许下一批 Rollout 使用新策略；以及共置部署时是否需要 Offload / Onload。
 
