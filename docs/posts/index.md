@@ -20,6 +20,7 @@
 
 ## 推理服务与性能评测
 
+- <strong>[EPLB：MoE 推理怎样把热门专家的负载摊到多张卡？](./eplb-expert-parallel-load-balancing.md)</strong> — 从两卡算例看专家复制，再对照 vLLM 和 SGLang 的初始化、前向和重平衡。
 - <strong>[注意力机制：从多头注意力到线性、稀疏与混合架构](./attention-mechanisms-guide.md)</strong> — 从头共享、稀疏读取和固定状态理解不同注意力设计。
 - <strong>[DeepSeek V4.1 Flash 把 KV Cache 压到了哪里？](./deepseek-v41-flash-kv-cache.md)</strong> — 拆解 CED、CSA2 与滑窗状态恢复各自解决的问题。
 - <strong>[为什么 temperature=0 仍可能生成不同结果？](./temperature-greedy-decoding.md)</strong> — 从批处理形状、浮点归约和 argmax 解释线上差异。

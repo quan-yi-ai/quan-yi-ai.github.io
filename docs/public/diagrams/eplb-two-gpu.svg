@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="456" viewBox="0 0 660 456" role="img" aria-labelledby="title desc">
+  <title id="title">EPLB 两卡示例：复制热门专家 A</title>
+  <desc id="desc">原布局 GPU 0 处理专家 A 的 80 个和 B 的 10 个 token，GPU 1 处理专家 C 的 10 个 token。复制 A 到 GPU 1 后，假设 A 的 80 个 token 均分给两个副本，两张 GPU 各处理 50 个 token。</desc>
+  <rect x="1" y="1" width="658" height="454" rx="20" fill="#f7fafc" stroke="#d7e0e8" stroke-width="2"/>
+  <g font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif" fill="#172b41">
+    <text x="28" y="42" font-size="24" font-weight="750">复制热门专家 A，分摊两张卡的负载</text>
+    <text x="28" y="79" font-size="20" font-weight="700">原布局 · 90 对 10</text>
+    <rect x="28" y="95" width="292" height="107" rx="14" fill="#fff" stroke="#c8d3df"/>
+    <rect x="340" y="95" width="292" height="107" rx="14" fill="#fff" stroke="#c8d3df"/>
+    <text x="48" y="126" font-size="19" font-weight="750">GPU 0</text><text x="300" y="126" text-anchor="end" font-size="19" font-weight="750">90 token</text>
+    <text x="360" y="126" font-size="19" font-weight="750">GPU 1</text><text x="612" y="126" text-anchor="end" font-size="19" font-weight="750">10 token</text>
+    <rect x="48" y="144" width="119" height="38" rx="8" fill="#dbeafe"/><rect x="179" y="144" width="120" height="38" rx="8" fill="#edf2f6"/>
+    <rect x="360" y="144" width="119" height="38" rx="8" fill="#edf2f6"/><rect x="491" y="144" width="120" height="38" rx="8" fill="#fff" stroke="#adbccd" stroke-dasharray="5 4"/>
+    <g text-anchor="middle" font-size="18" font-weight="650"><text x="108" y="169">A：80</text><text x="239" y="169">B：10</text><text x="419" y="169">C：10</text><text x="551" y="169" fill="#475c72">空槽</text></g>
+    <path d="M330 210v36m-8-8 8 8 8-8" fill="none" stroke="#314c64" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="347" y="233" font-size="17" fill="#344c63">把 A 的副本放到 GPU 1</text>
+    <text x="28" y="275" font-size="20" font-weight="700">新布局 · 假设 A 的 token 均分</text>
+    <rect x="28" y="292" width="292" height="107" rx="14" fill="#fff" stroke="#c8d3df"/>
+    <rect x="340" y="292" width="292" height="107" rx="14" fill="#fff" stroke="#c8d3df"/>
+    <text x="48" y="323" font-size="19" font-weight="750">GPU 0</text><text x="300" y="323" text-anchor="end" font-size="19" font-weight="750">50 token</text>
+    <text x="360" y="323" font-size="19" font-weight="750">GPU 1</text><text x="612" y="323" text-anchor="end" font-size="19" font-weight="750">50 token</text>
+    <rect x="48" y="341" width="119" height="38" rx="8" fill="#dbeafe"/><rect x="179" y="341" width="120" height="38" rx="8" fill="#edf2f6"/>
+    <rect x="360" y="341" width="119" height="38" rx="8" fill="#dbeafe"/><rect x="491" y="341" width="120" height="38" rx="8" fill="#edf2f6"/>
+    <g text-anchor="middle" font-size="18" font-weight="650"><text x="108" y="366">A₀：40</text><text x="239" y="366">B：10</text><text x="419" y="366">A₁：40</text><text x="551" y="366">C：10</text></g>
+    <text x="28" y="430" font-size="17" fill="#344c63">A₀ 和 A₁ 是同一个逻辑专家的两份权重，Router 仍然只选 A。</text>
+  </g>
+</svg>
