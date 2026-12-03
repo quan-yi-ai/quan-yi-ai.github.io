@@ -176,7 +176,24 @@ Profiler 本身可能改变调度、同步和缓存行为。应该将短期高�
 
 对于真实项目，报告中至少需要留下配置文件、Commit SHA、环境、模型版本、样本输入、测量脚本、Warmup 次数与原始数据。只有可复现的 Baseline，才能支撑后续优化的真实 A/B 对比。
 
-## 七、总结
+## 七、用 MammothModa2 对齐两套计时口径
+
+MammothModa2 的旧版在线文生图路径可以拆成：**HTTP 请求接入 → 构造并调度生成请求 → AR 生成视觉条件 → 传给 DiT 去噪 → VAE 解码 → 编码并返回图像**。部署 YAML 声明各阶段使用什么配置；服务启动时解析配置、拉起引擎和准备 HTTP 接口，跑过真实请求预热后，才开始下面这组计时。**启动开销不计入这次稳态请求延迟**，所以不必把启动命令抄进结果分析。
+
+请求到达后，HTTP 解析、构造请求、排队和调度仍然可能发生；这些是请求路径上的服务开销。AR 和 DiT 则是模型计算与阶段交接的主体。要把两类开销拆开，应用同一请求的 ID 关联时间点，在相同或已对齐的时钟下比较；不要把一个包含全部阶段的 Handler 耗时，再和它内部的 GPU 耗时相加。
+
+| 原报告测了什么 | 结果 | 能说明什么 |
+| --- | --- | --- |
+| 客户端：单张 A800-SXM4 80 GB，1024×1024，50 步去噪，并发 1 | 平均端到端延迟 96.3 秒 | 从客户端发起这次测量，到收完并解析 HTTP 回包。不是单独的 GPU 时间，也不包括客户端把 base64 解码成图像。 |
+| 服务端：另一组覆盖多个测试配置的分阶段统计，取同样分辨率与并发条件的记录 | AR 约 78.9 秒，DiT 阶段约 17.2 秒，AR 约占这组阶段合计的 82% | 这组记录的主要耗时在 AR；DiT 阶段计时不等于 50 步去噪算子的纯计算。不能拿 96.3 减 96.1 推出 HTTP 或调度开销。 |
+
+同一报告的步数扫描还给出一个直观结果：并发 1、1024×1024 下，把 DiT 从 50 步减到 25 步，客户端均值从 96.3 秒降到 85.2 秒，并没有减半。改变的是去噪步数，不是整条链路的一半；这组数据也没有证明两种步数的图像质量等价。
+
+这是 **PR #7293 报告里的历史部署口径**，它的适配修复和基准记录不等于一次经证明的性能加速。后来 DiT 运行路径另有迁移，比较新旧部署时要在同一口径下重测。
+
+[公开基准报告及测量条件](https://github.com/vllm-project/vllm-omni/blob/65f5a1d5b32e3d51b5dd2e758bcfb7e9dbfc2c24/benchmarks/diffusion/performance_dashboard/mammoth_moda2_serving_performance.md#L96-L154) · [客户端计时代码](https://github.com/vllm-project/vllm-omni/blob/65f5a1d5b32e3d51b5dd2e758bcfb7e9dbfc2c24/benchmarks/diffusion/backends.py#L265-L322)
+
+## 八、总结
 
 先用设备计时定位慢在哪个阶段，再用请求时间线确认排队、上游等待和阶段重叠，最后用相同负载的 A/B 测试判断端到端效果。这样才能把一次 kernel 优化与用户实际看到的响应时间对起来。
 
@@ -186,4 +203,4 @@ Profiler 本身可能改变调度、同步和缓存行为。应该将短期高�
 
 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) · [PyTorch Profiler](https://docs.pytorch.org/docs/stable/profiler.html) · [CUDA Events](https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__EVENT.html)
 
-本文是可复现实验设计的技术分析，不包含未核实的 PR 编号、已完成指标或具体模型上的测量结论。
+MammothModa2 的数字来自公开报告中的历史配置，用来说明计时边界，不代表当前版本、其他硬件或其他请求负载的性能。
