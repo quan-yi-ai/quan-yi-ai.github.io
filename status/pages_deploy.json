@@ -83,7 +83,7 @@
       "speculative-decoding-guide": {
         "status": 200,
         "article_header": true,
-        "figures": 8
+        "figures": 9
       },
       "rlkernel-moe-router-consistency": {
         "status": 200,
@@ -103,8 +103,8 @@
     },
     "migrated_articles_all_ok": true
   },
-  "run_id": "47127578392",
-  "source_sha": "8e4bea9b64d62b33666aeef33794496258c1ed80",
+  "run_id": "47130037122",
+  "source_sha": "3e933b2f37ca72dcab6f80682af001fed56a58e0",
   "build": "success",
   "deploy": "success",
   "result": "success"
