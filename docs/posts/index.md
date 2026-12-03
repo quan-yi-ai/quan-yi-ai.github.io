@@ -38,6 +38,8 @@
 
 ## GPU 显存、并行与数值验证
 
+- <strong>[MoE 的 TP、EP 与 DeepEP：一个 token 怎样跑完专家层？](./moe-tp-ep-deepep.md)</strong> — 从共享专家和权重放置，到 dispatch、combine 与缓冲布局。
+- <strong>[NCCL 通信怎么选：从 Ring AllReduce 到对称内存](./nccl-allreduce-communication.md)</strong> — 分清通信算法、协议、互连和单边操作。
 - <strong>[DeepSeek 算子库更新：DeepGEMM、FlashMLA 与 DeepEP](./deepseek-operator-library-updates.md)</strong> — 按组件拆解算子、通信与运行边界。
 - <strong>[Online Softmax 与分组量化的分块累积原理](./online-softmax-group-quantization.md)</strong> — 用分块示意图和手算解释这两种方法怎样减少等待。
 - <strong>[RL 训推共卡的显存复用机制](./gpu-memory-full-stack.md)</strong> — PyTorch 分配器、TMS、SGLang/vLLM 与 slime/verl 的显存管理调用链。
