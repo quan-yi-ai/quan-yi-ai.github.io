@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="284" viewBox="0 0 800 284" role="img" aria-labelledby="pool-title pool-desc">
+  <title id="pool-title">池化索引与压缩主 KV 的区别</title>
+  <desc id="pool-desc">IndexPool 或 QSA 先选索引块，再展开所选块的 token 位置，读取位置级 KV。CSA 先合并历史 KV，在压缩条目中筛选，直接读取压缩条目。</desc>
+  <defs>
+    <marker id="pool-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L8 4 L0 8 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="798" height="282" rx="14" fill="#f8fafc" stroke="#d7e1eb" stroke-width="2"/>
+  <g font-family="system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+    <rect x="21" y="19" width="758" height="112" rx="11" fill="#edf7ff" stroke="#aacde6"/>
+    <text x="38" y="47" fill="#15527a" font-size="23" font-weight="700">池化索引：IndexPool / QSA</text>
+    <rect x="38" y="64" width="213" height="44" rx="7" fill="#fff" stroke="#86b2d4"/>
+    <rect x="294" y="64" width="213" height="44" rx="7" fill="#fff" stroke="#86b2d4"/>
+    <rect x="550" y="64" width="211" height="44" rx="7" fill="#fff" stroke="#86b2d4"/>
+    <path d="M259 86h25 M515 86h25" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#pool-arrow)"/>
+    <g fill="#173b57" font-size="21" text-anchor="middle">
+      <text x="144" y="93">池化索引 Key</text>
+      <text x="400" y="93">按块打分并筛选</text>
+      <text x="655" y="93">展开并读取位置 KV</text>
+    </g>
+    <rect x="21" y="151" width="758" height="112" rx="11" fill="#eef9f3" stroke="#a7ceb7"/>
+    <text x="38" y="179" fill="#205f43" font-size="23" font-weight="700">压缩主 KV：CSA</text>
+    <rect x="38" y="196" width="213" height="44" rx="7" fill="#fff" stroke="#8bb99f"/>
+    <rect x="294" y="196" width="213" height="44" rx="7" fill="#fff" stroke="#8bb99f"/>
+    <rect x="550" y="196" width="211" height="44" rx="7" fill="#fff" stroke="#8bb99f"/>
+    <path d="M259 218h25 M515 218h25" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#pool-arrow)"/>
+    <g fill="#24513b" font-size="21" text-anchor="middle">
+      <text x="144" y="225">合并历史 KV</text>
+      <text x="400" y="225">筛选压缩条目</text>
+      <text x="655" y="225">直接读压缩 KV</text>
+    </g>
+  </g>
+</svg>

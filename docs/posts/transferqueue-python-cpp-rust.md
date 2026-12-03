@@ -101,11 +101,11 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 </figure>
 </div>
 
-理解这组性能结果的关键在于：<strong>如果新旧实现的数据结构、编解码与并发模型都不同，就不能把全部收益归因于“语言从 Python 换成 Rust”。</strong>
+这一改动同时换了状态表示、编解码路径和并发模型。下一节看的是这些变化叠加后的整体结果，不能把收益全部归因于 Rust。
 
 ## 四　Controller 性能测试与结果分析
 
-[PR #223](https://github.com/Ascend/TransferQueue/pull/223) 已于 2026 年 11 月 25 日合入（提交 `72f9672232c6`），Rust Controller 仍为显式启用的可选后端。其描述提供了 Controller-only ZMQ Metadata RPC 的测试结果。在其报告的 <strong>128 并发连接、Mixed Profile、Closed-loop</strong> 场景下：
+[PR #223](https://github.com/Ascend/TransferQueue/pull/223) 已于 2026 年 11 月 25 日合入（提交 `72f9672232c6`），Rust Controller 仍为显式启用的可选后端。其描述提供了 Controller-only ZMQ Metadata RPC 的测试结果。下面取报告中 128 个连接、混合请求的闭环测试：每条连接同时最多有 1 个未完成的 RPC，收到结果再发送下一个。
 
 <table align="center">
 <thead>
@@ -180,6 +180,8 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 判断语言是否合适，至少还要看：团队能否长期维护、依赖与构建能否稳定交付、FFI 是否侵入应用接口，以及多语言边界到底放在何处。
 
 ## 六　数据面抽象与 PayloadTransfer
+
+回到开头的例子：控制面告诉 Trainer 哪些样本可用，训练进程接下来还要取回实际的 Tensor。
 
 另一个方向见 [RFC #208](https://github.com/Ascend/TransferQueue/issues/208) 与 [PR #214](https://github.com/Ascend/TransferQueue/pull/214)。它们关注 SimpleStorage 的 PUT / GET / UPDATE 如何不依赖某个固定网络后端。
 

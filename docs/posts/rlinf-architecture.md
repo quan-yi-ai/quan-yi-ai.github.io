@@ -114,7 +114,7 @@ Channel 也不等于一个完整的模型权重同步系统；模型参数由 Hy
 
 ### Reasoning：以 GRPO 为例
 
-典型数据链路是：Dataset Prompt → SGLang/vLLM Rollout → Reward → Old / Reference Logprobs → Advantage → FSDP/Megatron Actor Update → Rollout Weight Sync。
+主线是 Dataset Prompt → Rollout → Reward → Advantage 与 Actor 更新 → 向 Rollout 侧同步权重。行为 Logprob 对应采样动作及其策略版本；使用参考策略约束时还需参考 Logprob。两者都是训练输入，不一定在奖励之后串行计算。
 
 对应的源码阅读入口：[ReasoningRunner](https://github.com/RLinf/RLinf/blob/main/rlinf/runners/reasoning_runner.py)。
 

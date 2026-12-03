@@ -12,6 +12,8 @@ let subtitles = 0
 for (const name of fs.readdirSync('docs/posts').filter(n => n.endsWith('.md'))) {
   const source = fs.readFileSync(path.join('docs/posts', name), 'utf8')
   const html = fs.readFileSync(path.join(dist, 'posts', name.replace(/\.md$/, '.html')), 'utf8')
+  const unsupportedFence = source.match(/^ {0,3}`{3,}[ \t]*(mermaid|math|latex|tex)[ \t]*$/mi)
+  if (unsupportedFence) failures.push(name + ': unrendered diagram or formula code fence (' + unsupportedFence[1] + ')')
   const prose = source.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]+`/g, '')
   const display = [...prose.matchAll(/\$\$[\s\S]*?\$\$/g)].length
   const inline = [...prose.replace(/\$\$[\s\S]*?\$\$/g, '').matchAll(/\$[^$\n]+\$/g)].length

@@ -35,7 +35,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 </figure>
 </div>
 
-可以粗略将运行时职责分为三部分：Tokenizer Manager 处理请求进入和 Token 编解码等工作；Scheduler 负责请求调度、Batch 与相关模型执行管理；Detokenizer Manager 负责生成结果的解码与输出。并不是每个日志行都能直接对应一个独立的 OS 进程或一个固定组件。
+可以粗略将运行时职责分为三部分：Tokenizer Manager 接收请求并把输入转成 token；Scheduler 负责请求调度、组批与模型执行；Detokenizer Manager 把生成的 token 转回文本。并不是每个日志行都能直接对应一个独立的 OS 进程或一个固定组件。
 
 ## 二、参数解析：实际运行配置比命令行更重要
 
@@ -103,7 +103,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 </td>
 <td>fcfs</td>
-<td>采用的请求调度策略</td>
+<td>FCFS（First Come, First Served，先到先服务）是一种请求调度策略。</td>
 </tr>
 </tbody>
 </table>
@@ -214,6 +214,8 @@ HTTP 服务随后开始监听并完成启动检查：
 
 ## 七、Hugging Face 网络错误为何会拖慢冷启动？
 
+上面是一条成功启动的路径。若服务卡在加载权重之前，先确认它是在等网络响应，还是在等本地模型文件。
+
 这份材料记录了一个典型的环境问题：模型权重已经位于本地缓存，但 Model ID 仍触发远端配置探测或缓存元数据请求。在网络不可达时，某些可选请求失败可以被跳过，某些带重试的 HEAD 请求则可能明显延长启动时间。
 
 本次排查采用了：
@@ -278,7 +280,7 @@ export HF_HUB_OFFLINE=1
 
 一份启动日志可以揭示推理服务的配置、硬件资源预算、模型权重、KV Cache、Graph Capture、调度与 HTTP 服务的不同生命周期。但每个字段都需要放在<strong>具体版本、模型、硬件和时间范围</strong>内解释。
 
-这个案例最有代表性的观察是：<strong>0.6B 模型的权重不是占用最多显存的部分，KV Cache 才是主要资源；Graph Capture 则是一项可能显著影响冷启动时间的准备工作。</strong> 这也解释了为什么排查“启动慢”和“并发吞吐低”往往需要分别观察。
+这个案例最有代表性的观察是：<strong>0.6B 模型的权重不是占用最多显存的部分，KV Cache 才是主要资源；Graph Capture 则是一项可能显著影响冷启动时间的准备工作。</strong> 排查启动慢时，按时间戳拆开权重加载、Graph 捕获和网络等待；排查并发不足时，优先检查 KV token 预算和调度限制。
 
 ## 参考资料
 

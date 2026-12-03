@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 430" role="img" aria-labelledby="flow-title flow-desc">
+  <title id="flow-title">FlashMLA：Query 预处理到 FP8 写回</title>
+  <desc id="flow-desc">Query 经可选 RMSNorm 和 RoPE，与 KV 和稀疏索引进入稀疏 Attention；输出经共轭 RoPE 和分组量化，写回 FP8 和 scale。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker>
+  </defs>
+  <rect x="1" y="1" width="648" height="428" rx="17" fill="#ffffff" stroke="#dbe3ec"/>
+  <g fill="none" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)">
+    <path d="M255 65v24"/><path d="M255 151v25"/><path d="M455 202h-63"/><path d="M255 227v25"/><path d="M255 303v25"/>
+  </g>
+  <g stroke-width="1.5">
+    <rect x="140" y="18" width="230" height="47" rx="9" fill="#eaf2ff" stroke="#87a4db"/>
+    <rect x="120" y="89" width="270" height="62" rx="9" fill="#eaf2ff" stroke="#87a4db"/>
+    <rect x="120" y="176" width="270" height="51" rx="9" fill="#e5f6ef" stroke="#7aa891"/>
+    <rect x="455" y="177" width="166" height="50" rx="9" fill="#eaf2ff" stroke="#87a4db"/>
+    <rect x="120" y="252" width="270" height="51" rx="9" fill="#fff2dc" stroke="#d4a360"/>
+    <rect x="120" y="328" width="270" height="69" rx="9" fill="#fff2dc" stroke="#d4a360"/>
+  </g>
+  <g font-family="system-ui, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" text-anchor="middle" fill="#14213a" font-size="22" font-weight="640">
+    <text x="255" y="49">输入 Query</text>
+    <text x="255" y="117">Query 预处理</text>
+    <text x="255" y="209">稀疏 Attention</text>
+    <text x="538" y="209" font-size="19">KV 与稀疏索引</text>
+    <text x="255" y="285">输出共轭 RoPE</text>
+    <text x="255" y="357">分组转 FP8</text>
+  </g>
+  <g font-family="system-ui, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" text-anchor="middle" fill="#475569" font-size="16">
+    <text x="255" y="139">可选 RMSNorm 与 Query RoPE</text>
+    <text x="255" y="381">写回 FP8 输出与 scale</text>
+  </g>
+</svg>

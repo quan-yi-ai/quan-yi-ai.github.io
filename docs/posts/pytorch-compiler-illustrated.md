@@ -110,6 +110,8 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 
 <strong>AOTAutograd 与“把编译产物打包部署”的 AOT Compile 不是同一个概念</strong>。后者属于额外的提前编译与部署工作流，具体 API 和稳定性取决于 PyTorch 版本。
 
+回到开头的逐元素例子，反向计算需要知道哪些位置通过了 ReLU。编译器可以保留所需的中间信息，也可以在反向时重算。下面把例子扩展到矩阵乘和逐行求和，看看前反向图如何衔接。
+
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：矩阵乘加法 ReLU 与逐行求和的前反向图"><img width="820" height="370" src="../public/images/figures/pytorch-compiler-illustrated-01.jpg" alt="矩阵乘加法 ReLU 与逐行求和的前反向图" loading="lazy" /></button></div>
@@ -125,7 +127,7 @@ Decomposition 将适合分解的高层操作表达为基础算子组合；Functi
 
 ## 六、TorchInductor：IR、融合与代码生成
 
-Dynamo 提供的图进入 Inductor 等后端后，需要进行调度和代码生成。Inductor 的主要工作包括识别算子读写关系、决定 Fusion Group、安排 Loop/Block 结构，以及为目标设备选择 Kernel 实现。
+在默认训练编译路径中，Dynamo 捕获的区域经 AOTAutograd 处理，拆分后的前向图和反向图再由 Inductor 编译。到了这一步，问题才变成怎样把图转成设备能高效执行的代码。Inductor 的主要工作包括识别算子读写关系、决定 Fusion Group、安排 Loop/Block 结构，以及为目标设备选择 Kernel 实现。
 
 ### Pointwise / Reduction 与 GEMM 不一定采用同一策略
 
@@ -199,7 +201,7 @@ CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dyn
 
 ## 九、总结
 
-理解 `torch.compile` 可以沿一条主线展开：<strong>Dynamo 捕获图 → Guard 决定复用条件 → AOTAutograd 处理训练图 → Inductor 决定融合与调度 → Triton/其他 Backend 执行 GPU 或 CPU Kernel</strong>。
+理解 `torch.compile` 可以沿一条主线展开：<strong>Dynamo 捕获图 → Guard 决定复用条件 → AOTAutograd 处理训练图 → Inductor 决定融合与调度，生成 Triton 或 C++ 等目标代码，或调用已有算子实现 → 运行时在目标设备执行</strong>。
 
 性能问题则需要反向排查：是 Graph Break 太多、Shape 触发反复编译、Kernel Launch 过于分散、Fusion 增大寄存器压力，还是 CUDA Graph 不适用？
 

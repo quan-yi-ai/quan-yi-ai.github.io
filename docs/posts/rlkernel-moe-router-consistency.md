@@ -62,7 +62,7 @@ $$
 <tr>
 <td>输入布局</td>
 <td>Padding、Packing、Token 排列</td>
-<td>Router 看到的有效 Token 集不一致</td>
+<td>有效 Token 可能对错位置；即使有效 Token 相同，批次形状也可能改变计算路径</td>
 </tr>
 <tr>
 <td>浮点实现</td>
@@ -117,7 +117,7 @@ L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果
 
 ### L3a：GPU 实现与 CPU Oracle
 
-为 Router 的关键路径构造一个尽可能明确的参考实现（Oracle），确定 Dtype、累加精度、Tie-Breaking、Top-K Order 和输出格式。根据实现设计选择<strong>严格位级</strong>或<strong>容差型</strong>比对，两者不能混用结论。
+为 Router 的关键路径构造一个尽可能明确的参考实现（Oracle），确定 Dtype、累加精度、Tie-Breaking、Top-K Order 和输出格式。专家 ID 及契约要求的顺序按离散规则比较；分数和组合权重按各自的精度契约选择位级比较或容差比较，两者不能混用结论。
 
 对于复杂 GPU Kernel，如果 Oracle 的浮点舍入语义不同，单纯拿默认 PyTorch CPU Softmax 与 GPU FP16 Kernel 要求 Bitwise Equality 可能并不合理。需要先建立真正对应的参考数值规范。
 
@@ -133,7 +133,7 @@ L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果
 
 - 框架、Git Commit、GPU/驱动、Dtype 和 Parallel Configuration。
 - 输入 Token 与 Layer / Expert ID 映射。
-- Router Logits / Score、Top-K Expert IDs 与排序顺序。
+- Router logits、用于排序的分数、Top-K 专家 ID 与顺序，以及按专家 ID 对齐后的组合权重。
 - 两个实现之间首个不相同的数值或 Token 位置。
 - 输入 Batch / Packing / Padding、Mask 和路由配置。
 - 对应的最小复现脚本及预期不变性。

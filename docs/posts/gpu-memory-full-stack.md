@@ -478,16 +478,16 @@ class _TorchMemorySaverAdapterReal(TorchMemorySaverAdapter):
 - <strong>对外入口</strong>：HTTP `release_memory_occupation` / `resume_memory_occupation`（见 `entrypoints/http_server.py`）
   最终落到 `adapter.pause/resume(tag)` → `torch_memory_saver.pause/resume`。这正是 RL 框架调用的接口。
 
-### 4.2 vLLM：CuMemAllocator（自带的同源实现）
+### 4.2 vLLM：CuMemAllocator 如何休眠和恢复
 文件：`vllm/vllm/device_allocator/cumem.py`
 
-vLLM 未使用 torch_memory_saver，而是自行实现了一套等价机制，原理完全相同：
+这条 vLLM 路径由 CuMemAllocator 管理 GPU 存储。它和 TMS 都用 VMM 分开管理虚拟地址与物理显存，但暂停范围和备份策略不同。下面是省略部分分支的示意：
 
 ```python
 with allocator.use_memory_pool(tag="weights"):   # 相当于 TMS 的 region
     load_weights(...)                              # 这些分配被记入 pointer_to_data[ptr]
 
-def sleep(self, offload_tags=..., discardable=()):   # 相当于对所有 region 执行 pause
+def sleep(self, offload_tags=..., discardable=()):   # 简化：略去 discardable 等分支
     for ptr, data in self.pointer_to_data.items():
         offload = data.tag in offload_tags          # 该 tag 是否需要备份
         self._put_to_sleep(ptr, data, offload)       # offload 则 D2H 拷贝，否则直接丢弃
@@ -495,12 +495,12 @@ def sleep(self, offload_tags=..., discardable=()):   # 相当于对所有 region
 
 def wake_up(self, tags=None):                        # 相当于 resume
     for ptr, data in self.pointer_to_data.items():
-        if data.is_asleep and (tags is None or data.tag in tags ...):
+        if data.is_asleep and (tags is None or data.tag in tags):
             self._create_and_map(handle)             # 将物理页重新映射回原 ptr
             if data.cpu_backup_tensor: cudaMemcpy(ptr, cpu_ptr, ...)  # H2D 拷回
 ```
 
-以下几处与 TMS 一一对应，也印证了这是一种通用机制、而非某个库的特例：
+这两条实现可以对照底层机制，但不能把一个库的参数直接套到另一个库上：
 - `_python_free_callback` 在 `cuMemUnmap` 前调用 `torch.accelerator.synchronize(...)`——
   与 pause 前必须先同步是<strong>同一个硬约束</strong>，其注释写明否则会 `CUDA_ERROR_ILLEGAL_ADDRESS`。
 - `use_memory_pool` 会临时关闭 `expandable_segments`（pytorch#147851）——
@@ -510,13 +510,13 @@ def wake_up(self, tags=None):                        # 相当于 resume
 ### 4.3 TMS vs vLLM cumem 对照
 
 - `region(tag)` ←→ `use_memory_pool(tag)`：划定可释放区域并打 tag
-- `pause(tag)` ←→ `sleep(offload_tags)`：释放物理，保留虚拟地址
+- 两者都能释放受管分配对应的物理显存，同时保留虚拟地址。TMS 的 `pause(tag)` 按标签选择暂停范围；vLLM 的 `offload_tags` 选择休眠时哪些分配需要 CPU 备份，不是暂停范围。`discardable` 则单独标记唤醒后由调用方重写的地址。
 - `resume(tag)` ←→ `wake_up(tags)`：重建物理，映射回原地址
 - `enable_cpu_backup` ←→ offload vs discard：数据是否备份到 CPU
 - `AllocationMetadata`（C++ map）←→ `pointer_to_data`（Python dict）：记账结构
 - 底层都是 `cuMemCreate / cuMemMap / cuMemUnmap / cuMemRelease`
 
-概括地说，两者实现同构、底层机制一致：`cumem.py` 与 `core.cpp` 几乎可以逐函数对应。
+概括起来，两者共用 CUDA VMM 的底层原语；暂停范围、CPU 备份和恢复策略要按各自接口理解。
 
 ---
 
@@ -549,7 +549,6 @@ def wake_up(self, tags=None):                        # 相当于 resume
 def offload(self):            # 训练前：暂停健康检查 + 让每个 server 释放显存
     self.health_monitoring_pause()
     for srv in self.servers.values(): srv.offload()
-def onload(self, tags=None):  # 训练后：恢复
 
 # slime/slime/ray/actor_group.py —— actor 级（Ray remote）
 def onload(self):  return ray.get([a.wake_up.remote() for a in self._actor_handlers])
@@ -749,6 +748,8 @@ RL 训练框架
 </table>
 
 尤其应观察<strong>权重更新期间</strong>的瞬时峰值。先唤醒权重、完成更新，再申请 KV cache，可以避免过早恢复全部推理资源；但收益仍要由具体负载验证。
+
+回到同一批 GPU 的显存交接：先在安全边界停掉对旧映射的访问，备份必须保留的数据，再解除物理映射；恢复时先建立映射，再装载有效权重、按需重建 KV，最后恢复执行。
 
 ## 参考资料
 

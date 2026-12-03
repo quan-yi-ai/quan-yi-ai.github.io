@@ -80,11 +80,9 @@ $$
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 620px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：注意力分数矩阵按 Key 分块"><img width="550" height="255" src="../public/diagrams/online-softmax-group-quantization/attention-score-blocks.svg" alt="注意力分数矩阵按 Key 分块" loading="lazy" /></button></div>
-  <figcaption><div align="center">注意力分数矩阵按 Key 分块</div></figcaption>
+  <figcaption><div align="center">图 1｜第二块刷新最大值，只需修正第一块累计的分子和分母，不必重算旧指数。</div></figcaption>
 </figure>
 </div>
-
-**图 1｜Online Softmax 换基准。** 第二块的最大值更大，只需修正第一块已经累计的分子和分母，不必重算第一块里的每个指数。
 
 FlashAttention 把每一块的打分、指数和加权 Value 接着做，省下的是把整张分数或权重矩阵写入显存、再读回来做下一步的开销。每个 Query 仍然要和所有可见 Key 算点积，得到的也仍是同一个 Softmax Attention（忽略浮点舍入差异）。
 
@@ -92,7 +90,7 @@ FlashAttention 把每一块的打分、指数和加权 Value 接着做，省下�
 
 ### 朴素做法：整行共用一个 scale
 
-量化时，要用有限个整数近似表示原来的数值。这里用对称四位整数举例，只用 −7 到 7。scale 是相邻两个整数反量化后相差的数值。记 *G* 为共享一个 scale 的数据范围，*xᵢ* 是原值，*qᵢ* 是量化后的整数。整行共用一个 scale 时，先用这行的最大绝对值定 scale，让幅度最大的值刚好映射到 7 或 −7；其他值除以 scale 后取最近整数，读回来时再乘回 scale。全零的一行可以直接编码成零。
+量化时，要用有限个整数近似表示原来的数值。这里用对称四位整数举例，只用 −7 到 7。scale 是相邻两个整数反量化后相差的数值。记 *G* 为共享一个 scale 的数据范围，*xᵢ* 是原值，*qᵢ* 是量化后的整数。整行共用一个 scale 时，先用这行的最大绝对值定 scale，让幅度最大的值刚好映射到 7 或 −7；其他值除以 scale 后取最近整数，读回来时再乘回 scale。如果一组全为零，直接令量化后的整数全为零，scale 按实现约定取非零值，避免除以零。
 
 $$
 s = \frac{\max_{i \in G}|x_i|}{7}, \qquad q_i = \mathrm{round}(x_i/s), \qquad \hat{x}_i = q_i s
@@ -111,11 +109,9 @@ $$
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 620px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：激活矩阵按通道分组量化"><img width="620" height="255" src="../public/diagrams/online-softmax-group-quantization/group-quantization-blocks.svg" alt="激活矩阵按通道分组量化" loading="lazy" /></button></div>
-  <figcaption><div align="center">激活矩阵按通道分组量化</div></figcaption>
+  <figcaption><div align="center">图 2｜前 128 个通道到齐后即可计算 scale A 并量化，不用等待后 128 个通道。</div></figcaption>
 </figure>
 </div>
-
-**图 2｜每组可以在自己的数据到齐后先完成量化。** 第一个 token 的前 128 个通道定好 scale A 就能量化，不必等后 128 个通道算出 scale B。
 
 ### 用到 GEMM：各块乘回 scale，再累加
 

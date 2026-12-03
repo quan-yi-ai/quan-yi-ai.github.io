@@ -267,7 +267,7 @@ DP 的基本形式是让每个副本拥有一套完整的逻辑模型，对不�
 
 ### Pipeline Parallel：按层分阶段
 
-PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 CP 的例子里，阶段之间点对点传递形状 [b, S, H] 的 microbatch 激活。反向沿相反方向传激活梯度。多个 microbatch 可以同时在不同阶段运行。普通 DDP 的每个副本都跑全部 L 层，各自处理不同样本，反向后同步权重梯度。
+PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 CP 的例子里，阶段之间点对点传递形状 [b, S, H] 的 microbatch 激活。反向沿相反方向传激活梯度。多个 microbatch 可以同时在不同阶段运行。
 
 在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2, 4096, 4096]$。使用 BF16，每次单向传输的数据量为：
 
@@ -363,14 +363,14 @@ $$
 \begin{aligned}
 m' &= \max(m,\enspace  \max s_j) \\
 \alpha &= e^{m-m'} \\
-p_j &= e^{s_j-m'} \\
-\ell' &= \alpha\enspace \ell + \sum p_j \\
-a' &= \alpha\enspace a + \sum_j p_j\enspace V_j \\
+w_j &= e^{s_j-m'} \\
+\ell' &= \alpha\enspace \ell + \sum_j w_j \\
+a' &= \alpha\enspace a + \sum_j w_j\enspace V_j \\
 O &= \frac{a'}{\ell'}
 \end{aligned}
 $$
 
-固定某个 query 行，设 key 块 j 的有效分数是 sⱼ、对应 value 是 Vⱼ。每行维护运行最大值 m、指数和 ℓ、未归一化的加权和 a，初始为 (−∞, 0, 0)。处理每个有效块时：
+固定某个 Query 行，j 是当前块内有效 Key 的下标，不是块编号。sⱼ 是该 Key 的分数，Vⱼ 是对应的 Value，wⱼ 是以当前最大值为基准的未归一化权重。每行维护运行最大值 m、指数和 ℓ、未归一化的加权和 a，初始为 (−∞, 0, 0)。
 
 把旧累积量乘 α，是为了把旧块和新块的指数权重放在同一个最大值基准下。第一个有效块的旧权重取零。全部有效块处理完后 O = a / ℓ。全掩码块可跳过，全掩码行的输出由实现约定，这里取零。
 
@@ -522,6 +522,67 @@ $$
 
 典型入口依赖是 <strong>AllGather → GEMM</strong>，先收齐算子要求的输入；出口依赖是 <strong>GEMM → ReduceScatter / AllReduce</strong>，先得到部分和再归约。拆成更小的 Chunk 后，某些输入收集、计算与输出归约可能流水化；但是否能重叠，要看 Buffer 生命周期、流同步、通信协议与硬件资源竞争。
 
+### NCCL：通信算法还依赖具体拓扑与协议
+
+以下列出 NCCL 的一些关键环节，帮助把前面 AllGather、ReduceScatter、AllReduce 的逻辑通信映射到实际执行。<strong>注意：这不是一次 AllReduce 必定按顺序执行的七个固定阶段</strong>。初始化、拓扑发现、协议选择、通道组织、GPU Kernel 与网络传输在不同硬件和协议下的执行路径可能不同。
+
+<strong>NCCL 通信路径涉及的典型组件</strong>
+
+<table align="center">
+<thead>
+<tr>
+<th>阶段</th>
+<th>核心操作</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>初始化（建链）</td>
+<td>初始化通信域及连接资源</td>
+<td>单节点通信路径取决于硬件互连，不一定使用 TCP</td>
+</tr>
+<tr>
+<td>拓扑发现</td>
+<td>发现 GPU 和网络互连拓扑</td>
+<td>NVLink、PCIe、InfiniBand 等</td>
+</tr>
+<tr>
+<td>Ring/Tree 等通信组织</td>
+<td>根据算法和拓扑组织通信关系</td>
+<td>具体选择因规模与硬件而异</td>
+</tr>
+<tr>
+<td>channel分配</td>
+<td>数据切chunk，多路并行传</td>
+<td>每个chunk走一个channel</td>
+</tr>
+<tr>
+<td>Proxy 线程</td>
+<td>某些通信协议或网络路径需要 CPU 端 Proxy 协作</td>
+<td>并非每个 Channel 都必然有独立线程</td>
+</tr>
+<tr>
+<td>QP 建立</td>
+<td>RDMA 网络路径可能需要建立 Queue Pair</td>
+<td>单机 NVLink/PCIe 路径不一定涉及 QP</td>
+</tr>
+<tr>
+<td>数据传输</td>
+<td>通过选定协议与互连传输数据</td>
+<td>RDMA 只是可能的传输方式之一</td>
+</tr>
+</tbody>
+</table>
+
+#### 同样是 AllReduce，NCCL 怎么选算法？
+
+AllReduce 规定的是<strong>各卡把数据归约后都拿到结果</strong>。Ring 和 Tree 则是实现同一个操作的不同走法：Ring 让数据块沿环逐步归约和分发；Tree 让数据沿树汇总，再把结果向下分发。支持对应硬件和通信路径时，NVLS、NVLSTree 或 CollNet 也可能参与选择。
+
+NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。算法决定数据怎么在卡之间走（如 Ring、Tree）；协议决定数据怎么分块和传送（如 Simple、LL、LL128）。同一个 TP 组，两次 AllReduce 的消息大小不同，就可能选出不同的组合。小消息更在意启动和逐步通信的延迟，树形方案可能占优；大消息更在意有效带宽，环形方案可能占优。这不是固定规则，也没有一个适用于所有机器的切换阈值：参与的卡数、节点间链路和可用协议都会影响结果。
+
+`NCCL_ALGO` 和 `NCCL_PROTO` 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。
+
 ## 八　八 GPU 示例的前向与反向流程
 
 沿一个 Microbatch 的数据流，可以将 8 张 GPU 的前向与反向执行对应到以下阶段：
@@ -658,67 +719,6 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 <strong>Mooncake：面向 Prefill/Decode 分离的分布式 KV Cache 架构。</strong> 它利用集群的 CPU 内存、存储设备与网络资源，跨 Prefill 和 Decode 阶段传输、管理 KV Cache，从系统级减少重复计算和资源闲置。
 
 <strong>HiCache：推理引擎内的分层缓存机制。</strong> 可以按 GPU HBM、CPU 主机内存和外部 / 分布式存储的层级理解。它与 PagedAttention 不是互斥方案：前者关注缓存层次与迁移，后者关注 KV 的逻辑块和物理块映射。
-
-### NCCL：通信算法还依赖具体拓扑与协议
-
-以下列出 NCCL 的一些关键环节，帮助把前面 AllGather、ReduceScatter、AllReduce 的逻辑通信映射到实际执行。<strong>注意：这不是一次 AllReduce 必定按顺序执行的七个固定阶段</strong>。初始化、拓扑发现、协议选择、通道组织、GPU Kernel 与网络传输在不同硬件和协议下的执行路径可能不同。
-
-<strong>NCCL 通信路径涉及的典型组件</strong>
-
-<table align="center">
-<thead>
-<tr>
-<th>阶段</th>
-<th>核心操作</th>
-<th>备注</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>初始化（建链）</td>
-<td>初始化通信域及连接资源</td>
-<td>单节点通信路径取决于硬件互连，不一定使用 TCP</td>
-</tr>
-<tr>
-<td>拓扑发现</td>
-<td>发现 GPU 和网络互连拓扑</td>
-<td>NVLink、PCIe、InfiniBand 等</td>
-</tr>
-<tr>
-<td>Ring/Tree 等通信组织</td>
-<td>根据算法和拓扑组织通信关系</td>
-<td>具体选择因规模与硬件而异</td>
-</tr>
-<tr>
-<td>channel分配</td>
-<td>数据切chunk，多路并行传</td>
-<td>每个chunk走一个channel</td>
-</tr>
-<tr>
-<td>Proxy 线程</td>
-<td>某些通信协议或网络路径需要 CPU 端 Proxy 协作</td>
-<td>并非每个 Channel 都必然有独立线程</td>
-</tr>
-<tr>
-<td>QP 建立</td>
-<td>RDMA 网络路径可能需要建立 Queue Pair</td>
-<td>单机 NVLink/PCIe 路径不一定涉及 QP</td>
-</tr>
-<tr>
-<td>数据传输</td>
-<td>通过选定协议与互连传输数据</td>
-<td>RDMA 只是可能的传输方式之一</td>
-</tr>
-</tbody>
-</table>
-
-#### 同样是 AllReduce，NCCL 怎么选算法？
-
-AllReduce 规定的是<strong>各卡把数据归约后都拿到结果</strong>。Ring 和 Tree 则是实现同一个操作的不同走法：Ring 让数据块沿环逐步归约和分发；Tree 让数据沿树汇总，再把结果向下分发。支持对应硬件和通信路径时，NVLS、NVLSTree 或 CollNet 也可能参与选择。
-
-NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。算法决定数据怎么在卡之间走（如 Ring、Tree）；协议决定数据怎么分块和传送（如 Simple、LL、LL128）。同一个 TP 组，两次 AllReduce 的消息大小不同，就可能选出不同的组合。小消息更在意启动和逐步通信的延迟，树形方案可能占优；大消息更在意有效带宽，环形方案可能占优。这不是固定规则，也没有一个适用于所有机器的切换阈值：参与的卡数、节点间链路和可用协议都会影响结果。
-
-`NCCL_ALGO` 和 `NCCL_PROTO` 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。
 
 ## 参考资料与进一步阅读
 

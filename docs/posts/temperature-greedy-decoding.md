@@ -29,7 +29,7 @@ $$
 
 $T$ 越小，概率越集中在高分候选上。以 logits 为 2、1、0 的三个候选为例，$T=0.5$ 时第一名的概率约为 86.7%，$T=2$ 时约为 50.6%。这里假设三个候选都参与抽样。
 
-以 vLLM 为例，`temperature=0` 走贪心分支，直接对处理后的 logits 执行 `argmax`。所以两次只要最大项相同，就会选出同一个 token。
+以 vLLM 为例，`temperature=0` 走贪心分支，直接对处理后的 logits 执行 `argmax`。只要两次得分最高的是同一个候选，就会选出同一个 token。如果最高分并列，则由实现的并列处理规则决定。
 
 ## 2. 连续批处理改变了什么？
 
@@ -108,6 +108,6 @@ print(a + (b + c))  # 0.0
 
 固定模型权重、输入 token IDs、解码参数和推理后端。先让目标请求单独重复运行，再让它与不同数量的请求一起运行。在两次输出首次不同的位置，用**同一段前缀**比较 logits、前两名的分数差和实际 batch 形状。只比较最终文本，很难定位差异来自哪里。
 
-**Batch Invariance** 要求同一请求的计算结果在支持的 batch 变化下保持一致。Thinking Machines Lab 用同一 prompt 做了 1,000 次 `temperature=0` 生成，普通路径得到 80 种输出，启用其 batch-invariant kernels 后得到 1 种。这是该实验配置的结果。复现时可对照当前版本支持的后端和配置。
+**Batch Invariance** 要求同一请求的计算结果在支持的 batch 变化下保持一致。[Thinking Machines Lab 的实验](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)用同一 prompt 做了 1,000 次 `temperature=0` 生成，普通路径得到 80 种输出，启用其 batch-invariant kernels 后得到 1 种。这是该实验配置的结果。复现时可对照当前版本支持的后端和配置。
 
 排查时先找首个不同的 token，再沿着同一前缀回看实际 batch、算子和 logits。这样才能区分采样参数、数值差异与一次分歧引发的后续变化。

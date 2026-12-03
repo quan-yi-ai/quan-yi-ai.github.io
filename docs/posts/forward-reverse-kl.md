@@ -126,7 +126,7 @@ D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p(z))
 =\frac12\sum_i\big(\mu_i^2+\sigma_i^2-1-\log\sigma_i^2\big).
 $$
 
-还有一个不同层面的说法：如果直接在数据空间做最大似然，目标对应从真实数据到生成边缘分布的 Forward KL，即 $D_{\mathrm{KL}}(p_{\mathrm{data}}(x)\Vert p_\theta(x))$（在相应期望与熵存在时）。VAE 用 ELBO 作为这个似然目标的可优化下界。**数据空间的 $x$ 和后验推断中的 $z$ 不是同一个比较对象。** [VAE 原论文，第 2.2 节](https://arxiv.org/pdf/1312.6114#page=3)
+还有一个不同层面的说法：如果直接在数据空间做最大似然，目标对应从真实数据到生成边缘分布的 Forward KL，即 $D_{\mathrm{KL}}(p_{\mathrm{data}}(x)\Vert p_\theta(x))$（在相应期望与熵存在时）。VAE 优化的是 ELBO：对每个样本，它都是该样本对数似然 $\log p_\theta(x)$ 的下界。**数据空间的 $x$ 和后验推断中的 $z$ 不是同一个比较对象。** [VAE 原论文，第 2.2 节](https://arxiv.org/pdf/1312.6114#page=3)
 
 ## 4. RL 里常见的两种 KL：更新有多大，与参考偏多远
 

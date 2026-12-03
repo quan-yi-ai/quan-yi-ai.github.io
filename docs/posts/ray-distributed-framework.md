@@ -172,32 +172,7 @@ Head 节点提供关键控制服务，但 Ray 的调度涉及节点级资源管�
 Ray 对资源的分配和执行地点的决定，不等于它同时负责业务框架内部的 GPU Kernel 或 NCCL 数据传输。
 
 
-### 早期 Ray 架构：从全局调度到节点级协作
-
-早期 Ray 资料常将架构分为应用层（Driver、Worker、Actor）与系统层（调度、对象存储、控制元数据）。其中“Local Scheduler → Global Scheduler”的两级调度图，描述的是早期设计；不能将它直接作为当前 Ray 每次提交任务的执行路径。
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 630px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 应用层系统层和全局控制存储架构"><img width="630" height="326" src="../public/images/figures/ray-distributed-framework-03.png" alt="早期 Ray 应用层系统层和全局控制存储架构" loading="lazy" /></button></div>
-  <figcaption><div align="center">早期架构中的 Global Scheduler、Local Scheduler、Object Store 与 GCS。图中署名：CSDN @zhaojiew10。</div></figcaption>
-</figure>
-</div>
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 670px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 任务提交调度与负载信息传播"><img width="670" height="311" src="../public/images/figures/ray-distributed-framework-04.png" alt="早期 Ray 任务提交调度与负载信息传播" loading="lazy" /></button></div>
-  <figcaption><div align="center">黑色为任务提交、蓝色为调度、红色为负载信息；属于早期两级调度模型。图中署名：CSDN @zhaojiew10。</div></figcaption>
-</figure>
-</div>
-
-下面以 a 在 N1、b 在 N2 为例，展示远程加法涉及的任务放置、依赖对象定位、跨节点传输和结果返回。图中的全局调度及 GCS 对象表细节同样属于早期模型；现代实现应按 Raylet 调度、对象所有权与当前对象传输协议阅读。
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 710px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 跨节点 add remote 和 ray get 示例"><img width="710" height="330" src="../public/images/figures/ray-distributed-framework-05.png" alt="早期 Ray 跨节点 add remote 和 ray get 示例" loading="lazy" /></button></div>
-  <figcaption><div align="center">远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10；当前调度机制参见 <a href="https://docs.ray.io/en/latest/ray-core/scheduling/index.html">Ray Scheduling</a>。</div></figcaption>
-</figure>
-</div>
+任务放在哪和结果放在哪是两回事。接下来沿 `produce → consume` 看对象的生命周期，以及节点失败会影响哪一环。
 
 ## 三、对象生命周期与故障恢复
 
@@ -324,11 +299,38 @@ Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。
 
 读懂 Ray 的一条主线是：
 
-<strong>Driver 提交 Task / 创建 Actor → ObjectRef 连接依赖 → Raylet 与 GCS 管理资源和控制信息 → Worker 执行计算 → Object Store 支撑对象访问。</strong>
+<strong>Driver 提交 Task / 创建 Actor → ObjectRef 连接依赖 → Raylet 协作调度，GCS 管理集群控制信息 → Worker 执行计算。小结果可以随消息内联传递，其他对象可通过 Object Store 在本地共享或跨节点传输。</strong>
 
 对应的工程问题也很具体：资源不足还是任务依赖没就绪？Actor 失败还是 GPU 通信失败？对象传输代价是否过大？故障恢复是否会重复外部副作用？
 
 Ray 提供统一的分布式执行与资源管理抽象；模型计算、专用数据存储、GPU 集合通信和算法控制仍由相应的框架与组件承担。
+
+## 附录：早期 Ray 的两级调度
+
+早期 Ray 资料常将架构分为应用层（Driver、Worker、Actor）与系统层（调度、对象存储、控制元数据）。其中“Local Scheduler → Global Scheduler”的两级调度图，描述的是早期设计；不能将它直接作为当前 Ray 每次提交任务的执行路径。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 630px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 应用层系统层和全局控制存储架构"><img width="630" height="326" src="../public/images/figures/ray-distributed-framework-03.png" alt="早期 Ray 应用层系统层和全局控制存储架构" loading="lazy" /></button></div>
+  <figcaption><div align="center">早期架构中的 Global Scheduler、Local Scheduler、Object Store 与 GCS。图中署名：CSDN @zhaojiew10。</div></figcaption>
+</figure>
+</div>
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 670px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 任务提交调度与负载信息传播"><img width="670" height="311" src="../public/images/figures/ray-distributed-framework-04.png" alt="早期 Ray 任务提交调度与负载信息传播" loading="lazy" /></button></div>
+  <figcaption><div align="center">黑色为任务提交、蓝色为调度、红色为负载信息；属于早期两级调度模型。图中署名：CSDN @zhaojiew10。</div></figcaption>
+</figure>
+</div>
+
+下面以 a 在 N1、b 在 N2 为例，展示远程加法涉及的任务放置、依赖对象定位、跨节点传输和结果返回。图中的全局调度及 GCS 对象表细节同样属于早期模型；现代实现应按 Raylet 调度、对象所有权与当前对象传输协议阅读。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 710px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 跨节点 add remote 和 ray get 示例"><img width="710" height="330" src="../public/images/figures/ray-distributed-framework-05.png" alt="早期 Ray 跨节点 add remote 和 ray get 示例" loading="lazy" /></button></div>
+  <figcaption><div align="center">远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10；当前调度机制参见 <a href="https://docs.ray.io/en/latest/ray-core/scheduling/index.html">Ray Scheduling</a>。</div></figcaption>
+</figure>
+</div>
 
 ## 参考资料与延伸阅读
 

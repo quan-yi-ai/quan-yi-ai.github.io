@@ -97,7 +97,7 @@ DeepSeek-V4.1-Flash 的技术报告 §5.2 给出了一套共卡方案。Rollout 
 </tbody>
 </table>
 
-这里的两个收益来自不同层面。token 边界抢占让训练无需等 A4 自然终止。保留生成状态让 A4 恢复时可以跳过重新 prefill。KV 保留使续跑路径延续旧策略实际生成的前缀。若用版本 13 把整条前缀重新跑一遍，状态可能发生变化，还会引入额外计算。
+这里的两个收益来自不同层面。token 边界抢占让训练无需等 A4 自然终止。保留生成状态让 A4 恢复时可以跳过重新 prefill。已生成的 token 不变；被复用的是版本 12 计算出的前缀 KV。换成版本 13 重新计算同样 token 的 KV，既多一轮 prefill，也可能得到不同状态。因此，续跑会衔接两版模型的计算状态。
 
 对于 MoE，论文还用 *concatenated routing replay* 处理跨 checkpoint 的样本：如果前 100 个生成位置和后续位置分别产生两段路由记录，训练就按时间顺序拼接并回放两段记录。回放保留的是生成时的专家选择。跨版本样本带来的行为分布差异还需要单独处理。[技术报告，第 5.2.1、5.2.3 节](https://arxiv.org/html/2609.19969v1#S5.SS2)
 
@@ -121,7 +121,7 @@ DeepSeek-V4.1-Flash 的技术报告 §5.2 给出了一套共卡方案。Rollout 
 </tr>
 <tr>
 <td>Off-policy</td>
-<td>假设 A4 在版本 13 后才训练，前 100 个位置来自版本 12，后续位置可能来自版本 13</td>
+<td>如果 Trainer 用版本 13 更新，A4 的前 100 个位置由版本 12 生成，后续位置由版本 13 生成。再晚一轮，后半段也会来自旧版本</td>
 <td>用准入和等待条件约束 off-policy 比例，对过旧 token 做 loss mask</td>
 </tr>
 </tbody>
@@ -138,7 +138,7 @@ DeepSeek-V4.1-Flash 的技术报告 §5.2 给出了一套共卡方案。Rollout 
 3. **权重切换与续跑。** 引擎确认上一阶段已停止使用将被覆盖的权重，完成本次更新后再允许生成。恢复后，首个新 token 和日志都应指向新版本。如果权重更新失败，暂停态应保留到恢复一致版本或交给明确的失败处理流程。
 4. **样本结束与回收。** 完成样本的训练产物交给消费侧，KV 生命周期按请求结束。对于组里还没跑完的样本，继续保留必要的生成状态。若 KV 总量限制先于槽位数量触发，准入还需要考虑显存预算。
 
-这些步骤是面向工程落地的接口与状态约束。公开的 SGLang RL 文档提供了 pause → update weights → continue 的服务端接口，可用来理解其中的引擎交接。DeepSeek 的内部队列、缓冲区实现和权重传输协议没有在 §5.2 给出。AReaL 可作另一种工程对照，其论文描述的是 rollout 与训练 worker 解耦、持续生成的路线。[SGLang for RL Systems](https://github.com/sgl-project/sgl-project.github.io/blob/main/markdown/advanced_features/sglang_for_rl.md) · [AReaL 论文](https://arxiv.org/abs/2505.24298)
+这些步骤是面向工程落地的接口与状态约束。公开的 SGLang RL 文档提供了 pause → update weights → continue 的服务端接口，可用来理解其中的引擎交接。DeepSeek 的内部队列、缓冲区实现和权重传输协议没有在 §5.2 给出。AReaL 可作另一种工程对照，其论文描述的是 rollout 与训练 worker 解耦、持续生成的路线。[SGLang for RL Systems](https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/sglang_for_rl.mdx) · [AReaL 论文](https://arxiv.org/abs/2505.24298)
 
 ## 5. 怎样验证这套调度减少了长尾等待？
 

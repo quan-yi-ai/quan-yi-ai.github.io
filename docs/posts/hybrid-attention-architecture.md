@@ -78,7 +78,7 @@ lastUpdated: false
 <td>DeepSeek Sparse Attention</td>
 <td>动态稀疏注意力</td>
 <td>主 KV 仍按历史位置保留，随序列增长</td>
-<td>经典 DSA 用 Lightning Indexer 为可见位置打分，再选 Top-K 供主注意力读取。DeepSeek-V3.2 将它建立在 MLA 上</td>
+<td>经典 DSA 用 Lightning Indexer 为可见位置打分，再选 Top-K 供注意力计算读取。DeepSeek-V3.2 将它建立在 MLA 上</td>
 <td>DeepSeek-V3.2 的稀疏层，GLM-5.3-Flash 采用带 IndexPool 的变体</td>
 </tr>
 <tr>
@@ -110,13 +110,13 @@ lastUpdated: false
 <td>Qwen Sparse Attention</td>
 <td>Micro-block 级动态稀疏注意力</td>
 <td>主 KV 按 token 保留，索引器只为块留池化表示</td>
-<td>池化投影后的索引 key，在块级打分选块，再展开为 token 位置供主注意力读取</td>
+<td>池化投影后的索引 key，在块级打分选块，再展开为计算注意力时要读的 token 位置</td>
 <td>Qwen3.8-Flash-Next 的稀疏全局层</td>
 </tr>
 </tbody>
 </table>
 
-GDN、KDA 的状态每步做一次固定形状更新。对长度为 $L$ 的序列，更新工作量随 $L$ 线性增长。远处信息可以通过状态影响当前输出，但模型没有一个可按原 token 位置回查的缓存。DSA、QSA 则保留了位置级 KV，只有被选进候选集的部分参与主注意力。CSA 和 HCA 的远端缓存保留的是多 token 压缩后的条目。[Gated DeltaNet](https://arxiv.org/abs/2412.06464) · [Kimi Linear](https://arxiv.org/abs/2510.26692) · [DeepSeek-V3.2](https://arxiv.org/abs/2512.02556) · [DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
+GDN、KDA 的状态每步做一次固定形状更新。对长度为 $L$ 的序列，更新工作量随 $L$ 线性增长。远处信息可以通过状态影响当前输出，但模型没有一个可按原 token 位置回查的缓存。DSA、QSA 则保留了位置级 KV，只有入选的位置参与该步的注意力计算。CSA 和 HCA 的远端缓存保留的是多 token 压缩后的条目。[Gated DeltaNet](https://arxiv.org/abs/2412.06464) · [Kimi Linear](https://arxiv.org/abs/2510.26692) · [DeepSeek-V3.2](https://arxiv.org/abs/2512.02556) · [DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
 
 ## 2. 四家怎么交错，缓存成本又落到哪里
 
@@ -171,29 +171,26 @@ GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留沿长
 
 ## 3. 先问压缩了什么，再比较 IndexPool、QSA 与 CSA
 
-```mermaid
-flowchart TD
-    H["历史 token 表示"] --> I["GLM IndexPool 和 Qwen QSA"]
-    H --> C["DeepSeek CSA"]
-    I --> P["池化索引 key，选历史块"]
-    P --> T["展开位置，读取 token 级主 KV"]
-    C --> V["压缩主 KV，给压缩条目打分"]
-    V --> K["读取选中的压缩 KV"]
-```
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 720px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大池化索引与压缩主 KV 的对比图"><img width="800" height="284" src="../public/diagrams/hybrid-attention-pooling-vs-compression.svg" alt="池化索引选块后展开读取位置级 KV；CSA 先压缩 KV，再筛选和直接读取压缩条目" loading="lazy" /></button></div>
+  <figcaption><div align="center">IndexPool 与 QSA 压缩的是索引；CSA 压缩的是注意力实际读取的 KV。</div></figcaption>
+</figure>
+</div>
 
-**GLM-5.3-Flash 的 IndexPool** 对每四个索引 key 做学习型加权池化，把完整块变成一份打分代表。主注意力拿到块对应的 token 位置，再读取这些位置的主 KV。配置的 2,048 个 token 预算，对应 512 个完整池的预算，尾部处理另有配置。这里降低的是索引候选的数量。主注意力依然可以在块内访问多个位置。[智谱技术博客](https://z.ai/blog/glm-5.3-flash?trk=article-ssr-frontend-pulse_little-text-block) · [GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [IndexPool 位置展开说明](https://naatyu.github.io/atlas/training/frontier-recipes/)
+**GLM-5.3-Flash 的 IndexPool** 对每四个索引 key 做学习型加权池化，把完整块变成一份打分代表。选出块后，再展开其 token 位置，计算注意力时读取这些位置的主 KV。配置的 2,048 个 token 预算，对应 512 个完整池的预算，尾部处理另有配置。这里降低的是索引候选的数量。入选块内的多个位置仍可分别读取。[智谱技术博客](https://z.ai/blog/glm-5.3-flash?trk=article-ssr-frontend-pulse_little-text-block) · [GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [IndexPool 位置展开说明](https://naatyu.github.io/atlas/training/frontier-recipes/)
 
 **Qwen3.8-Flash-Next 的 QSA** 也在 micro-block 粒度筛选。公开的 SGLang 路径先用 FP32 对组内索引 key 求均值，再做块级 Top-K，最后把逻辑块编号展开为 token 编号。平均池化作用于已经投影的索引 key，索引器的其他投影仍可学习。[Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [SGLang QSA 池化和索引展开](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/attention/qsa/kernel.py)
 
-**DeepSeek-V4 的 CSA** 在写缓存时就压缩主 KV，再给压缩条目打分。输出给主注意力的 ID 指向压缩 KV，远端块里的原始位置不会随该 ID 展开。CSA 的压缩器可使用有重叠的来源窗口，四倍是条目数的比例。**HCA** 则用更高倍率的无重叠压缩，并让 Query 读全部可见压缩条目。两者都额外读取近期滑窗分支。[DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
+**DeepSeek-V4 的 CSA** 在写缓存时就压缩主 KV，再给压缩条目打分。注意力计算拿到的 ID 指向压缩 KV，远端块里的原始位置不会随该 ID 展开。CSA 的压缩器可使用有重叠的来源窗口，四倍是条目数的比例。**HCA** 则用更高倍率的无重叠压缩，并让 Query 读全部可见压缩条目。两者都额外读取近期滑窗分支。[DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
 
-考虑同一段 8,192-token 历史。为方便说明，暂不计局部窗口、部分块和地址元数据。每四个位置池化一次，索引器有 2,048 个完整候选块。如果选 512 个块，主注意力可读取其中最多 2,048 个原始位置。使用 CSA 的四倍主 KV 压缩时，8,192 个位置也对应约 2,048 个候选条目，但选出的 512 项就直接是 512 个压缩 KV。使用 HCA 的 128 倍压缩时，远端约有 64 个摘要条目供稠密读取。三个数字描述的是不同张量里的条目，比较运算和显存时还要乘上各自的向量宽度与 dtype。
+考虑同一段 8,192-token 历史。为方便说明，暂不计局部窗口、部分块和地址元数据。每四个位置池化一次，索引器有 2,048 个完整候选块。如果选 512 个块，计算注意力时可读取其中最多 2,048 个原始位置。使用 CSA 的四倍主 KV 压缩时，8,192 个位置也对应约 2,048 个候选条目，但选出的 512 项就直接是 512 个压缩 KV。使用 HCA 的 128 倍压缩时，远端约有 64 个摘要条目供稠密读取。三个数字描述的是不同张量里的条目，比较运算和显存时还要乘上各自的向量宽度与 dtype。
 
 稀疏 attention 每步的选中集合有上界。若索引器仍扫描所有可见候选，索引开销依旧会随上下文增长。完整位置表示也只能在块入选后被精细读取。想比较信息召回或速度，需同时看索引粒度、候选覆盖、被读表示和测试条件。
 
 ## 4. 残差流沿模型深度传信息
 
-序列注意力决定一个 token 怎样访问历史位置。残差机制决定一个 token 的表示在层与层之间如何传递。Block AttnRes 虽然带有 Attention 一词，聚合的对象是前面层块的表示。
+前面讨论的都是怎样沿序列访问历史。模型表里还列了另一组机制：残差流沿模型深度传递当前 token 的表示，不负责从历史位置读取信息。Block AttnRes 虽然带有 Attention 一词，聚合的对象是前面层块的表示。
 
 <table align="center">
 <thead>
@@ -230,6 +227,6 @@ flowchart TD
 - **地址怎么算。** 索引流水可能需要同时维护压缩块编号、逻辑 token 位置和物理 KV 页地址。对照 IndexPool、QSA 与 CSA 分别跟到 attention kernel 真正读取的缓存。
 - **瓶颈在哪里。** 分开测 prefill 与 decode，记录 KV 字节数、索引候选数、实际读取条目数和各阶段耗时。仅看 Top-K 或交错比例很难判断整条路径的性能。
 
-DeepSeek-V4.1-Flash 又把 DeepSeek-V4 的 CSA 推进一步。CSA2 将主 KV、索引器 K 和 Top-K 索引的跨层复用解耦。理解了这里的两个阶段，就能读懂为什么 Reindex 可以沿用同一份缓存，同时为当前层重算选中的位置。[DeepSeek-V4.1-Flash §2.3](https://arxiv.org/html/2609.19969v1#S2.SS3)
+DeepSeek-V4.1-Flash 又把 DeepSeek-V4 的 CSA 推进一步。CSA2 将主 KV、索引器 K 和 Top-K 索引的跨层复用解耦。沿着前面的区分看，缓存可以复用，筛选结果却不一定要复用。Reindex 可以读取同一份缓存，同时为当前层重新筛选位置。[DeepSeek-V4.1-Flash §2.3](https://arxiv.org/html/2609.19969v1#S2.SS3)
 
-回到开头的跨文件配置：能否按位置重新读取它，取决于哪些层保留了可查的历史。判断长上下文代价时，则要把保存状态、筛选位置和实际读取三步分开看。
+回到开头的跨文件配置：只有保留位置级 KV 的层才可能按原位置读它；如果该层还要先筛选，配置所在的位置或块得入选才会被读取。判断长上下文代价时，则要把保存状态、筛选位置和实际读取三步分开看。

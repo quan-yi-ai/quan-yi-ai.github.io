@@ -45,7 +45,7 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 ## 一、Thinker → Talker → Code2Wav：一次语音输出的真实阶段
 
-根据公开的 [MiniCPM-o 4.5 Pipeline 定义](https://github.com/vllm-project/vllm-omni/blob/main/vllm_omni/model_executor/models/minicpmo_4_5/pipeline.py)，当前三阶段结构可以概括为：
+根据公开的 [MiniCPM-o 4.5 Pipeline 定义](https://github.com/vllm-project/vllm-omni/blob/main/vllm_omni/model_executor/models/minicpmo_4_5/pipeline.py)，完整语音输出的三阶段结构可以概括为（只返回文本的 Thinker-only 配置不在此列）：
 
 1. <strong>Thinker（Stage 0）</strong>：处理多模态输入和语言生成，产出文本相关表示、隐藏状态或下游条件。
 2. <strong>Talker（Stage 1）</strong>：根据来自 Thinker 的条件自回归地产生 Codec Token 或 Codec Chunk。
@@ -127,17 +127,13 @@ vLLM-Omni 复用了部分 vLLM 的运行时思想，但多 Stage 的复杂性要
 
 音频生成很容易被一项指标误导：<strong>首个音频 Chunk 延迟</strong>和<strong>完整波形生成总耗时</strong>不是一回事。
 
-一个简化的端到端延迟模型可以写成：
-
-
+先不计排队、网络和阶段重叠，服务端生成完整音频的耗时可以拆成：
 
 $$
-T_{\text{total}} \approx T_{\text{preprocess}} + T_{\text{thinker}} + T_{\text{talker}} + T_{\text{code2wav}} + T_{\text{handoff}}
+T_{\text{service}} \approx T_{\text{preprocess}} + T_{\text{thinker}} + T_{\text{talker}} + T_{\text{code2wav}} + T_{\text{handoff}}
 $$
 
-
-
-这是忽略阶段重叠的<strong>串行概念模型</strong>，不是对含排队、资源竞争等全部服务耗时的严格上界。如果 Talker 可以持续输出 Codec Chunk，Code2Wav 又能在下一个 Chunk 到达前处理上一块，两个阶段可以流水化重叠；完整请求的 Critical Path 不再等于各阶段耗时的简单加和。
+这是便于定位开销的<strong>串行概念模型</strong>，不代表完整服务耗时的上界。如果 Talker 可以持续输出 Codec Chunk，Code2Wav 又能在下一个 Chunk 到达前处理上一块，两个阶段可以流水化重叠；完整请求的 Critical Path 不再等于各阶段耗时的简单加和。
 
 ### Talker：Token 依赖与采样效率
 
@@ -167,7 +163,7 @@ Code2Wav 包含音频特征恢复、CFM/DiT 或声码器相关步骤；其关键
 </tr>
 <tr>
 <td>First Audio Chunk Latency</td>
-<td>用户何时听到第一段音频？</td>
+<td>客户端何时收到首个可解码的音频分片？若测实际出声，另记播放器首次播放时刻。</td>
 </tr>
 <tr>
 <td>End-to-End Response Latency</td>
@@ -175,7 +171,7 @@ Code2Wav 包含音频特征恢复、CFM/DiT 或声码器相关步骤；其关键
 </tr>
 <tr>
 <td>Stage p50/p95</td>
-<td>哪个阶段构成尾延迟？</td>
+<td>各阶段的延迟分布如何？定位尾延迟原因时，要回看同一请求的时间线。</td>
 </tr>
 <tr>
 <td>Codec Chunk Size / Queue Wait</td>

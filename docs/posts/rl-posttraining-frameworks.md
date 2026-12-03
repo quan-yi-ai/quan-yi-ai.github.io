@@ -36,7 +36,7 @@ Rollout 侧的目标是生成轨迹；Trainer 侧的目标是根据选定的目�
 
 ### PPO：Actor / Critic 的典型分工
 
-PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Advantage，并通过 Clipped Surrogate Objective 限制单次策略更新幅度。训练中可能需要 Actor、Critic、Reference Policy 和 Reward Model，但实际组件数量取决于具体实现与任务配方。
+PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Advantage，并用裁剪替代目标（Clipped Surrogate Objective）限制概率比偏离旧策略时继续带来的优化收益；这不等于给参数更新幅度设硬上限。训练中可能需要 Actor、Critic、Reference Policy 和 Reward Model，但实际组件数量取决于具体实现与任务配方。
 
 对一个采样轨迹，关键字段可包括：
 
@@ -93,6 +93,8 @@ $$
 
 
 
+式中，sₜ 是采样前的状态，aₜ 是采到的动作；分子取当前策略给这个动作的概率，分母取生成它的行为策略概率。
+
 如果 Old Logprob 与实际生成策略版本不一致，训练的数值含义就会发生变化。<strong>策略版本不是单纯的工程元数据，它与目标函数正确性直接相关。</strong>
 
 ### GRPO：组内相对奖励替代 Critic 的价值基线
@@ -107,6 +109,8 @@ A_i=\frac{R_i-\mathrm{mean}(R_1,\ldots,R_G)}
 $$
 
 
+
+式中，G 是同一 Prompt 的回答数，Rᵢ 是第 i 条回答的奖励，ε 用于避免分母为零。
 
 这是便于理解的典型组内归一化形式；实际实现可能使用不同标准化、Clip、KL 和 Token/Sequence 级归一化选项。
 
@@ -281,7 +285,7 @@ $$
 
 离线 DPO 接收事先收集的优劣回答对，用参考策略构造偏好目标。PPO 和 GRPO 的在线路径则先让策略生成新样本，再根据奖励构造更新信号。
 
-Agentic RL 则在普通文本 Rollout 上增加了工具调用、环境状态、可变 Turn 数、任务级 Reward 和更明显的长尾轨迹。此时数据系统不能只传一个最终 Response；它需要保留轨迹与状态边界，供相应的 Loss 和采样策略使用。
+Agentic RL 描述的是策略怎样与环境交互，与在线或离线是不同维度。以在线多轮采样为例，工具调用、环境状态和可变轮数会带来更明显的长尾。数据系统不能只传一个最终回答，还要保留轨迹与状态边界，供损失计算和采样策略使用。
 
 
 ### PPO、GRPO 与离线 DPO 的流程对照

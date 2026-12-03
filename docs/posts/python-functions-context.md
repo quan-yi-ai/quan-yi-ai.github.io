@@ -111,6 +111,8 @@ print(counter())  # 2
 
 闭包可以表达小型状态机，但它并不自动保证线程安全；多个线程同时修改捕获的可变状态仍需考虑同步。
 
+闭包让被捕获的变量在外层函数返回后继续可用。生成器还会保留执行位置，让同一个函数体在下次迭代时接着运行。
+
 ## 三、生成器：函数如何暂停并恢复？
 
 普通函数调用会沿执行路径运行直到返回或抛出异常。生成器函数在函数体中使用 `yield` 后，<strong>调用时通常先创建生成器对象，而不是立刻执行函数体</strong>。
@@ -204,6 +206,12 @@ class AsyncResource:
     async def __aexit__(self, exc_type, exc, tb):
         await asyncio.sleep(0)
         return False
+
+async def main():
+    async with AsyncResource():
+        print("using resource")
+
+asyncio.run(main())
 ```
 
 与普通 `with` 不同，异步上下文管理器的进入与退出都可以挂起。但这也引入取消处理问题：当任务被取消时，释放资源的异步逻辑可能需要额外保护，以免留下半关闭连接。
@@ -261,7 +269,7 @@ class AsyncResource:
 <td>可异步进入/退出的资源作用域</td>
 <td>
 
-`await` 式收尾
+离开作用域时等待 `__aexit__()`
 
 </td>
 <td>网络、异步连接</td>

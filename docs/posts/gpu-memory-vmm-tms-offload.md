@@ -159,6 +159,8 @@ Pinned Host Memory 可在适用的设备和数据路径上改善 H2D/D2H 传输�
 
 ### CPU View 如何参与权重同步
 
+拷贝完成不等于参数已经能从 GPU 读取。如果训练 Actor 仍处于 Sleep，权重同步要读 CPU 备份。下面的 `storage().size() == 0` 是这条 Relax 实现路径的分支条件，不是判断任意 Tensor 是否卸载的通用方法。
+
 ```python
 param._relax_cpu_offload_data = cpu_data[start:end].view(param.shape)
  
@@ -327,7 +329,7 @@ Pinned backup 的持久复用可减少反复分配和锁页成本，也会长期
 
 PyTorch Caching Allocator 主要解决分配效率和缓存复用；CUDA VMM 使虚拟地址与物理资源的映射能够被更细粒度地控制；TMS 探索使用这一能力实现地址稳定的 Pause/Resume；Selective Offload 则在应用层明确哪些训练状态值得备份、哪些可以重建。
 
-安全卸载需要同时管理数据内容、执行依赖、Buffer 所有权和恢复时序。需要回看底层映射与引擎接口时，可参阅[RL 训推共卡的显存复用机制](./gpu-memory-full-stack.md)。
+回到开头的问题：参数和优化器历史需要保留；已经消费的梯度可以重建，但要等本轮更新结束、没有在途读写并核对共享存储之后，才可以释放。需要回看底层映射与引擎接口时，可参阅[RL 训推共卡的显存复用机制](./gpu-memory-full-stack.md)。
 
 ## 参考资料
 

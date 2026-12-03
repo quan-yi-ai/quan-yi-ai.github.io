@@ -15,7 +15,7 @@ lastUpdated: false
   <p class="asb-story-subtitle"><strong>按组件拆解算子、通信与运行边界。</strong></p>
 </div>
 
-2026 年 11 月 26—27 日，DeepSeek 的多个算子库集中合入更新。读这批改动，可以先沿三条路径看：MoE 的 token 怎样派发和聚合，稀疏注意力怎样穿过融合内核，以及专家之间的数据怎样传输。下文按对应提交梳理 CUDA 和 Ascend 两条路线，范围为表中的六个库。
+2026 年 11 月 26—27 日，DeepSeek 的多个算子库集中合入更新。先看 DeepGEMM 怎样调整 MoE 的融合与调度，再看 FlashMLA 的稀疏注意力融合，最后区分 DeepEP 的传输和 DeepSelect 的 Top-K 选择。正文按库列出对应的合入提交，并区分 CUDA 与 Ascend 的变化。
 
 ## 一、最值得读的三条变化
 
@@ -187,15 +187,12 @@ lastUpdated: false
 
 参考实现先准备 Query，再计算稀疏 Attention，最后处理输出。第一次 RoPE 作用于 **Query 的旋转通道**。第二次作用于 **Attention 输出的旋转通道**，使用同一 Query 位置对应的旋转表做共轭旋转。输出随后转换为 FP8 并附带分组 scale。
 
-```mermaid
-flowchart TD
-    Q["输入 Query"] --> N["可选 Query RMSNorm 与 Query RoPE"]
-    N --> A["稀疏 Attention"]
-    K["KV 与稀疏索引"] --> A
-    A --> O["输出通道共轭 RoPE"]
-    O --> C["分组转 FP8"]
-    C --> F["FP8 输出与 scale"]
-```
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 650px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：FlashMLA 的两次 RoPE 与 FP8 输出"><img width="650" height="430" src="../public/diagrams/deepseek-flashmla-fused-flow.svg" alt="Query 预处理后与 KV 和稀疏索引一起进入注意力，结果做共轭 RoPE 后分组转为 FP8" loading="lazy" /></button></div>
+  <figcaption><div align="center">第一次 RoPE 作用于 Query，第二次共轭 RoPE 作用于注意力输出；最终写回 FP8 数据与分组 scale。</div></figcaption>
+</figure>
+</div>
 
 <table align="center">
 <thead>
@@ -230,7 +227,7 @@ flowchart TD
 
 ### DeepSelect：选择操作也值得单独看
 
-[PR #37](https://github.com/deepseek-ai/DeepSelect/pull/37) 的标题明确新增 Ascend FP32 TopK。具体算法、CUDA 路径是否同时有重要变化，以及不同 K、输入规模下的策略，需要继续核对 diff 与测试后补充。
+[PR #37](https://github.com/deepseek-ai/DeepSelect/pull/37) 为 Ascend 增加 FP32 Top-K。FP32 输入支持返回 int32 或 int64 索引，可按结果值降序排列；BF16 输入只支持 int32 索引，不支持按值排序。两种排序选项及返回值约束见[固定提交的接口说明](https://github.com/deepseek-ai/DeepSelect/blob/e90f113014a2/README.md)。性能仍需按输入宽度与 K 单独验证。
 
 ## 三、接下来怎么读源码
 

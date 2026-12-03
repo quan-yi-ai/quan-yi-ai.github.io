@@ -18,7 +18,7 @@ lastUpdated: false
 
 假设 Rollout 已经写入回答，但 Reward 还没写入分数。只需要回答来做打分的任务可以读取它，训练任务却可能还要等待分数和 Logprobs。TransferQueue 跟踪这些字段的就绪状态，并把选中样本的数据送给提出请求的任务。
 
-本文先解释训推分离产生的数据需求，再沿 Controller → Metadata → StorageManager → Storage Backend 的路径理解完整的样本生命周期，最后讨论异步策略版本、存储后端与性能验证。
+下文先看字段就绪状态怎样被记录，再跟一遍生产者写入和训练端读取，最后比较存储后端并解释如何定位交付瓶颈。
 
 
 ## 一、训推分离与 RL 数据管理需求
@@ -33,9 +33,7 @@ lastUpdated: false
 
 从部署成本来看，分离式架构有机会复用既有训推资源，采用不同计算设备；能否降低总成本取决于资源利用率以及额外的传输与同步开销。
 
-分离式架构的挑战不只有节点间传输，还包括把全局样本组织为能够立即消费的 Microbatch，以及对 On-policy 程度和策略版本差异进行管理。
-
-数据管理的难点不仅在于跨设备传输，还在于维护下面这种状态：<strong>同一个 Global Batch 内，某些样本已经产生 Response，某些已经有 Reward，另一些还在生成；训练端需要从中选出所需字段都就绪的样本。</strong>
+跨节点传输解决的是怎么搬数据；训练端还要决定现在能搬哪一批。同一个 Global Batch 里，有的样本已有 Response，有的还缺 Reward。Trainer 只能从所需字段都就绪的样本中选取数据，策略版本与准入规则则由训练框架管理。
 
 因此，系统需要明确三类职责：谁维护全局样本状态、谁决定哪个任务消费哪些样本、谁负责传输真实 Tensor。TransferQueue 正是在这些边界上提供统一的数据管理机制。
 
@@ -45,6 +43,8 @@ lastUpdated: false
   <figcaption><div align="center">计算任务与数据系统解耦：生产者写入样本，消费者按字段就绪状态读取</div></figcaption>
 </figure>
 </div>
+
+上图是一条样本在几个阶段之间的交接；有多组 Rollout 和 Update 同时运行时，下一张图展示数据如何在它们之间重新分配。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
@@ -74,6 +74,8 @@ TransferQueue 将<strong>控制面</strong>与<strong>数据面</strong>分离�
   <figcaption><div align="center">按样本和字段组织的就绪状态示例（非运行时截图）</div></figcaption>
 </figure>
 </div>
+
+就绪表只记录逻辑状态，真正的字段值可以分散在不同 StorageUnit 上。下一张图展示这些字段怎样被并发读写。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
@@ -510,7 +512,7 @@ TransferQueue 的 Mooncake GDR 文档明确指出：GDR 是可选路径，依赖
 
 TransferQueue 的核心价值可以归结为三件事：用全局样本索引和字段状态管理生产/消费；让不同计算任务按需组装 Microbatch；使数据路由与具体的 Storage Backend 解耦。
 
-训练框架负责采样与参数版本约束。数据搬运性能取决于后端、通信配置和硬件条件。
+训练框架决定每批需要什么样本、允许使用哪些策略版本；TransferQueue 按请求字段和所配置的 Sampler 选出并交付样本。实际搬运速度取决于后端、通信配置和硬件条件。
 
 性能诊断需要区分 Trainer 等待 Controller 选择样本与等待 Storage Backend 搬运 Tensor 两种情况。是由于字段就绪不齐导致 Batch 被阻塞，还是网络与拷贝真的达到了瓶颈？这些问题对应不同的优化方向。
 
