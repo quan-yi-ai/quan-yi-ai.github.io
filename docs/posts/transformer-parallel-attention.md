@@ -188,9 +188,9 @@ ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stag
 $$
 \begin{aligned}
 Q &= X W_Q,\qquad K = X W_K,\qquad V = X W_V \\
-S_h &= \frac{Q_h\,K_h^{\mathsf T}}{\sqrt{D_h}} + \mathrm{Mask} \\
-O_h &= \mathrm{softmax}_{\mathrm{key}}(S_h)\,V_h \\
-Y &= \mathrm{Concat}_{\mathrm{heads}}(O_h)\,W_O
+S_h &= \frac{Q_h\enspace K_h^{\mathsf T}}{\sqrt{D_h}} + \mathrm{Mask} \\
+O_h &= \mathrm{softmax}_{\mathrm{key}}(S_h)\enspace V_h \\
+Y &= \mathrm{Concat}_{\mathrm{heads}}(O_h)\enspace W_O
 \end{aligned}
 $$
 
@@ -201,11 +201,11 @@ $$
 $$
 \begin{aligned}
 &\text{FFN} \\
-U &= \phi(X\,W_{\mathrm{up}}) \\
-Y &= U\,W_{\mathrm{down}} \\
+U &= \phi(X\enspace W_{\mathrm{up}}) \\
+Y &= U\enspace W_{\mathrm{down}} \\
 &\text{SwiGLU} \\
-U &= \mathrm{SiLU}(X\,W_{\mathrm{gate}}) \odot (X\,W_{\mathrm{up}}) \\
-Y &= U\,W_{\mathrm{down}}
+U &= \mathrm{SiLU}(X\enspace W_{\mathrm{gate}}) \odot (X\enspace W_{\mathrm{up}}) \\
+Y &= U\enspace W_{\mathrm{down}}
 \end{aligned}
 $$
 
@@ -265,7 +265,7 @@ PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 
 在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2, 4096, 4096]$。使用 BF16，每次单向传输的数据量为：
 
 $$
-2\times4096\times4096\times2\ \mathrm{bytes}=64\ \mathrm{MiB}.
+2\times4096\times4096\times2\enspace \mathrm{bytes}=64\enspace \mathrm{MiB}.
 $$
 
 这只是<strong>一个 Microbatch 的单个 Stage 边界激活</strong>，不包括反向梯度、额外通信或流水调度开销。PP 的关键工程问题是 Microbatch 数量、Stage 负载均衡与 Pipeline Bubble。
@@ -359,11 +359,11 @@ $$
 
 $$
 \begin{aligned}
-m' &= \max(m,\; \max s_j) \\
+m' &= \max(m,\enspace  \max s_j) \\
 \alpha &= e^{m-m'} \\
 p_j &= e^{s_j-m'} \\
-\ell' &= \alpha\,\ell + \sum p_j \\
-a' &= \alpha\,a + \sum_j p_j\,V_j \\
+\ell' &= \alpha\enspace \ell + \sum p_j \\
+a' &= \alpha\enspace a + \sum_j p_j\enspace V_j \\
 O &= \frac{a'}{\ell'}
 \end{aligned}
 $$
@@ -496,10 +496,10 @@ $$
 
 在示例中，单个 Microbatch 的输出激活形状是 $[2, 4096, 4096]$，BF16 大小约为 <strong>64 MiB</strong>。使用 TP=2、且不启用 SP 的 Row Parallel 输出投影时，每个 Rank 各持有这个形状的部分和，因此需要归约后才能让两个 Rank 都获得完整结果。
 
-对于理想化 Ring AllReduce、组大小 $R=2$、每 Rank 完整张量大小 $U=64\ \mathrm{MiB}$，单 Rank 发送量为：
+对于理想化 Ring AllReduce、组大小 $R=2$、每 Rank 完整张量大小 $U=64\enspace \mathrm{MiB}$，单 Rank 发送量为：
 
 $$
-2\frac{R-1}{R}U = 64\ \mathrm{MiB}.
+2\frac{R-1}{R}U = 64\enspace \mathrm{MiB}.
 $$
 
 接收量相同；真实时间还受到通信启动、链路拓扑、内核融合和重叠程度影响。这个公式不能直接代替端到端性能测量。
