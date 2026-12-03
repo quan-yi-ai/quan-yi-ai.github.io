@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="438" viewBox="0 0 660 438" role="img" aria-labelledby="title desc">
+  <title id="title">同样共享前 19 个 token，不同的匹配粒度</title>
+  <desc id="desc">请求 A 和 B 的前 19 个 token 相同，第 20 个不同。在以 16 个 token 为块的普通 vLLM 前缀缓存示例中可以匹配第 1 至 16 个；在页大小为 1 的 SGLang RadixCache 示例中可以匹配第 1 至 19 个。只比较已有缓存的匹配粒度，不代表吞吐。</desc>
+  <rect x="1" y="1" width="658" height="436" rx="19" fill="#f7fafc" stroke="#d9e3ec" stroke-width="2"/>
+  <g fill="#142b42" font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif">
+    <text x="29" y="43" font-size="24" font-weight="740">同样共享 19 个 token，能复用到哪里？</text>
+    <text x="29" y="78" font-size="18" fill="#435971">两条请求的前 19 个 token 相同，从第 20 个分叉。</text>
+    <text x="252" y="119" font-size="19" text-anchor="middle">位置 1–16</text>
+    <text x="445" y="119" font-size="19" text-anchor="middle">17–19</text>
+    <text x="575" y="119" font-size="19" text-anchor="middle">第 20 个</text>
+    <text x="30" y="163" font-size="19" font-weight="700">请求 A</text>
+    <text x="30" y="211" font-size="19" font-weight="700">请求 B</text>
+    <g fill="#e2eefb" stroke="#8aaccf" stroke-width="1.3">
+      <rect x="135" y="138" width="234" height="39" rx="6"/><rect x="382" y="138" width="126" height="39" rx="6"/>
+      <rect x="135" y="186" width="234" height="39" rx="6"/><rect x="382" y="186" width="126" height="39" rx="6"/>
+    </g>
+    <g fill="#ffead1" stroke="#dcb384" stroke-width="1.3">
+      <rect x="521" y="138" width="108" height="39" rx="6"/><rect x="521" y="186" width="108" height="39" rx="6"/>
+    </g>
+    <g text-anchor="middle" font-size="18">
+      <text x="252" y="165">相同</text><text x="445" y="165">相同</text><text x="575" y="165">A₂₀</text>
+      <text x="252" y="213">相同</text><text x="445" y="213">相同</text><text x="575" y="213">B₂₀</text>
+    </g>
+    <line x1="29" x2="630" y1="247" y2="247" stroke="#cbd7e3"/>
+    <text x="30" y="280" font-size="19" font-weight="700">vLLM · 示例每块 16 个 token</text>
+    <rect x="30" y="294" width="344" height="39" rx="8" fill="#d8f3e8" stroke="#77b79f"/>
+    <text x="47" y="321" font-size="18" fill="#16543d">可匹配位置 1–16：一个完整块</text>
+    <text x="30" y="366" font-size="19" font-weight="700">SGLang · 示例 page_size = 1</text>
+    <rect x="30" y="379" width="489" height="39" rx="8" fill="#d8f3e8" stroke="#77b79f"/>
+    <text x="47" y="406" font-size="18" fill="#16543d">可匹配位置 1–19：在分叉处停下</text>
+  </g>
+</svg>
