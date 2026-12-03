@@ -712,6 +712,14 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 </tbody>
 </table>
 
+#### 同样是 AllReduce，NCCL 怎么选算法？
+
+AllReduce 规定的是<strong>各卡把数据归约后都拿到结果</strong>。Ring 和 Tree 则是实现同一个操作的不同走法：Ring 让数据块沿环逐步归约和分发；Tree 让数据沿树汇总，再把结果向下分发。支持对应硬件和通信路径时，NVLS、NVLSTree 或 CollNet 也可能参与选择。
+
+NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。算法决定数据怎么在卡之间走（如 Ring、Tree）；协议决定数据怎么分块和传送（如 Simple、LL、LL128）。同一个 TP 组，两次 AllReduce 的消息大小不同，就可能选出不同的组合。小消息更在意启动和逐步通信的延迟，树形方案可能占优；大消息更在意有效带宽，环形方案可能占优。这不是固定规则，也没有一个适用于所有机器的切换阈值：参与的卡数、节点间链路和可用协议都会影响结果。
+
+`NCCL_ALGO` 和 `NCCL_PROTO` 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。
+
 ## 参考资料与进一步阅读
 
 [Megatron Core 并行指南](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/parallelism-guide.html) · [Megatron Core 上下文并行](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/context_parallel.html) · [Megatron Core MoE Dispatcher](https://docs.nvidia.com/megatron-core/developer-guide/latest/apidocs/core/core.transformer.moe.token_dispatcher.html)
@@ -721,3 +729,5 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 [GQA](https://arxiv.org/abs/2305.13245) · [DeepSeek-V2 与 MLA](https://arxiv.org/abs/2405.04434) · [FlashAttention](https://arxiv.org/abs/2205.14135) · [FA2](https://arxiv.org/abs/2307.08691) · [FA3](https://arxiv.org/abs/2407.08608) · [FA4](https://arxiv.org/abs/2603.05451)
 
 [PagedAttention](https://arxiv.org/abs/2309.06180) · [Ring Attention](https://arxiv.org/abs/2310.01889) · [DeepSpeed Ulysses](https://arxiv.org/abs/2309.14509)
+
+[NCCL 性能估算](https://github.com/NVIDIA/nccl/blob/master/docs/contrib/architecture/learning/en/math-and-performance.md) · [NCCL 环境变量](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-algo)
