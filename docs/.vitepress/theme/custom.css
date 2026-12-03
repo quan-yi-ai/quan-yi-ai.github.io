@@ -638,3 +638,13 @@ html { scroll-behavior:smooth; }
 }
 .asb-image-lightbox--zoomed .asb-lightbox-close { position: fixed; }
 .VPDoc .vp-doc .asb-figure img[src^="/images/figures/"] { background: #fff; }
+
+/* Post tags stay visible and usable at narrow widths. */
+.asb-tags { display: flex; flex-wrap: wrap; gap: .48rem; align-items: center; }
+.asb-tags a { display: inline-flex; align-items: center; gap: .35rem; padding: .22rem .65rem; border: 1px solid var(--vp-c-divider); border-radius: 999px; background: var(--vp-c-bg-soft); color: var(--vp-c-text-1); font-size: .82rem; line-height: 1.45; text-decoration: none; }
+.asb-tags a:hover, .asb-tags a:focus-visible { border-color: var(--vp-c-brand-1); color: var(--vp-c-brand-1); text-decoration: none; }
+.asb-article-tags { margin: 0 auto .85rem; max-width: min(100%, 54rem); }
+.asb-tag-directory .asb-tags { margin-block: 1.3rem; }
+.asb-tag-directory .asb-tags span { color: var(--vp-c-text-2); font-size: .72rem; }
+.asb-tag-directory section { scroll-margin-top: calc(var(--vp-nav-height) + 1rem); }
+.asb-tag-directory li span { color: var(--vp-c-text-2); }

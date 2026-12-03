@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 390" width="660" height="390" role="img" aria-labelledby="title desc">
+  <title id="title">Pre-Norm 与 Post-Norm 的残差路径对比</title>
+  <desc id="desc">上图中输入一路绕过 Norm 和 Attention 或 FFN，另一路依次经过 Norm 和计算后与残差相加。下图中输入一路绕过 Attention 或 FFN，另一路经过计算，两路相加后整体进入 Norm。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#34465b"/></marker>
+    <marker id="skip-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#217447"/></marker>
+  </defs>
+  <rect width="660" height="390" fill="#fff"/>
+  <g font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif" fill="#182b3e">
+    <rect x="8" y="8" width="644" height="176" rx="17" fill="#f5f8fb" stroke="#d4dfe9"/>
+    <rect x="8" y="206" width="644" height="176" rx="17" fill="#f5f8fb" stroke="#d4dfe9"/>
+    <text x="30" y="45" font-size="25" font-weight="700">Pre-Norm：先归一化计算分支</text>
+    <text x="30" y="243" font-size="25" font-weight="700">Post-Norm：先相加，再归一化</text>
+    <g fill="none" stroke="#34465b" stroke-width="2.5" marker-end="url(#arrow)">
+      <path d="M61 93 H112"/><path d="M232 93 H284"/><path d="M428 93 H492"/><path d="M536 93 H602"/>
+      <path d="M61 291 H130"/><path d="M274 291 H316"/><path d="M358 291 H409"/><path d="M529 291 H602"/>
+    </g>
+    <g fill="none" stroke="#217447" stroke-width="3" stroke-linejoin="round" marker-end="url(#skip-arrow)">
+      <path d="M82 93 V149 H514 V115"/><path d="M82 291 V347 H337 V313"/>
+    </g>
+    <g stroke-width="1.5">
+      <rect x="113" y="71" width="119" height="44" rx="8" fill="#e5eefc" stroke="#5677a9"/>
+      <rect x="285" y="71" width="143" height="44" rx="8" fill="#ffedd8" stroke="#b77837"/>
+      <rect x="131" y="269" width="143" height="44" rx="8" fill="#ffedd8" stroke="#b77837"/>
+      <rect x="410" y="269" width="119" height="44" rx="8" fill="#e5eefc" stroke="#5677a9"/>
+      <circle cx="514" cy="93" r="21" fill="#fff" stroke="#34465b"/><circle cx="337" cy="291" r="21" fill="#fff" stroke="#34465b"/>
+    </g>
+    <g text-anchor="middle" font-size="21" font-weight="600">
+      <text x="47" y="100">x</text><text x="172" y="100">Norm</text><text x="356" y="100">Attention / FFN</text><text x="514" y="100">+</text><text x="619" y="100">y</text>
+      <text x="47" y="298">x</text><text x="202" y="298">Attention / FFN</text><text x="337" y="298">+</text><text x="469" y="298">Norm</text><text x="619" y="298">y</text>
+    </g>
+    <g fill="#217447" text-anchor="middle" font-size="21" font-weight="600">
+      <text x="298" y="140">残差支路</text><text x="210" y="338">残差支路</text>
+    </g>
+  </g>
+</svg>

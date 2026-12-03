@@ -28,12 +28,14 @@ export default defineConfig({
     nav: [
       { text: '首页', link: '/' },
       { text: '文章', link: '/posts/' },
+      { text: '标签', link: '/posts/tags' },
       { text: '关于', link: '/about' }
     ],
     sidebar: {
       '/posts/': [
         { text: '技术文章', items: [
           { text: '文章索引', link: '/posts/' },
+          { text: '文章标签', link: '/posts/tags' },
           { text: 'TransferQueue：RL 训推分离中的样本读写', link: '/posts/transferqueue' },
           { text: 'Transformer 的多维并行与跨卡通信', link: '/posts/transformer-parallel-attention' },
           { text: '从 TransferQueue 重构理解 Python、C++ 与 Rust', link: '/posts/transferqueue-python-cpp-rust' },
