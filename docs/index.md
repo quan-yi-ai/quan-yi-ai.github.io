@@ -8,6 +8,31 @@ lastUpdated: false
 pageClass: asb-landing
 ---
 
+<script setup>
+import articleIndex from './posts/index.md?raw'
+
+// The public article index is the only source of homepage entries.
+const articleLine = /^- <strong>\[([^\]]+)\]\(\.\/([a-z0-9-]+)\.md\)<\/strong>(?:\s*—\s*(.*))?$/gm
+const articles = Array.from(articleIndex.matchAll(articleLine), ([, title, slug, summary]) => ({
+  title,
+  url: '/posts/' + slug,
+  summary
+}))
+</script>
+
+<style scoped>
+#all-articles { scroll-margin-top: calc(var(--vp-nav-height) + 1rem); }
+.asb-home-catalog { margin: 0; padding: 0; list-style: none; }
+.asb-home-catalog .asb-article { padding: 14px 2px; gap: 12px; }
+.asb-home-catalog .asb-article:hover h3 { color: var(--vp-c-brand-1); }
+.asb-home-catalog h3 { font-size: 1.08rem; line-height: 1.5; overflow-wrap: anywhere; margin: 0 0 3px; }
+.asb-home-catalog p { line-height: 1.55; }
+.asb-home-catalog .asb-article-arrow { width: 30px; height: 30px; }
+@media (max-width: 480px) {
+  .asb-featured .asb-section-head { flex-wrap: wrap; gap: 8px; }
+}
+</style>
+
 <div class="asb-home">
 <div class="asb-container">
   <section class="asb-hero">
@@ -16,7 +41,7 @@ pageClass: asb-landing
       <h1>AI Systems <em>& Beyond.</em></h1>
       <p class="asb-lead">以好奇心为起点，深入人工智能、计算系统与工程实践。记录值得反复推敲的问题，也记录通向答案的过程。</p>
       <div class="asb-actions">
-        <a class="asb-button asb-button-primary" href="/posts/">探索文章 <span>↗</span></a>
+        <a class="asb-button asb-button-primary" href="#all-articles">探索文章 <span>↗</span></a>
         <a class="asb-button asb-button-secondary" href="/about">关于这里 <span>→</span></a>
       </div>
     </div>
@@ -57,14 +82,20 @@ pageClass: asb-landing
     </div>
   </section>
   <div class="asb-divider"></div>
-  <section class="asb-section asb-featured">
-    <div class="asb-kicker">02 / Selected writing</div>
-    <div class="asb-section-head"><div><h2>精选文章</h2><p class="asb-description">从后训练、推理服务到 GPU 系统，选几篇可以直接读起的文章。</p></div><a class="asb-more" href="/posts/">全部文章 ↗</a></div>
-    <a class="asb-article" href="/posts/rlinf-architecture"><div><h3>RLinf 的 Agentic RL 执行链路</h3><p>从 Runner 和 WorkerGroup 看训练、采样与权重同步如何协作。</p></div><span class="asb-article-arrow">↗</span></a>
-    <a class="asb-article" href="/posts/gpu-memory-full-stack"><div><h3>GPU 显存管理：从 PyTorch 到训推共卡</h3><p>从缓存分配器出发，理解显存如何复用，以及 CUDA Graph 为什么关心虚拟地址。</p></div><span class="asb-article-arrow">↗</span></a>
-    <a class="asb-article" href="/posts/rlkernel-moe-router-consistency"><div><h3>MoE 路由的训推数值一致性验证</h3><p>用独立参考实现、故障注入和首差分定位发现路由分歧。</p></div><span class="asb-article-arrow">↗</span></a>
-    <a class="asb-article" href="/posts/multimodal-generation-benchmark"><div><h3>多模态文生图性能基准</h3><p>如何分别测量 AR、DiT 与 VAE，以及如何设计可复现的 A/B 对照。</p></div><span class="asb-article-arrow">↗</span></a>
-    <a class="asb-article" href="/posts/transformer-parallel-attention"><div><h3>Transformer 的多维并行与跨卡通信</h3><p>从权重、激活与 KV Cache 的切分出发，理解各类并行的通信开销。</p></div><span class="asb-article-arrow">↗</span></a>
+  <section id="all-articles" class="asb-section asb-featured" aria-labelledby="asb-articles-title">
+    <div class="asb-kicker">02 / Writing</div>
+    <div class="asb-section-head">
+      <div><h2 id="asb-articles-title">全部文章</h2><p class="asb-description">共 {{ articles.length }} 篇。可以逐篇浏览，也可以从上方专栏按主题选读。</p></div>
+      <a class="asb-more" href="/posts/tags">按标签浏览</a>
+    </div>
+    <ul class="asb-home-catalog">
+      <li v-for="article in articles" :key="article.url">
+        <a class="asb-article" :href="article.url">
+          <div><h3>{{ article.title }}</h3><p v-if="article.summary">{{ article.summary }}</p></div>
+          <span class="asb-article-arrow" aria-hidden="true">↗</span>
+        </a>
+      </li>
+    </ul>
   </section>
   <div class="asb-divider"></div>
   <div class="asb-footer-note">AI Systems & Beyond　·　Keep asking better questions.</div>
