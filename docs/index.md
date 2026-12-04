@@ -9,6 +9,7 @@ pageClass: asb-landing
 ---
 
 <script setup>
+import { computed, nextTick, ref } from 'vue'
 import articleIndex from './posts/index.md?raw'
 
 // The public article index is the only source of homepage entries.
@@ -18,6 +19,21 @@ const articles = Array.from(articleIndex.matchAll(articleLine), ([, title, slug,
   url: '/posts/' + slug,
   summary
 }))
+
+const PAGE_SIZE = 10
+const page = ref(1)
+const pageCount = Math.max(1, Math.ceil(articles.length / PAGE_SIZE))
+const start = computed(() => (page.value - 1) * PAGE_SIZE)
+const visibleArticles = computed(() => articles.slice(start.value, start.value + PAGE_SIZE))
+const articleHeading = ref(null)
+
+async function changePage(target) {
+  if (!Number.isInteger(target) || target < 1 || target > pageCount || target === page.value) return
+  page.value = target
+  await nextTick()
+  articleHeading.value?.focus()
+  articleHeading.value?.scrollIntoView({ block: 'start' })
+}
 </script>
 
 <style scoped>
@@ -28,6 +44,21 @@ const articles = Array.from(articleIndex.matchAll(articleLine), ([, title, slug,
 .asb-home-catalog h3 { font-size: 1.08rem; line-height: 1.5; overflow-wrap: anywhere; margin: 0 0 3px; }
 .asb-home-catalog p { line-height: 1.55; }
 .asb-home-catalog .asb-article-arrow { width: 30px; height: 30px; }
+#asb-articles-title { scroll-margin-top: calc(var(--vp-nav-height) + 1rem); }
+.asb-catalog-pager { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-top: 1rem; }
+.asb-catalog-page-button {
+  min-height: 44px;
+  padding: .45rem .85rem;
+  color: var(--vp-c-text-1);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+  font-size: .9rem;
+}
+.asb-catalog-page-button:not(:disabled):hover { border-color: var(--vp-c-brand-1); }
+.asb-catalog-page-button:disabled { color: var(--vp-c-text-3); cursor: default; }
+.asb-catalog-page-label { color: var(--vp-c-text-2); font-size: .9rem; line-height: 1.55; }
+.asb-catalog-options { display: flex; flex-wrap: wrap; gap: .8rem; }
 @media (max-width: 480px) {
   .asb-featured .asb-section-head { flex-wrap: wrap; gap: 8px; }
 }
@@ -85,17 +116,22 @@ const articles = Array.from(articleIndex.matchAll(articleLine), ([, title, slug,
   <section id="all-articles" class="asb-section asb-featured" aria-labelledby="asb-articles-title">
     <div class="asb-kicker">02 / Writing</div>
     <div class="asb-section-head">
-      <div><h2 id="asb-articles-title">全部文章</h2><p class="asb-description">共 {{ articles.length }} 篇。可以逐篇浏览，也可以从上方专栏按主题选读。</p></div>
-      <a class="asb-more" href="/posts/tags">按标签浏览</a>
+      <div><h2 id="asb-articles-title" ref="articleHeading" tabindex="-1">全部文章</h2><p class="asb-description">共 {{ articles.length }} 篇。可在首页直接翻页，也可按专栏或标签选读。</p></div>
+      <div class="asb-catalog-options"><a class="asb-more" href="/posts/">查看完整目录</a><a class="asb-more" href="/posts/tags">按标签浏览</a></div>
     </div>
-    <ul class="asb-home-catalog">
-      <li v-for="article in articles" :key="article.url">
+    <ul id="asb-article-list" class="asb-home-catalog">
+      <li v-for="article in visibleArticles" :key="article.url">
         <a class="asb-article" :href="article.url">
           <div><h3>{{ article.title }}</h3><p v-if="article.summary">{{ article.summary }}</p></div>
           <span class="asb-article-arrow" aria-hidden="true">↗</span>
         </a>
       </li>
     </ul>
+    <nav v-if="pageCount > 1" class="asb-catalog-pager" aria-label="首页文章翻页">
+      <button type="button" class="asb-catalog-page-button" aria-controls="asb-article-list" :disabled="page === 1" @click="changePage(page - 1)">上一页</button>
+      <span class="asb-catalog-page-label" role="status" aria-atomic="true">第 {{ page }} / {{ pageCount }} 页 · 第 {{ start + 1 }}–{{ start + visibleArticles.length }} 篇</span>
+      <button type="button" class="asb-catalog-page-button" aria-controls="asb-article-list" :disabled="page === pageCount" @click="changePage(page + 1)">下一页</button>
+    </nav>
   </section>
   <div class="asb-divider"></div>
   <div class="asb-footer-note">AI Systems & Beyond　·　Keep asking better questions.</div>
