@@ -4,7 +4,7 @@ description: "分清集合语义、算法、协议与互连，理解对称窗口
 tags: [hardware-communication, operators]
 sidebar: false
 aside: right
-outline: [2, 2]
+outline: [2, 3]
 pageClass: asb-reading
 editLink: false
 lastUpdated: false
@@ -28,6 +28,25 @@ lastUpdated: false
 | 拓扑与传输 | 数据实际走什么？ | 节点内 NVLink 或支持的 PCIe P2P；节点间可能走 IB/RoCE，也取决于具体插件和网络。 |
 
 逻辑上的 Ring 或 Tree 可以映射到多种物理拓扑；物理 Mesh、模型并行的 DeviceMesh，也不是 NCCL 通信算法名。MoE 的 dispatch 和 combine 是按目的地交换数据，不能因为 TP 常用 AllReduce，就把 MoE 的两次交换也叫归约。
+
+### 从通信域到第一次 AllReduce {#communicator-first-allreduce}
+
+以一个有 4 张 GPU 的 TP 组为例。先把三个问题分开：**通信域决定谁参加，Ring 或 Tree 决定参与者按什么顺序协作，传输连接决定相邻的 rank 怎样交换数据。** 它们不是一回事。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 640px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 NCCL 建连流程图"><img width="640" height="570" src="../public/diagrams/nccl-host-gpu-flow.svg" alt="NCCL 双泳道：Host 通过 bootstrap 交换 rank 和连接信息，建连后将连接描述拷到 GPU。运行时 GPU 按描述执行归约，张量走 GPU P2P 或网络传输。" loading="lazy" /></button></div>
+  <figcaption>从通信域到 AllReduce。Bootstrap 交换初始化信息，H2D 同步连接描述，真正的张量走传输路径。三种流量不要混在一起看。</figcaption>
+</figure>
+</div>
+
+1. **创建通信域：先定哪四张卡参加。** 框架先划分 TP 组。以每卡一个进程为例，其中一个进程调用 `ncclGetUniqueId()`，通过上层的 Store 或 MPI 把 ID 分给组员。各进程选择自己的 CUDA device，再以同一 ID、相同的组大小和各自的组内 rank 调用 `ncclCommInitRank()`。组内 rank 不一定等于机器上的设备编号，更不是最终的 Ring 次序。
+2. **Bootstrap：让进程找到彼此并交换初始化信息。** NCCL 用引导通道交换 rank 的身份和连接所需的信息，例如本地 GPU、节点和网络端点的信息。即使日志里出现 bootstrap ring，它也不是接下来搬业务张量的 AllReduce ring。
+3. **规划路径并准备连接：确定谁跟谁传、通过什么传。** NCCL 探测 GPU、NVLink、PCIe 和网卡等，结合各 rank 的信息，构造 Ring、Tree 等候选路径，再安排到多个 channel（可并行工作的逻辑通道）上。需要互通的邻居会准备 send/recv 端点，按拓扑使用 GPU P2P、共享内存或网络等传输机制。逻辑邻居不一定物理直连，通信域内也不是每一对 rank 都需要为 AllReduce 建数据连接。启用运行时建连时，一些连接可以留到首次使用相应路径时再建。
+4. **写入 GPU 连接状态：不是再建一条链。** 以常规连接路径为例，Host 建好端点后，把 GPU 执行所需的连接描述（`ncclConnInfo`）拷到设备端，包括缓冲区地址和同步状态的引用。源码里看到的这次 H2D 是复制描述，不是在搬 AllReduce 的输入。
+5. **调用 AllReduce，张量才开始走数据路径。** 各 rank 按一致的集合操作顺序提交 `ncclAllReduce(..., comm, stream)`。NCCL 根据本次操作和消息大小，从可用路径中选择算法、协议和通道，在 CUDA stream 上执行。比如同机 P2P 可由 GPU 访问对端显存；跨机的经典路径可能由 Host proxy 推进网卡操作，支持 GPUDirect RDMA 时，网卡可直接读写 GPU 显存，不必让张量经 CPU 内存中转。API 返回不代表 GPU 已完成：同一条 stream 上的后续算子按顺序执行，跨 stream 则要用事件等方式建立依赖。
+
+所以，**Host 和 Device 确实都要准备，但不是分别建两套数据链**。接下来假设 NCCL 选了 Ring，看真正开始传以后，四张卡怎样分轮归约和传播结果。
 
 ## 2. Ring 和 Tree：一个把带宽摊开，一个缩短通信深度
 
@@ -71,6 +90,7 @@ LL 和 LL128 主要面向降低传输和同步延迟，Simple 常用于追求大
 
 ## 参考资料
 
+- [NCCL 通信域与初始化](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/communicators.html) · [NCCL 初始化数据结构与传输源码](https://github.com/NVIDIA/nccl/blob/master/src/transport.cc) · [CUDA stream 语义](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/streams.html)
 - [NCCL：集合操作](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html) · [NCCL_ALGO 与 NCCL_PROTO](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-algo) · [NVIDIA NCCL 双二叉树说明](https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/)
 - [NCCL Device API：LSA、Multimem 和 GIN](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/deviceapi.html) · [NCCL 用户缓冲与窗口注册](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/bufferreg.html)
 - [NCCL 点对点文档：双边和单边示例](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/p2p.html)

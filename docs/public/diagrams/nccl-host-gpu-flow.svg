@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="570" viewBox="0 0 640 570" role="img" aria-labelledby="title desc">
+  <title id="title">NCCL 从通信域到 AllReduce</title>
+  <desc id="desc">Host 确定 rank，交换引导信息并建立连接，复制连接描述到 GPU。GPU 执行 AllReduce，张量通过 GPU P2P 或网络传输。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" viewBox="0 0 8 8" refX="7" refY="4" orient="auto"><path fill="#475569" d="M0 0L8 4L0 8z"/></marker>
+    <marker id="meta" markerWidth="8" markerHeight="8" viewBox="0 0 8 8" refX="7" refY="4" orient="auto"><path fill="#2757a5" d="M0 0L8 4L0 8z"/></marker>
+    <marker id="data" markerWidth="8" markerHeight="8" viewBox="0 0 8 8" refX="7" refY="4" orient="auto"><path fill="#087b67" d="M0 0L8 4L0 8z"/></marker>
+    <style>
+      text{font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;fill:#14253b}
+      .lane{font-size:26px;font-weight:700}.step{font-size:22px;font-weight:700}.detail{font-size:18px;fill:#33465d}
+      .meta{fill:#1e4c93;font-size:19px;font-weight:700}.data{fill:#086151;font-size:22px;font-weight:700}
+      .control{fill:none;stroke:#475569;stroke-width:2.5;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="640" height="570" rx="22" fill="#f8fafc"/>
+  <rect x="20" y="18" width="275" height="532" rx="16" fill="#ecf2fd" stroke="#b9cbea"/>
+  <rect x="345" y="18" width="275" height="532" rx="16" fill="#eaf7f2" stroke="#afd4c7"/>
+  <g text-anchor="middle">
+    <text class="lane" x="157.5" y="56">Host</text>
+    <text class="lane" x="482.5" y="56">GPU</text>
+    <rect x="35" y="76" width="245" height="69" rx="11" fill="white" stroke="#a8bddf"/>
+    <text class="step" x="157.5" y="105">① 确定通信域</text>
+    <text class="detail" x="157.5" y="129">分发 ID，给每张卡定 rank</text>
+    <path class="control" d="M157.5 146v17"/>
+    <rect x="35" y="166" width="245" height="69" rx="11" fill="white" stroke="#a8bddf"/>
+    <text class="step" x="157.5" y="195">② Bootstrap</text>
+    <text class="detail" x="157.5" y="219">与对端交换初始化信息</text>
+    <path class="control" d="M157.5 236v17"/>
+    <rect x="35" y="256" width="245" height="69" rx="11" fill="white" stroke="#a8bddf"/>
+    <text class="step" x="157.5" y="285">③ 规划路径、建连接</text>
+    <text class="detail" x="157.5" y="309">组织 channel，准备端点</text>
+    <rect x="360" y="256" width="245" height="69" rx="11" fill="white" stroke="#a6cebf"/>
+    <text class="step" x="482.5" y="285">④ 保存连接描述</text>
+    <text class="detail" x="482.5" y="309">缓冲区位置和同步信息</text>
+    <path d="M281 291h76" fill="none" stroke="#2757a5" stroke-width="3" stroke-dasharray="5 4" marker-end="url(#meta)"/>
+    <text class="meta" x="320" y="274">H2D</text>
+    <path class="control" d="M157.5 326v30"/>
+    <rect x="35" y="360" width="245" height="65" rx="11" fill="white" stroke="#a8bddf"/>
+    <text class="step" x="157.5" y="388">⑤ 提交 AllReduce</text>
+    <text class="detail" x="157.5" y="412">按本次消息选择算法</text>
+    <path class="control" d="M281 393h76"/>
+    <path class="control" d="M482.5 326v30"/>
+    <rect x="360" y="360" width="245" height="65" rx="11" fill="white" stroke="#a6cebf"/>
+    <text class="step" x="482.5" y="388">在 stream 上执行</text>
+    <text class="detail" x="482.5" y="412">读本地输入，交换并归约</text>
+    <path d="M482.5 426v27" fill="none" stroke="#087b67" stroke-width="3" marker-end="url(#data)"/>
+    <rect x="360" y="456" width="245" height="74" rx="11" fill="#d4eee3" stroke="#a6cebf"/>
+    <text class="data" x="482.5" y="486">张量的数据路径</text>
+    <text class="detail" x="482.5" y="513">GPU P2P 或网络传输等</text>
+  </g>
+</svg>
