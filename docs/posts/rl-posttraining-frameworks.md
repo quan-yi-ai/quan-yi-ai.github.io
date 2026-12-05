@@ -73,7 +73,7 @@ PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Ad
 <tr>
 <td>Advantage / Return</td>
 <td>算法层</td>
-<td>更新 Actor/Critic</td>
+<td>Advantage 用于策略损失；Return 可作为价值学习的目标</td>
 </tr>
 <tr>
 <td>Loss Mask</td>
@@ -320,11 +320,11 @@ Agentic RL 描述的是策略怎样与环境交互，与在线或离线是不同
 
 用策略生成答案、筛出通过规则的轨迹，再把它们当目标序列做交叉熵，是 **rejection sampling 后接 SFT**。数据由模型生成，不会自动把 SFT 变成 RL；RL 用奖励或优势调节动作概率，也不要求奖励本身一定有负值。
 
-在线强调训练期间继续与环境交互；on-policy 强调采样策略和用于估计更新的策略是否对齐。异步训练可以是在线的，同时消费旧权重产生的轨迹。典型 PPO 用固定旧策略采一批，再对这批数据做有限轮更新；这不意味着存在「只有第一个 mini-batch 才算 on-policy」的通用分界。[verl Rollout Correction](https://verl.readthedocs.io/en/latest/algo/rollout_corr.html)
+Online 和 on-policy 不是同一条轴。Online 问训练期间是否继续采集交互；on-policy 问所用样本是否来自正在估计和更新的策略。异步训练可以是在线的，同时消费旧权重产生的轨迹。典型 PPO 用固定旧策略采一批，再对这批数据做有限轮更新；这不意味着存在「只有第一个 mini-batch 才算 on-policy」的通用分界。[verl Rollout Correction](https://verl.readthedocs.io/en/latest/algo/rollout_corr.html)
 
 ### 用两个问题区分 on-policy 蒸馏与 RL
 
-第一问是**轨迹由谁生成**。严格的 on-policy 设置下，训练使用当前学生策略产生的轨迹；数据定期刷新不等于 on-policy，异步队列里的样本也可能由旧版本生成。第二问是**训练信号从哪里来**。RL 可以只在回合结束给分，也可以用步骤级奖励。On-policy distillation（OPD）则让学生先生成，再让教师在学生实际走过的前缀上提供 token 级监督。教师不必在参数量上比学生大，监督的形式也不必是完整 logits。
+第一问是**轨迹由谁生成**。OPD 的关键是让学生先走自己的轨迹，而不是拿教师预先生成的答案直接学习。第二问是**训练信号从哪里来**。RL 可以只在回合结束给分，也可以用步骤级奖励。On-policy distillation（OPD）则让学生先生成，再让教师在学生实际走过的前缀上提供 token 级监督。教师不必在参数量上比学生大，监督的形式也不必是完整 logits。
 
 这两问彼此独立。固定答案做监督学习，不等于在用教师的概率分布做蒸馏；有 token 级信号，也不等于一定在做 OPD。
 

@@ -86,7 +86,7 @@ EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价
 
 ## 4. DeepEP V1：Normal 和 Low Latency 针对两类工作
 
-这里按历史 V1 路径解释笔记，不能套成当前 DeepEP API，也不是 DP+EP 只允许这两种模式。**Normal 要尽可能把大批量发满，Low Latency 要让少量 token 尽快到达。**
+这里比较 DeepEP V1 的两条路径。当前版本的接口和实现可以不同，这两种模式也不是 DP+EP 本身的规定。**Normal 要尽可能把大批量发满，Low Latency 要让少量 token 尽快到达。**
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 660px">
