@@ -268,7 +268,7 @@ $$
 
 ## 五、常见开源框架的架构取舍
 
-在相关开源生态中，<a href="https://github.com/volcengine/verl">verl</a>、<a href="https://github.com/inclusionAI/AReaL">AReaL</a>、<a href="https://github.com/THUDM/slime">slime</a>、<a href="https://github.com/RLinf/RLinf">RLinf</a> 等框架都在处理 RL 训练、推理生成与资源编排的问题；其他项目如 Relax 与 UniRL 也关注不同的后训练场景。
+在相关开源生态中，<a href="https://github.com/verl-project/verl">verl</a>、<a href="https://github.com/inclusionAI/AReaL">AReaL</a>、<a href="https://github.com/THUDM/slime">slime</a>、<a href="https://github.com/RLinf/RLinf">RLinf</a> 等框架都在处理 RL 训练、推理生成与资源编排的问题；其他项目如 Relax 与 UniRL 也关注不同的后训练场景。
 
 比较框架时，我更关注五个可检验的问题，而非给项目排一个固定名次：
 
@@ -279,6 +279,16 @@ $$
 5. <strong>一致性层</strong>：权重怎样同步、策略版本怎样标记、训推计算的 Logprob 是否可比？
 
 由于这些项目持续演进，不能从一次旧版本阅读推断某框架“永远只支持某后端”或“总是最完整”。实际选型需要检查对应 Release、配置与已合并的源码。
+
+### 以 verl 为例：追踪一批样本 {#verl-batch-flow}
+
+看 HybridFlow，先分清两层：**Trainer 编排整轮训练，Worker 在各自的训练或推理后端上执行重计算。** Ray 可以负责 Worker 放置及远程调用，Hydra 负责组装配置；两者都不决定 advantage 怎么算。逻辑角色也不等于独立进程或独占一张卡。
+
+1. **读入提示词，然后生成。** 一批样本可来自 Parquet 等数据源；Rollout 使用策略的一个权重版本生成回答。Actor 是要更新的策略，Rollout 是执行生成的角色，两者目的不同，即使共用硬件也要分清。
+2. **评分，补齐训练需要的信号。** Reward 可来自规则、验证器或奖励模型；有的只给整条回答一个分数，实现仍可把它放进 token 形状的张量。启用相应的 KL 约束时，Reference 用固定参考策略给这批 token 打分。启用蒸馏时，Teacher 则提供用于学习的监督，不能和 Reference 混用。
+3. **计算 advantage，再更新。** PPO 配 GAE 时，Critic 给价值估计，并按批次训练；典型 GRPO 用同一提示下多条回答的奖励构造组内基线，不需要单独的 Critic。Actor 根据策略损失更新，框架按配置记录日志、验证和保存检查点。下一轮 Rollout 何时拿到新权重，要看同步或异步调度，并不是角色名决定的。
+
+所以「训推共卡还是分卡」回答的是**用哪组 GPU**；「同步还是异步」回答的是**生成与更新之间何时等待、怎样管理策略版本**。例如分卡后仍然可以等一整批样本生成完再训练。Ray 的角色放置与数据传输见 [Ray 分布式执行](./ray-distributed-framework.md)。
 
 ## 六、在线、离线与 Agentic RL 的边界
 
@@ -299,6 +309,12 @@ Agentic RL 描述的是策略怎样与环境交互，与在线或离线是不同
 </div>
 
 图中 DPO 的“不生成”指训练更新不调用在线 Rollout，偏好数据仍需要在此前收集。Reference Logprob 可以预计算，部分变体也采用不同参考构造；它与 PPO 的行为策略 Old Logprob 承担不同角色。
+
+### 用两个问题区分 on-policy 蒸馏与 RL
+
+第一问是**轨迹由谁生成**。严格的 on-policy 设置下，训练使用当前学生策略产生的轨迹；数据定期刷新不等于 on-policy，异步队列里的样本也可能由旧版本生成。第二问是**训练信号从哪里来**。RL 可以只在回合结束给分，也可以用步骤级奖励。On-policy distillation（OPD）则让学生先生成，再让教师在学生实际走过的前缀上提供 token 级监督。教师不必在参数量上比学生大，监督的形式也不必是完整 logits。
+
+这两问彼此独立。固定答案做监督学习，不等于在用教师的概率分布做蒸馏；有 token 级信号，也不等于一定在做 OPD。
 
 ### 扩展到扩散模型：保留数据主干，改变优化目标
 
@@ -321,6 +337,8 @@ Agentic RL 描述的是策略怎样与环境交互，与在线或离线是不同
 
 ## 参考资料
 
-[PPO 论文](https://arxiv.org/abs/1707.06347) · [DeepSeekMath / GRPO](https://arxiv.org/abs/2402.03300) · [verl](https://github.com/volcengine/verl) · [AReaL](https://github.com/inclusionAI/AReaL) · [slime](https://github.com/THUDM/slime) · [RLinf](https://github.com/RLinf/RLinf)
+[PPO 论文](https://arxiv.org/abs/1707.06347) · [DeepSeekMath / GRPO](https://arxiv.org/abs/2402.03300) · [verl](https://github.com/verl-project/verl) · [AReaL](https://github.com/inclusionAI/AReaL) · [slime](https://github.com/THUDM/slime) · [RLinf](https://github.com/RLinf/RLinf)
+
+- [verl HybridFlow 编程指南](https://verl.readthedocs.io/en/latest/hybrid_flow.html) · [verl 主训练循环](https://github.com/verl-project/verl/blob/main/verl/trainer/ppo/ray_trainer.py)
 
 文中比较的是典型算法与架构机制，不代表对最新项目功能的穷尽性排名或任何一组硬件上的 Benchmark。
