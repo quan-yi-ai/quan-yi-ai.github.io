@@ -23,11 +23,10 @@ tags: [operators, training]
 
 ## 一、Eager Mode 的开销从哪里产生？
 
-考虑一个简单的逐元素表达式：
-
+考虑一个简单的逐元素表达式。这里的乘法是每个元素乘以标量 2，不是矩阵乘法：
 
 $$
-Y=\mathrm{relu}(X\cdot 2+1)
+Y=\mathrm{ReLU}(2X+1).
 $$
 
 普通 Eager 执行可能在 GPU 上分别发起乘法、加法和 ReLU 计算，并为中间结果分配或写回 Tensor。对于计算量很小的 Pointwise 操作，Kernel Launch 与中间数据的 HBM 读写可能比实际算术更值得优化。
@@ -63,7 +62,7 @@ x = torch.randn(1024, device="cuda")
 y = fn(x)
 ```
 
-第一次调用可能需要捕获与编译，后续满足相应 Guard 的调用才可能复用已经生成的结果。编译得到的代码可以来自 Inductor/Triton 或其他 Backend，不应将“调用 torch.compile”理解成每次都重新生成一个 GPU Kernel。
+第一次调用可能触发图捕获和编译。后续调用通过 Guard 检查时，可以复用的是<strong>编译后的执行路径</strong>，不是上次算出来的张量；输入值变了，依然会按新值计算。默认用 Inductor，GPU 路径可能生成 Triton 代码，也可能调用已有算子。
 
 ## 三、TorchDynamo：在 Python 执行边界捕获图
 
@@ -79,7 +78,7 @@ y = fn(x)
 
 Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调用开销。因此它可能损害性能，但不必然影响结果正确性。
 
-`fullgraph=True` 可以用于更严格地检查是否存在未捕获路径；生产代码是否应该强制 Fullgraph，需要结合模型动态控制流和编译收益评估。
+`fullgraph=True` 要求所执行的路径能被捕获成一张图，遇到 Graph Break 则报错。它适合用来定位断图，但一次成功不等于输入走到其他分支时也能成功；是否长期启用，要结合模型控制流和覆盖到的输入。
 
 ## 四、Guards 与 Recompilation：同一个函数为何编译多次？
 
@@ -105,9 +104,7 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 
 ## 五、AOTAutograd：为什么训练图比推理图复杂？
 
-训练不仅执行 Forward，还需要为 Backward 保存或重新计算某些中间状态。AOTAutograd 可以在编译过程中追踪并处理前向与反向计算图，配合 Decomposition、Functionalization 等机制使复杂算子形式更适合后端优化。
-
-例如某些高层操作可以分解为一组更基础的算子，而原地修改也需要被转换为具有清晰副作用语义的形式。最终哪些中间结果被保存、哪些计算重算，以及是否存在额外内存开销，会影响训练性能。
+训练不仅执行 Forward，还需要为 Backward 保存或重新计算某些中间状态。AOTAutograd 可以在编译过程中追踪并处理前向与反向计算图，为后端准备训练所需的计算图。这里先追踪前向和梯度计算，再决定反向需要从前向取得哪些值，或能不能在反向现场重算。
 
 <strong>AOTAutograd 与“把编译产物打包部署”的 AOT Compile 不是同一个概念</strong>。后者属于额外的提前编译与部署工作流，具体 API 和稳定性取决于 PyTorch 版本。
 
@@ -198,6 +195,8 @@ CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dyn
 </tbody>
 </table>
 
+测 GPU 稳态时，先预热，并等 GPU 完成才停止计时；直接在 Python 调用前后量 CPU 时间，可能只量到提交操作的时间。若 Eager 正常、编译后出现异常，可以依次比较 `backend="eager"`（Dynamo 捕获）、`backend="aot_eager"`（再经过 AOTAutograd）与 `backend="inductor"`（再经过 Inductor），缩小排查范围。
+
 简单说，<strong>编译器的目标不是让一个模型“被编译过”，而是让相同工作负载在满足正确性约束下更高效地执行</strong>。
 
 ## 九、总结
@@ -208,6 +207,6 @@ CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dyn
 
 ## 参考资料
 
-[PyTorch torch.compiler](https://docs.pytorch.org/docs/stable/torch.compiler.html) · [Dynamo Overview](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/torch.compiler_dynamo_overview.html) · [Compiler Programming Model](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/compile/programming_model.html) · [Graph Breaks](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/compile/programming_model.graph_breaks_index.html) · [Reducing Compile Time](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/compile/programming_model.reducing_compile_time.html)
+[PyTorch torch.compiler](https://docs.pytorch.org/docs/stable/torch.compiler.html) · [Dynamo Overview](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/torch.compiler_dynamo_overview.html) · [Compiler Programming Model](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/compile/programming_model.html) · [Graph Breaks](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/compile/programming_model.graph_breaks_index.html) · [Reducing Compile Time](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/compile/programming_model.reducing_compile_time.html) · [按后端隔离问题](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/compile/programming_model.reporting_issues.html)
 
 

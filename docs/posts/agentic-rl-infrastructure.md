@@ -82,7 +82,7 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 </tr>
 <tr>
 <td>Attention Mask</td>
-<td>约束位置之间的可见性，例如屏蔽 Padding；不能替代 Loss Mask</td>
+<td>标记有效上下文位置、排除 Padding；因果可见性还受 causal mask 约束。不能替代 Loss Mask</td>
 </tr>
 </tbody>
 </table>
@@ -120,7 +120,7 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 
 ### Windowed FIFO：允许窗口内先完成先消费
 
-严格 FIFO 会被队头的慢轨迹阻塞；完全贪心地取所有已完成轨迹，则容易让早期训练批次偏向较短、较容易的任务。[MiniMax-M2 技术报告 §6.2.4](https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4)提出 Windowed FIFO：只在生成队列的一个滑动窗口内取已完成轨迹，窗口外的轨迹即使完成也暂不消费；最老的未消费轨迹推进后，窗口才能向右移动。
+严格 FIFO 会被队头的慢轨迹阻塞；完全贪心地取所有已完成轨迹，则容易让早期训练批次偏向较短、较快结束的任务；任务难度是否也偏移取决于实际数据。[MiniMax-M2 技术报告 §6.2.4](https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4)提出 Windowed FIFO：只在生成队列的一个滑动窗口内取已完成轨迹，窗口外的轨迹即使完成也暂不消费；最老的未消费轨迹推进后，窗口才能向右移动。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
@@ -129,11 +129,11 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 </figure>
 </div>
 
-图中 W=4、batch=8 的数值用于说明该例；W=0.3N 是技术报告给出的配置示例，不是任意系统的固定最优值。窗口约束的是消费顺序，不能单凭窗口大小判断样本有多旧。样本版本还取决于采样并发、权重更新频率和训练 Batch 的准入规则。
+图中 `W=4`、`batch=8` 只用于示意。技术报告给出的另一种示例是 `W=0.3N`，其中 `N` 为生成队列的长度，不是任意系统的固定最优比例。窗口约束的是消费顺序，不能单凭窗口大小判断样本有多旧。样本版本还取决于采样并发、权重更新频率和训练 Batch 的准入规则。
 
 ### 策略版本与 Staleness
 
-异步系统里，Rollout 生成样本时使用的策略 $\pi_{\theta_v}$ 可能落后于当前 Trainer 策略 $\pi_{\theta_{v+k}}$。这里的陈旧度 $k$ 不是仅用于日志的计数，它会影响 Importance Sampling Ratio 和训练稳定性。
+异步系统里，Rollout 生成样本时使用的策略 $\pi_{\theta_v}$ 可能落后于当前 Trainer 策略 $\pi_{\theta_{v+k}}$。这里用版本差 $k$ 描述策略陈旧度。版本差大值得检查，但不能只凭它推断分布偏移量：重要性采样比值取决于新旧策略对实际采样动作给出的概率。
 
 因此，系统需要明确记录生成版本、模型权重更新时间、样本允许的最大 Staleness，以及必要时的丢弃、重采样或算法修正策略。不能仅通过“所有 Worker 已经收到新权重”判断历史 Buffer 中的数据可无条件用于训练。
 

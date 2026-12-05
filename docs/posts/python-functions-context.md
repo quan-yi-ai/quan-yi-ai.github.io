@@ -31,7 +31,7 @@ alias = greet
 print(alias("Python"))
 ```
 
-装饰器利用了这一点：<strong>接收一个函数对象，返回一个可调用对象，并把原来的函数名重新绑定到返回值</strong>。
+函数装饰器利用了这一点：<strong>在函数定义时接收原函数，把装饰器的返回值绑定到函数名</strong>。返回值通常是一个包装函数；如果仍希望用原来的函数名调用它，返回值就必须可调用。
 
 ```python
 from functools import wraps
@@ -116,7 +116,7 @@ print(counter())  # 2
 
 ## 三、生成器：函数如何暂停并恢复？
 
-普通函数调用会沿执行路径运行直到返回或抛出异常。生成器函数在函数体中使用 `yield` 后，<strong>调用时通常先创建生成器对象，而不是立刻执行函数体</strong>。
+普通函数调用会沿执行路径运行直到返回或抛出异常。对于这里的普通 `def`，如果函数体包含 `yield`，它就是一个生成器函数：<strong>调用时创建生成器对象，不执行函数体</strong>。
 
 ```python
 def numbers():
@@ -135,7 +135,7 @@ print(next(g))  # produce 1, 然后得到 1
 
 ### Generator 与 Coroutine 不等价
 
-生成器的 `yield` 支持向调用方逐步产出数据；`async def` 协程的 `await` 则通过 Awaitable 与事件循环协作。在机制历史上二者有关联，但现代 Python 的业务语义不能直接混用。
+生成器用 `yield` 把值交给迭代它的调用方；`async def` 定义的原生协程用 `await` 等待另一个可等待对象。在 `asyncio` 中，等待尚未完成时才有机会让事件循环运行别的任务。如果在 `async def` 中写 `yield`，得到的是异步生成器，通过 `async for` 消费，不是把它当作普通协程直接 `await`。
 
 对于数据处理中的流式迭代，生成器常用于避免一次性构造完整列表；但是否节约内存取决于上游输入、缓存和下游是否立即消费。
 
@@ -188,7 +188,7 @@ with Managed():
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 620px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：with 进入使用退出与异常处理"><img width="620" height="381" src="../public/diagrams/python-context-lifecycle.svg" alt="with 进入使用退出与异常处理" loading="lazy" /></button></div>
-  <figcaption><div align="center">__enter__ 成功后进入代码块，__exit__ 处理正常收尾或异常；返回真值可抑制代码块异常。</div></figcaption>
+  <figcaption><div align="center"><code>__enter__()</code> 成功后获得资源；<code>__exit__()</code> 负责收尾，返回真值可抑制代码块抛出的异常。</div></figcaption>
 </figure>
 </div>
 
@@ -215,66 +215,20 @@ async def main():
 asyncio.run(main())
 ```
 
-与普通 `with` 不同，异步上下文管理器的进入与退出都可以挂起。但这也引入取消处理问题：当任务被取消时，释放资源的异步逻辑可能需要额外保护，以免留下半关闭连接。
+与普通 `with` 不同，异步上下文管理器的进入与退出都可以挂起。这也引入取消处理问题：进入成功后，由退出方法负责释放资源；如果异常或取消发生在进入方法本身，获取了一半的资源仍要由进入方法自行收尾。任务所有权与取消传播见[《Python 并发模型》](./python-concurrency-runtime.md)。
 
 ## 六、总结：语法背后是不同的生命周期
 
 <table align="center">
 <thead>
-<tr>
-<th>机制</th>
-<th>保存了什么</th>
-<th>何时恢复/退出</th>
-<th>常见用途</th>
-</tr>
+<tr><th scope="col">机制</th><th scope="col">保留什么、何时使用</th></tr>
 </thead>
 <tbody>
-<tr>
-<td>Decorator</td>
-<td>返回后的 Wrapper 与闭包引用</td>
-<td>调用被装饰函数时</td>
-<td>日志、计时、权限检查</td>
-</tr>
-<tr>
-<td>Closure</td>
-<td>被引用的词法环境</td>
-<td>再次调用内部函数</td>
-<td>配置化函数、小型状态</td>
-</tr>
-<tr>
-<td>Generator</td>
-<td>暂停的执行帧与局部变量</td>
-<td>
-
-`next()` / `send()`
-
-</td>
-<td>流式数据与惰性迭代</td>
-</tr>
-<tr>
-<td>
-
-`with`
-
-</td>
-<td>资源作用域</td>
-<td>作用域结束或异常</td>
-<td>文件、锁、事务</td>
-</tr>
-<tr>
-<td>
-
-`async with`
-
-</td>
-<td>可异步进入/退出的资源作用域</td>
-<td>
-
-离开作用域时等待 `__aexit__()`
-
-</td>
-<td>网络、异步连接</td>
-</tr>
+<tr><th scope="row">装饰器</th><td>保留包装函数和它引用的状态；调用被装饰函数时执行包装逻辑。常用于计时、日志和权限检查。</td></tr>
+<tr><th scope="row">闭包</th><td>保留被捕获的外层绑定；调用内部函数时可以读写这些绑定。常用于配置和小型状态。</td></tr>
+<tr><th scope="row">生成器</th><td>保留局部变量和暂停位置；下一次 <code>next()</code> 或 <code>send()</code> 继续执行。常用于流式迭代。</td></tr>
+<tr><th scope="row"><code>with</code></th><td>进入时获取资源，退出时清理。常用于文件、锁和事务。</td></tr>
+<tr><th scope="row"><code>async with</code></th><td>进入和退出都可等待异步操作。常用于网络会话和异步连接。</td></tr>
 </tbody>
 </table>
 

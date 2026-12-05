@@ -24,41 +24,49 @@ tags: [training]
 
 $$
 \begin{aligned}
-D_{\mathrm{KL}}(P\Vert Q)
- &=0.6\log\frac{0.6}{0.5}+0.4\log\frac{0.4}{0.5}
- \approx 0.02014,\\
-D_{\mathrm{KL}}(Q\Vert P)
- &=0.5\log\frac{0.5}{0.6}+0.5\log\frac{0.5}{0.4}
- \approx 0.02041.
+&D_{\mathrm{KL}}(P\Vert Q) \\
+&=0.6\log\frac{0.6}{0.5}+0.4\log\frac{0.4}{0.5} \\
+&\approx 0.02014, \\
+&D_{\mathrm{KL}}(Q\Vert P) \\
+&=0.5\log\frac{0.5}{0.6}+0.5\log\frac{0.5}{0.4} \\
+&\approx 0.02041.
 \end{aligned}
 $$
 
-第一行按真实硬币的频率算；第二行按模型猜测的频率算。第一行也可以理解为：结果实际来自 $P$，却按 $Q$ 编码，相比按 $P$ 编码平均多付出多少代价。这里的单位是 nat；用底数为 2 的对数则是 bit。
+第一个方向按真实硬币的频率算；反过来则按模型猜测的频率算。第一个方向也可以理解为：结果实际来自 $P$，却按 $Q$ 编码，相比按 $P$ 编码平均多付出多少代价。这里的单位是 nat；用底数为 2 的对数则是 bit。
 
 离散时对事件求和；连续时把概率质量换成密度，再积分：
 
 $$
 \begin{aligned}
-D_{\mathrm{KL}}(P\Vert Q)&=\sum_x P(x)\log\frac{P(x)}{Q(x)},\\
-D_{\mathrm{KL}}(P\Vert Q)&=\int p(x)\log\frac{p(x)}{q(x)}\thinspace \mathrm{d}x.
+&D_{\mathrm{KL}}(P\Vert Q) \\
+&=\sum_x P(x)\log\frac{P(x)}{Q(x)}, \\
+&D_{\mathrm{KL}}(P\Vert Q) \\
+&=\int p(x)\log\frac{p(x)}{q(x)}\thinspace \mathrm{d}x.
 \end{aligned}
 $$
 
 单项的对数比可以为负，但**整体 KL 非负**；等于零当且仅当两个分布相同（连续时几乎处处相同）。若左边给某些事件正概率，右边却完全不给概率，KL 可以是无穷。KL 通常不对称，也不是几何距离。
 
-关于逐维拆解：如果两边都分别是独立分量的乘积，才可以直接把各维的 KL 相加：
+关于逐维拆解：如果两边都能分解成独立分量的乘积，就可以直接把各维的 KL 相加：
 
 $$
-D_{\mathrm{KL}}(P_1P_2\Vert Q_1Q_2)
-=D_{\mathrm{KL}}(P_1\Vert Q_1)+D_{\mathrm{KL}}(P_2\Vert Q_2).
+\begin{aligned}
+&D_{\mathrm{KL}}(P_1P_2\Vert Q_1Q_2) \\
+&=D_{\mathrm{KL}}(P_1\Vert Q_1) \\
+&\quad+D_{\mathrm{KL}}(P_2\Vert Q_2).
+\end{aligned}
 $$
 
 如果变量有关联，要用**条件**分布做链式分解，而不是把边缘分布逐维相加：
 
 $$
-D_{\mathrm{KL}}(P_{XY}\Vert Q_{XY})
-=D_{\mathrm{KL}}(P_X\Vert Q_X)
-+\mathbb{E}_{x\sim P_X}D_{\mathrm{KL}}(P_{Y\mid x}\Vert Q_{Y\mid x}).
+\begin{aligned}
+&D_{\mathrm{KL}}(P_{XY}\Vert Q_{XY}) \\
+&=D_{\mathrm{KL}}(P_X\Vert Q_X) \\
+&\quad+\mathbb E_{x\sim P_X}
+\big[D_{\mathrm{KL}}(P_{Y\mid x}\Vert Q_{Y\mid x})\big].
+\end{aligned}
 $$
 
 ## 2. Forward 和 Reverse：一个更怕漏，一个更怕乱放
@@ -99,10 +107,11 @@ $$
 
 $$
 \begin{aligned}
-D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p_\theta(z\mid x))
- &=\mathbb{E}_{q_\phi}\big[\log q_\phi(z\mid x)-\log p_\theta(x,z)\big]
-   +\log p_\theta(x)\\
- &=\log p_\theta(x)-\mathrm{ELBO}(x).
+&D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p_\theta(z\mid x)) \\
+&=\mathbb E_{q_\phi}[\log q_\phi(z\mid x)] \\
+&\quad-\mathbb E_{q_\phi}[\log p_\theta(x,z)] \\
+&\quad+\log p_\theta(x) \\
+&=\log p_\theta(x)-\mathrm{ELBO}(x).
 \end{aligned}
 $$
 
@@ -113,9 +122,11 @@ $$
 把联合分布拆成 $p_\theta(x,z)=p(z)p_\theta(x\mid z)$，负 ELBO 变成：
 
 $$
-\mathcal{L}_{\mathrm{VAE}}(x)=
--\mathbb{E}_{z\sim q_\phi(z\mid x)}[\log p_\theta(x\mid z)]
-+D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p(z)).
+\begin{aligned}
+&\mathcal L_{\mathrm{VAE}}(x) \\
+&=-\mathbb E_{z\sim q_\phi(z\mid x)}[\log p_\theta(x\mid z)] \\
+&\quad+D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p(z)).
+\end{aligned}
 $$
 
 第一项负责重构，第二项约束编码器分布不要任意偏离先验。它确实是损失里直接计算的 KL，但**不要把它标成 Forward KL**：如果把先验当参照，模型在左、先验在右，按前面的约定仍是 Reverse 方向。更清楚的叫法是「先验正则项」；和上段的「后验差距」分开记。两条公式可以同时成立，不是两个相反的 KL 在同时优化。
@@ -123,8 +134,10 @@ $$
 例如编码器用对角高斯，$\sigma_i$ 是第 $i$ 维标准差，先验为标准正态，则可以直接算：
 
 $$
-D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p(z))
-=\frac12\sum_i\big(\mu_i^2+\sigma_i^2-1-\log\sigma_i^2\big).
+\begin{aligned}
+&D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p(z)) \\
+&=\tfrac12\sum_i\big(\mu_i^2+\sigma_i^2-1-\log\sigma_i^2\big).
+\end{aligned}
 $$
 
 还有一个不同层面的说法：如果直接在数据空间做最大似然，目标对应从真实数据到生成边缘分布的 Forward KL，即 $D_{\mathrm{KL}}(p_{\mathrm{data}}(x)\Vert p_\theta(x))$（在相应期望与熵存在时）。VAE 优化的是 ELBO：对每个样本，它都是该样本对数似然 $\log p_\theta(x)$ 的下界。**数据空间的 $x$ 和后验推断中的 $z$ 不是同一个比较对象。** [VAE 原论文，第 2.2 节](https://arxiv.org/pdf/1312.6114#page=3)
@@ -149,11 +162,12 @@ $$
 TRPO 原论文的实用平均 KL 约束是：
 
 $$
-\mathbb{E}_{s\sim\rho_{\mathrm{old}}}
-\left[
-\sum_a \pi_{\mathrm{old}}(a\mid s)
-\log\frac{\pi_{\mathrm{old}}(a\mid s)}{\pi_\theta(a\mid s)}
-\right]\leq\delta.
+\begin{aligned}
+&\mathbb E_{s\sim\rho_{\mathrm{old}}}\Biggl[ \\
+&\quad\sum_a \pi_{\mathrm{old}}(a\mid s) \\
+&\qquad{}\cdot\log\frac{\pi_{\mathrm{old}}(a\mid s)}{\pi_\theta(a\mid s)} \\
+&\Biggr]\leq\delta.
+\end{aligned}
 $$
 
 外层的状态由旧策略访问到的状态分布加权，内层的动作也由旧策略加权。这回答的是：「**相对采样时的策略，这一步走了多远？**」把旧策略作为这次更新的参照，它是 Forward 方向。原始 PPO 的 KL-penalty 版本用相同方向做软惩罚；PPO-Clip 则在代理目标中裁剪比率 $r_t=\pi_\theta(a_t\mid s_t)/\pi_{\mathrm{old}}(a_t\mid s_t)$，不是把 KL 硬约束写进 loss，也不保证 KL 低于某个阈值。

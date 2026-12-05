@@ -62,7 +62,7 @@ DeepSeek-V3 的 MoE 层有 **1 个共享专家、256 个路由专家，每个 to
 
 ### 纯 EP：token 去找专家，专家算完再把结果送回来
 
-GPU 0 放专家 0–3，GPU 1 放专家 4–7。若 token 原本在 GPU 0 且路由到专家 1、专家 5，专家 1 在本地算；dispatch 只需把远端需要的激活发到 GPU 1。专家算完，combine 把结果按来源和路由映射送回，再完成加权汇总。两次通信是 **dispatch 和 combine**，不是把同一份结果做两次 AllReduce；实际通常是动态、不等长的 All-to-All 式交换，可以由专用 kernel 实现。
+GPU 0 放专家 0–3，GPU 1 放专家 4–7。若 token 原本在 GPU 0 且路由到专家 1、专家 5，专家 1 在本地算；dispatch 只需把远端需要的激活发到 GPU 1。专家算完，需要把结果按来源和路由映射汇总到原 token 的输出位置。合并时必须保留每条路由的组合权重；具体实现可以在发送前先做本地的部分汇总，不要求把每个专家的输出原样传回。两次通信是 **dispatch 和 combine**，不是把同一份结果做两次 AllReduce；实际通常是动态、不等长的 All-to-All 式交换，可以由专用 kernel 实现。
 
 EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价是每个专家的 GEMM 行数由真正路由到它的 token 决定。小 batch 或路由倾斜时，一些卡可能很忙，另一些卡几乎没活。**global batch 小于 EP 大小并不意味着不能运行**：一个序列的 Prefill 可以有很多 token，一个 token 也可路由到多个专家。更该看每轮有效 token、各专家分到的行数、活跃 rank 数，以及最慢 rank 的耗时。
 

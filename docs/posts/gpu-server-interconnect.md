@@ -55,13 +55,13 @@ NUMA 是非一致内存访问：CPU 访问本地 DRAM 和访问另一插槽管�
 
 ### 先读拓扑，再测带宽
 
-运行 **nvidia-smi topo -m**。**PIX** 表示经过单个 PCIe 交换层级，**PXB** 经多个 PCIe bridge／switch 而不经 Host Bridge，**PHB** 经 Host Bridge，**NODE** 经同一 NUMA 域中多个 Host Bridge 之间的连接，**SYS** 还经 NUMA 域间的互联，**NV#** 表示聚合了相应数目的 NVLink。它只分类路径，不能代替 CUDA P2P 能力检查或实际带宽测试；集体通信则另用 nccl-tests。
+运行 `nvidia-smi topo -m`。**PIX** 表示至多经过一个 PCIe Bridge，**PXB** 经多个 PCIe bridge／switch 而不经 Host Bridge，**PHB** 经 Host Bridge，**NODE** 经同一 NUMA 域中多个 Host Bridge 之间的连接，**SYS** 还经 NUMA 域间的互联，**NV#** 表示聚合了相应数目的 NVLink。它只分类路径，不能代替 CUDA P2P 能力检查或实际带宽测试；集体通信则另用 nccl-tests。
 
 ### TP8 算例：64 MiB 为什么变成 112 MiB？
 
 假设 1 条样本 × 4,096 token × 8,192 个 BF16 分量。BF16 每分量 2 字节，待归约张量为 **64 MiB**。8 个 rank 跑 Ring AllReduce，单 rank 发送 64 MiB × 2 × 7/8 = **112 MiB**，接收量也相同。若举例按每层四次同尺寸归约、48 层计，单 rank 发送 **21 GiB**；调用次数和形状取决于真实并行实现，不是 Transformer 的固定配置。
 
-要在 0.25–0.50 秒窗口内发完，单 rank 发送侧平均需 **42–84 GiB/s**。这是给定时间预算下的需求，不是实测，也还没算启动、协议开销或计算重叠。反过来，如果沿该路径实测的有效发送带宽是 50 GiB/s，那么传完 21 GiB 约需 0.42 秒；通信能和计算重叠多少，要另看两条时间线。系数从哪来，见 [NCCL 成本模型](./nccl-allreduce-communication.md#collective-cost-model)。
+要在 0.25–0.50 秒窗口内发完，单 rank 发送侧平均需 **42–84 GiB/s**。这是给定时间预算下的需求，不是实测，也还没算启动、协议开销或计算重叠。若这些流量都得经过同一条 PCIe 5.0 ×16 链路，84 GiB/s 已超过该链路约 59 GiB/s 的单向理论上限。反过来，如果实测的有效发送带宽是 50 GiB/s，那么传完 21 GiB 约需 0.42 秒；通信能和计算重叠多少，要另看两条时间线。系数从哪来，见 [NCCL 成本模型](./nccl-allreduce-communication.md#collective-cost-model)。
 
 ## 三、出服务器之后，哪一步还需要主机？
 

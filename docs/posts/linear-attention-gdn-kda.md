@@ -20,7 +20,7 @@ tags: [model-architecture, operators]
 
 GDN 和 KDA 都用门控衰减旧状态，再根据预测值与当前 Value 的差来修正状态。逐 token 更新时，每一步都依赖上一步的结果，直接执行会限制并行度。下文先推导状态更新，再看怎样把递推改写成分块矩阵计算，以及这种改写为 NPU 的数据搬运和流水调度带来哪些优化机会。
 
-推导以每个 head 的 $Q,K,V$ 、衰减和更新系数为已知输入，集中说明注意力核心的前向计算。
+推导以每个注意力头的 $Q,K,V$、衰减和更新系数为已知输入，集中说明注意力核心的前向计算。
 
 ## 一、从完整历史到固定状态
 
@@ -58,13 +58,19 @@ $$
 因果注意力中，每个位置只使用自己能看到的前缀。不必为下一个位置重新计算整段的 KᵀV，只要把新 token 的贡献加到 H 上。这个过程中，H 不增加行或列：
 
 $$
-H_t=H_{t-1}+k_t^\top v_t,\qquad H_{-1}=0.
+\begin{aligned}
+H_t&=H_{t-1}+k_t^\top v_t, \\
+H_{-1}&=0.
+\end{aligned}
 $$
 
 当前 Query 来了，直接乘 H。展开后可以看到，这与先把当前 Query 和每条 Key 做点积，再对各条 Value 加权求和，得到的是同一个结果：
 
 $$
-q_tH_t=q_t\left(\sum_{i=0}^{t}k_i^\top v_i\right)=\sum_{i=0}^{t}(q_tk_i^\top)v_i.
+\begin{aligned}
+q_tH_t &=q_t\left(\sum_{i=0}^{t}k_i^\top v_i\right)\\
+      &=\sum_{i=0}^{t}(q_tk_i^\top)v_i.
+\end{aligned}
 $$
 
 这个例子只说明为什么能先写 H、再用 Query 读。它没有复现标准 Softmax：标准 Softmax 对每个点积取指数后再归一化，不能按上面的方式直接移括号。需要做归一化的线性注意力还会另外累积一份状态，用于计算分母。
@@ -75,7 +81,7 @@ $$
 o_t=s\thinspace q_tH_t.
 $$
 
-以下推导采用行向量约定。Query、Key 和 Value 都是行向量；状态矩阵的行对应 Key 通道，列对应 Value 通道：
+下文采用行向量约定。单个 token 的 Query、Key 和 Value 都是行向量；状态矩阵的行对应 Key 通道，列对应 Value 通道：
 
 $$
 \begin{aligned}
@@ -113,9 +119,11 @@ $$
 KDA 将其细化到 Key 通道。用对数域参数表示衰减：
 
 $$
-\gamma_t\in\mathbb{R}^{d_k},\quad \gamma_{t,r}\le0,\qquad
-D_t=\mathrm{diag}(e^{\gamma_t}),\quad
-\widetilde H_t=D_tH_{t-1}.
+\begin{aligned}
+\gamma_t &\in\mathbb{R}^{d_k},\qquad \gamma_{t,r}\le0,\\
+D_t &=\mathrm{diag}(e^{\gamma_t}),\\
+\widetilde H_t &=D_tH_{t-1}.
+\end{aligned}
 $$
 
 左乘 $D_t$ 表示对本篇 $H_t$ 约定中的不同行衰减。若换用转置后的状态定义，公式的左右位置也要随之调整。
@@ -155,7 +163,10 @@ $$
 $$
 
 $$
-H_t=\widetilde H_t+\beta_tk_t^\top z_t,\qquad o_t=s\thinspace q_tH_t.
+\begin{aligned}
+H_t&=\widetilde H_t+\beta_tk_t^\top z_t, \\
+o_t&=s\thinspace q_tH_t.
+\end{aligned}
 $$
 
  $\beta_t$ 决定本次修正强度。其范围和参数化应以具体模型为准；本文的直观示例取 $0\le\beta_t\le1$ 。门控与更新系数通常由模型计算并学习，不是实现算子时随意选择的调优参数。
@@ -204,8 +215,10 @@ $$
 在 $\widetilde H_t$ 上做一步步长为 $\beta_t$ 的梯度更新：
 
 $$
-H_t=\widetilde H_t-\beta_t k_t^\top(k_t\widetilde H_t-v_t)
-=\widetilde H_t+\beta_t k_t^\top z_t.
+\begin{aligned}
+H_t&=\widetilde H_t-\beta_t k_t^\top(k_t\widetilde H_t-v_t) \\
+&=\widetilde H_t+\beta_t k_t^\top z_t.
+\end{aligned}
 $$
 
 这里的“学习率”描述状态的在线更新，不是外层训练优化器的学习率。这也解释了为什么写回的是预测残差，而不是无条件累加整个 Value。
@@ -215,13 +228,19 @@ $$
 代入残差可得：
 
 $$
-H_t=(I-\beta_tk_t^\top k_t)D_tH_{t-1}+\beta_tk_t^\top v_t.
+\begin{aligned}
+H_t&=(I-\beta_tk_t^\top k_t)D_tH_{t-1} \\
+&\quad+\beta_tk_t^\top v_t.
+\end{aligned}
 $$
 
 记
 
 $$
-T_t=(I-\beta_tk_t^\top k_t)D_t,\qquad G_t=\beta_tk_t^\top v_t,
+\begin{aligned}
+T_t&=(I-\beta_tk_t^\top k_t)D_t, \\
+G_t&=\beta_tk_t^\top v_t,
+\end{aligned}
 $$
 
 就有 $H_t=T_tH_{t-1}+G_t$ 。这里 $T_t\in\mathbb{R}^{d_k\times d_k}$ ， $G_t$ 与状态同形状。矩阵乘法的顺序不能任意交换。
@@ -239,8 +258,10 @@ $$
 一个 Chunk 内的编号为 $i=0,\ldots,C-1$ ，入口为 $H_{-1}=h_{\mathrm{entry}}$ 。为避免连乘边界含混，定义
 
 $$
-R_{i:j}=D_iD_{i-1}\cdots D_j\quad(i\ge j),\qquad
-R_{i:i+1}=I,\qquad P_i=R_{i:0}.
+\begin{aligned}
+R_{i:j}&=D_iD_{i-1}\cdots D_j\quad(i\ge j), \\
+R_{i:i+1}&=I,\qquad P_i=R_{i:0}.
+\end{aligned}
 $$
 
 所有 $D_i$ 都是对角矩阵，但与 $k_j^\top k_j$ 一般不可交换。以下展开只将**纯衰减**归入 $R$ ，不将 Delta 因子混进去。
@@ -264,15 +285,19 @@ H_0=D_0h_{\mathrm{entry}}+\beta_0k_0^\top z_0,
 $$
 
 $$
-H_1=D_1D_0h_{\mathrm{entry}}
-+D_1\beta_0k_0^\top z_0+\beta_1k_1^\top z_1.
+\begin{aligned}
+H_1&=D_1D_0h_{\mathrm{entry}} \\
+&\quad+D_1\beta_0k_0^\top z_0+\beta_1k_1^\top z_1.
+\end{aligned}
 $$
 
 据此对 $i$ 归纳可得
 
 $$
-H_i=P_ih_{\mathrm{entry}}
-+\sum_{j=0}^{i}R_{i:j+1}\thinspace \beta_jk_j^\top z_j.
+\begin{aligned}
+H_i&=P_ih_{\mathrm{entry}} \\
+&\quad+\sum_{j=0}^{i}R_{i:j+1}\thinspace \beta_jk_j^\top z_j.
+\end{aligned}
 $$
 
 归纳时，将 $H_{i-1}$ 左乘 $D_i$ ，再加当前写入项即可；最后一项 $j=i$ 的 $R_{i:i+1}=I$ ，因此当前残差写入不会再经过当前 $D_i$ 衰减。
@@ -280,17 +305,19 @@ $$
 预测发生在当前写入之前，所以应代入 $\widetilde H_i=D_iH_{i-1}$ ，不是直接代入更新后的 $H_i$ ：
 
 $$
-\widetilde H_i=P_ih_{\mathrm{entry}}
-+\sum_{j\lt i}R_{i:j+1}\thinspace \beta_jk_j^\top z_j.
+\begin{aligned}
+\widetilde H_i&=P_ih_{\mathrm{entry}} \\
+&\quad+\sum_{j\lt i}R_{i:j+1}\thinspace \beta_jk_j^\top z_j.
+\end{aligned}
 $$
 
 进而
 
 $$
 \begin{aligned}
-z_i&=v_i-k_i\widetilde H_i\\
-&=\underbrace{v_i-k_iP_ih_{\mathrm{entry}}}_{b_i}
--\sum_{j\lt i}\underbrace{\left(k_iR_{i:j+1}\,\beta_jk_j^\top\right)}_{L_{ij}}z_j.
+z_i&=v_i-k_i\widetilde H_i \\
+&=\underbrace{v_i-k_iP_ih_{\mathrm{entry}}}_{b_i} \\
+&\quad-\sum_{j\lt i}\underbrace{(k_iR_{i:j+1}\beta_jk_j^\top)}_{L_{ij}}z_j.
 \end{aligned}
 $$
 
@@ -310,8 +337,11 @@ $$
 前三个位置的等式是
 
 $$
-z_0=b_0,\qquad z_1=b_1-L_{10}z_0,\qquad
-z_2=b_2-L_{20}z_0-L_{21}z_1.
+\begin{aligned}
+z_0&=b_0, \\
+z_1&=b_1-L_{10}z_0, \\
+z_2&=b_2-L_{20}z_0-L_{21}z_1.
+\end{aligned}
 $$
 
 即
@@ -335,14 +365,21 @@ $$
 一般地，定义 $E_{i,:}=k_iP_i$ 、 $\mathcal V_{i,:}=v_i$ ，有
 
 $$
-B=\mathcal V-Eh_{\mathrm{entry}},\qquad
-(I+L)Z=B,\qquad Z=S_\triangle B,\quad S_\triangle=(I+L)^{-1}.
+\begin{aligned}
+B&=\mathcal V-Eh_{\mathrm{entry}}, \\
+(I+L)Z&=B, \\
+Z&=S_\triangle B, \\
+S_\triangle&=(I+L)^{-1}.
+\end{aligned}
 $$
 
 严格下三角 $C\times C$ 矩阵满足 $L^C=0$ ，因此还有有限展开
 
 $$
-S_\triangle=I-L+L^2-\cdots+(-1)^{C-1}L^{C-1}.
+\begin{aligned}
+S_\triangle&=I-L+L^2-\cdots \\
+&\quad+(-1)^{C-1}L^{C-1}.
+\end{aligned}
 $$
 
 这证明了代数上的可逆性，**不保证数值条件良好**，也不建议按该级数直接实现。真实内核可以使用前向替换、分块三角求解、UT 重排等方法。把递推写成三角系统，也不是让所有残差突然彼此独立，而是为分块和矩阵化提供新的计算形式。
@@ -368,8 +405,10 @@ $$
 将状态展开式左乘 $s q_i$ ：
 
 $$
-o_i=s\left(q_iP_ih_{\mathrm{entry}}
-+\sum_{j\le i}q_iR_{i:j+1}\thinspace \beta_jk_j^\top z_j\right).
+\begin{aligned}
+&o_i=s\Biggl(q_iP_ih_{\mathrm{entry}} \\
+&\quad+\sum_{j\le i}q_iR_{i:j+1}\thinspace \beta_jk_j^\top z_j\Biggr).
+\end{aligned}
 $$
 
 定义 $U_{i,:}=q_iP_i$ ，并令
@@ -409,16 +448,20 @@ $$
 设累计衰减行向量为 $p_i=\exp(\sum_{r=0}^{i}\gamma_r)$ ， $P_i=\mathrm{diag}(p_i)$ 。在所有 $p_{i,r}\gt 0$ 的实数条件下，定义逐元素缩放
 
 $$
-\widetilde k_i=k_i\odot p_i,\quad
-\overline k_i=k_i\oslash p_i,\quad
-\widetilde q_i=q_i\odot p_i.
+\begin{aligned}
+\widetilde k_i&=k_i\odot p_i, \\
+\overline k_i&=k_i\oslash p_i, \\
+\widetilde q_i&=q_i\odot p_i.
+\end{aligned}
 $$
 
 于是 $R_{i:j+1}=\mathrm{diag}(p_i\oslash p_j)$ 。令
 
 $$
-\Lambda=\mathrm{StrictTril}(\widetilde K\overline K^\top),\qquad
-\Delta=\mathrm{diag}(\beta_0,\ldots,\beta_{C-1}),
+\begin{aligned}
+\Lambda&=\mathrm{StrictTril}(\widetilde K\overline K^\top), \\
+\Delta&=\mathrm{diag}(\beta_0,\ldots,\beta_{C-1}),
+\end{aligned}
 $$
 
 便有 $L=\Lambda\Delta$ ， $E=\widetilde K$ 。若改用加权残差 $\mathcal R=\Delta Z$ ，在原三角系统左乘 $\Delta$ ：
@@ -430,10 +473,11 @@ $$
 从而定义
 
 $$
-\mathcal T=(I+\Delta\Lambda)^{-1}\Delta,
-\quad \mathcal U=\mathcal T\mathcal V,
-\quad \mathcal W=\mathcal T E,
-\quad \mathcal R=\mathcal U-\mathcal W h_{\mathrm{entry}}.
+\begin{aligned}
+\mathcal T&=(I+\Delta\Lambda)^{-1}\Delta, \\
+\mathcal U&=\mathcal T\mathcal V,\qquad \mathcal W=\mathcal T E, \\
+\mathcal R&=\mathcal U-\mathcal W h_{\mathrm{entry}}.
+\end{aligned}
 $$
 
 推导中只乘 $\Delta$ ，无需计算 $\beta_i$ 的倒数，因此也适用于 $\beta_i=0$ 。恒等式
@@ -444,21 +488,29 @@ $$
 
 可由 $(I+\Delta\Lambda)\Delta=\Delta(I+\Lambda\Delta)$ 得到，解释了两套公式中 $\beta_i$ 与 $\beta_j$ 看似不同的位置。
 
-再记
+下面的 $G$ 表示块出口的 Key 写入系数，不是 2.4 节中单步仿射更新的 $G_t$。
 
 $$
-G=P\overline K^\top\in\mathbb{R}^{d_k\times C},\qquad
-N=\mathrm{Tril}(\widetilde Q\overline K^\top)\in\mathbb{R}^{C\times C}.
+\begin{aligned}
+G&=P\overline K^\top\in\mathbb R^{d_k\times C}, \\
+N&=\mathrm{Tril}(\widetilde Q\overline K^\top)\in\mathbb R^{C\times C}.
+\end{aligned}
 $$
 
 由于 $W=G\Delta$ 、 $M=N\Delta$ 、 $U=\widetilde Q$ ，出口与输出变成
 
 $$
-h_{\mathrm{next}}=Ph_{\mathrm{entry}}+G(\mathcal U-\mathcal W h_{\mathrm{entry}}),
+\begin{aligned}
+h_{\mathrm{next}}&=Ph_{\mathrm{entry}} \\
+&\quad+G(\mathcal U-\mathcal W h_{\mathrm{entry}}),
+\end{aligned}
 $$
 
 $$
-O=s\left[\widetilde Qh_{\mathrm{entry}}+N(\mathcal U-\mathcal W h_{\mathrm{entry}})\right].
+\begin{aligned}
+O&=s\left[\widetilde Qh_{\mathrm{entry}}\right. \\
+&\qquad\left.+N(\mathcal U-\mathcal W h_{\mathrm{entry}})\right].
+\end{aligned}
 $$
 
 - $\mathcal T$ 对应论文式 (6) 的三角变换矩阵 M，不是这里的输出系数 $M$。
@@ -469,11 +521,13 @@ $$
 把三角系统逐行展开，还可得到
 
 $$
-\mathcal U_{i,:}=\beta_i\left(v_i-\sum_{j\lt i}\Lambda_{ij}\mathcal U_{j,:}\right),\qquad
-\mathcal W_{i,:}=\beta_i\left(E_{i,:}-\sum_{j\lt i}\Lambda_{ij}\mathcal W_{j,:}\right).
+\begin{aligned}
+\mathcal U_{i,:}&=\beta_i\left(v_i-\sum_{j\lt i}\Lambda_{ij}\mathcal U_{j,:}\right),\\
+\mathcal W_{i,:}&=\beta_i\left(E_{i,:}-\sum_{j\lt i}\Lambda_{ij}\mathcal W_{j,:}\right).
+\end{aligned}
 $$
 
-这说明 WY 中的辅助行向量如何由同一个三角变换得到。两篇论文可能使用不同的状态方向、下标和因子命名；对照实现时应核对维度与衰减端点，而不只比较字母名称。
+这说明 WY 中的辅助行向量如何由同一个三角变换得到。论文和实现可能采用不同的状态方向、下标和因子命名；对照实现时应核对维度与衰减端点，而不只比较字母名称。
 
 累计衰减比值是代数说明，不是直接写内核的数值建议。 $p_i$ 可能下溢，除法也可能放大误差。实际实现需要考虑对数域、局部重标定或更小的子块；前面直接使用 $R_{i:j+1}$ 的推导不需要构造全块累计值的商。
 
@@ -482,12 +536,17 @@ $$
 当 $C=1$ 时， $L=0$ 、 $S_\triangle=I$ ，且
 
 $$
-Z=v_0-k_0D_0h_{\mathrm{entry}},\quad
-h_{\mathrm{next}}=D_0h_{\mathrm{entry}}+\beta_0k_0^\top Z,
+\begin{aligned}
+Z&=v_0-k_0D_0h_{\mathrm{entry}}, \\
+h_{\mathrm{next}}&=D_0h_{\mathrm{entry}}+\beta_0k_0^\top Z,
+\end{aligned}
 $$
 
 $$
-O=s q_0D_0h_{\mathrm{entry}}+s\beta_0(q_0k_0^\top)Z=s q_0H_0.
+\begin{aligned}
+O&=s q_0D_0h_{\mathrm{entry}}+s\beta_0(q_0k_0^\top)Z \\
+&=s q_0H_0.
+\end{aligned}
 $$
 
 这能直接检查当前 token 的衰减端点、写回位置和输出缩放。当 $\beta_i=0$ 时，该 token 不写回，但仍可能遗忘；当 $D_i=I$ 时，退化为无遗忘的 Delta 更新。尾块不足 $C$ 时，以实际块长构造局部矩阵；若采用 padding，则必须屏蔽虚假 token 的衰减和写入，不能只在最后裁剪输出。
@@ -503,16 +562,20 @@ $$
 $$
 \begin{aligned}
 h_{c+1}&=Ph_c+WZ\\
-&=Ph_c+WS_\triangle\mathcal V-WS_\triangle Eh_c\\
-&=(P-WS_\triangle E)h_c+WS_\triangle\mathcal V.
+&=Ph_c+WS_\triangle\mathcal V\\
+&\phantom{={}}{}-WS_\triangle Eh_c\\
+&=(P-WS_\triangle E)h_c\\
+&\phantom{={}}{}+WS_\triangle\mathcal V.
 \end{aligned}
 $$
 
 所以
 
 $$
-\mathcal A_c=P-WS_\triangle E=P-G\mathcal W,\qquad
-F_c=WS_\triangle\mathcal V=G\mathcal U,
+\begin{aligned}
+\mathcal A_c&=P-WS_\triangle E=P-G\mathcal W, \\
+F_c&=WS_\triangle\mathcal V=G\mathcal U,
+\end{aligned}
 $$
 
 $$
@@ -540,7 +603,10 @@ $$
 令 $f_1(h)=\mathcal A_1h+F_1$ ， $f_2(h)=\mathcal A_2h+F_2$ 。先执行第一段再执行第二段：
 
 $$
-f_2(f_1(h))=(\mathcal A_2\mathcal A_1)h+\mathcal A_2F_1+F_2.
+\begin{aligned}
+&f_2(f_1(h)) \\
+&=(\mathcal A_2\mathcal A_1)h+\mathcal A_2F_1+F_2.
+\end{aligned}
 $$
 
 定义 $g_i=(\mathcal A_i,F_i)$ ，则
@@ -552,9 +618,12 @@ $$
 三段按任意括号合并，都得到
 
 $$
-(g_3\circ g_2)\circ g_1=g_3\circ(g_2\circ g_1)
-=(\mathcal A_3\mathcal A_2\mathcal A_1,
-\mathcal A_3\mathcal A_2F_1+\mathcal A_3F_2+F_3).
+\begin{aligned}
+&(g_3\circ g_2)\circ g_1 \\
+&=g_3\circ(g_2\circ g_1) \\
+&=\big(\mathcal A_3\mathcal A_2\mathcal A_1, \\
+&\qquad \mathcal A_3\mathcal A_2F_1+\mathcal A_3F_2+F_3\big).
+\end{aligned}
 $$
 
 单位元为 $(I,0)$ 。组合可结合但一般不可交换，前缀扫描必须保持序列顺序；不同扫描树的浮点结果也不保证位级相同。
@@ -564,8 +633,11 @@ $$
 定义第 $c$ 个 Chunk **之前**的 exclusive prefix。用上标 $\mathrm{pre}$ 表示只包含前序 Chunk 的前缀摘要：
 
 $$
-\Pi_0=(I,0),\qquad
-\Pi_c=g_{c-1}\circ\cdots\circ g_0=(A_c^{\mathrm{pre}},F_c^{\mathrm{pre}}).
+\begin{aligned}
+\Pi_0&=(I,0), \\
+\Pi_c&=g_{c-1}\circ\cdots\circ g_0 \\
+&=(A_c^{\mathrm{pre}},F_c^{\mathrm{pre}}).
+\end{aligned}
 $$
 
 全局初始状态为 $h_0$ ，那么
@@ -595,8 +667,10 @@ $$
 先用一组简化计算说明依赖关系：
 
 $$
-U=AB,\quad R=U\odot g+b,\quad Y=RC,\qquad
-P=DE,\quad S=FG.
+\begin{aligned}
+U&=AB,\quad R=U\odot g+b, \\
+Y&=RC,\quad P=DE,\quad S=FG.
+\end{aligned}
 $$
 
  $U\rightarrow R\rightarrow Y$ 是依赖链， $P,S$ 只依赖各自输入，可以前移，为 Vector 处理期间提供其他 Cube 工作。这组变量用来说明调度关系，具体 KDA 实现还需要按自身中间量逐项映射。
@@ -635,7 +709,10 @@ $$
 多 head 编组需要更多驻留空间。令 $h$ 为编组 head 数，简化估计为
 
 $$
-B_{\mathrm{resident}}(h)=B_{\mathrm{fixed}}+h(B_{\mathrm{io}}+B_{\mathrm{mid}}).
+\begin{aligned}
+B_{\mathrm{resident}}(h)&=B_{\mathrm{fixed}} \\
+&\quad+h(B_{\mathrm{io}}+B_{\mathrm{mid}}).
+\end{aligned}
 $$
 
 还应分别计算 $B_{\mathrm{L}1}(h)$ 与 $B_{\mathrm{UB}}(h)$ ，对照各自预算，并加入双缓冲、对齐和实际生命周期。4 head 可能比 2 head 更能覆盖延迟，也可能因容量或并行度下降而更慢，需要结合 shape 和 profiling 比较。
@@ -671,17 +748,20 @@ $$
 这个分块公式可以直接由 $XY=I$ 推出来。令
 
 $$
-Y=\begin{bmatrix}A&0\\
-B&D\end{bmatrix},\qquad
-XY=\begin{bmatrix}X_{11}A&0\\
-X_{21}A+X_{22}B&X_{22}D\end{bmatrix}=I.
+\begin{aligned}
+&Y=\begin{bmatrix}A&0\\B&D\end{bmatrix}, \\
+&XY=\begin{bmatrix}X_{11}A&0\\X_{21}A+X_{22}B&X_{22}D\end{bmatrix} \\
+&\phantom{XY}=I.
+\end{aligned}
 $$
 
 对角块给出 $A=X_{11}^{-1}$ 、 $D=X_{22}^{-1}$ ；左下块给出
 
 $$
-X_{22}B=-X_{21}X_{11}^{-1},\qquad
-B=-X_{22}^{-1}X_{21}X_{11}^{-1}.
+\begin{aligned}
+X_{22}B&=-X_{21}X_{11}^{-1}, \\
+B&=-X_{22}^{-1}X_{21}X_{11}^{-1}.
+\end{aligned}
 $$
 
 因此负号和三个矩阵的顺序都由块乘约束确定，而非可随意调整的记法。
@@ -692,8 +772,6 @@ $$
   <figcaption><div align="center">分块下三角求逆，从两个对角块的逆 A、D 组装左下块 B</div></figcaption>
 </figure>
 </div>
-
-先分别求出对角块的逆 A 和 D，再计算左下块 B。
 
 在 64×64 的例子里，可以先用 Vector 求两个 32×32 对角块的逆，再让 Cube 做左下块合并所需的矩阵乘。 左下块的公式涉及三个矩阵，通常需要两次二元 GEMM 或对应的融合实现。
 
@@ -709,124 +787,18 @@ GDN/KDA 的理解路径可以沿着同一组对象展开：门控作用于旧状
 
 ## 七、从 GDN/KDA 到混合注意力
 
-前面用固定大小的状态解释了 GDN 和 KDA 怎样读取历史。如果任务需要回查很久以前的某个 token，模型还可以在少量层保留可按位置查询的 KV，或保留由多个位置压缩成的条目。比较这些设计时，可以分别问：每层保留什么，怎样筛选历史，计算注意力时最终读到什么？
+前六节解释的是单层算子。本节换到模型层面，看看为什么还要搭配能按位置读历史的注意力层。如果任务需要回查很久以前的某个 token，模型还可以在少量层保留可按位置查询的 KV，或保留由多个位置压缩成的条目。比较这些设计时，可以分别问：每层保留什么，怎样筛选历史，计算注意力时最终读到什么？
 
 <table align="center">
-<thead>
-<tr>
-<th>简称 / 全称</th>
-<th>机制类型</th>
-<th>状态与 KV Cache</th>
-<th>核心原理</th>
-<th>典型模型</th>
-</tr>
-</thead>
+<thead><tr><th scope="col">方法与模型</th><th scope="col">存什么，怎样读</th></tr></thead>
 <tbody>
-<tr>
-<td>
-
-**KDA**<br>Kimi Delta Attention
-
-</td>
-<td>🟦 线性循环</td>
-<td>固定大小的循环状态，容量与序列长度无关。</td>
-<td>
-
-**逐 key 通道遗忘**。在 GDN 的 Delta 更新上细化遗忘粒度。
-
-</td>
-<td>GLM-5.3-Flash、Kimi K3</td>
-</tr>
-<tr>
-<td>
-
-**GDN**<br>Gated DeltaNet
-
-</td>
-<td>🟦 线性循环</td>
-<td>固定大小的循环状态，容量与序列长度无关。</td>
-<td>
-
-**门控遗忘 + Delta 写回**。先衰减旧状态，再用预测误差修正状态。
-
-</td>
-<td>Qwen3.8-Flash-Next</td>
-</tr>
-<tr>
-<td>
-
-**DSA**<br>DeepSeek Sparse Attention
-
-</td>
-<td>🟧 动态稀疏</td>
-<td>主 KV 按 token 位置保留，随序列长度增长。</td>
-<td>
-
-**选 Top-K token**。经典 DSA 用 Lightning Indexer 打分。GLM-5.3-Flash 的 IndexPool 变体先给块打分，再读取选中位置的主 KV。
-
-</td>
-<td>DeepSeek-V3.2、GLM-5.3-Flash</td>
-</tr>
-<tr>
-<td>
-
-**QSA**<br>Qwen Sparse Attention
-
-</td>
-<td>🟧 动态稀疏</td>
-<td>主 KV 按 token 位置保留，索引按 micro-block 存储。</td>
-<td>
-
-**选 Top-K micro-block**。先给池化后的索引 key 打分，再把入选块展开为 token 位置，读取对应的主 KV。
-
-</td>
-<td>Qwen3.8-Flash-Next</td>
-</tr>
-<tr>
-<td>
-
-**Gated MLA**<br>Gated Multi-head Latent Attention
-
-</td>
-<td>🟪 稠密潜在注意力</td>
-<td>每个 token 缓存低秩 latent 和实现所需的附加分量，仍随序列长度增长。</td>
-<td>
-
-**压缩每个 token 的 KV 表示**。注意力覆盖全部可见位置，用 sigmoid 门调制注意力输出。
-
-</td>
-<td>Kimi K3</td>
-</tr>
-<tr>
-<td>
-
-**CSA**<br>Compressed Sparse Attention
-
-</td>
-<td>🟩 压缩主 KV</td>
-<td>全局主 KV 约 4:1 压缩，另有局部滑窗。</td>
-<td>
-
-**先压缩主 KV，再选 Top-K 条目**。计算注意力时读取入选的压缩条目和局部窗口。
-
-</td>
-<td>DeepSeek-V4</td>
-</tr>
-<tr>
-<td>
-
-**HCA**<br>Heavily Compressed Attention
-
-</td>
-<td>🟩 压缩主 KV</td>
-<td>全局主 KV 约 128:1 压缩，另有局部滑窗。</td>
-<td>
-
-**在压缩条目上做稠密注意力**。读取全部可见的全局压缩条目和局部窗口。
-
-</td>
-<td>DeepSeek-V4</td>
-</tr>
+<tr><td><strong>KDA</strong><br>Kimi Delta Attention<br />GLM-5.3-Flash、Kimi K3</td><td>固定大小的循环状态，容量与序列长度无关。<br /><strong>逐 key 通道遗忘</strong>。在 GDN 的 Delta 更新上细化遗忘粒度。</td></tr>
+<tr><td><strong>GDN</strong><br>Gated DeltaNet<br />Qwen3.8-Flash-Next</td><td>固定大小的循环状态，容量与序列长度无关。<br /><strong>门控遗忘 + Delta 写回</strong>。先衰减旧状态，再用预测误差修正状态。</td></tr>
+<tr><td><strong>DSA</strong><br>DeepSeek Sparse Attention<br />DeepSeek-V3.2、GLM-5.3-Flash</td><td>主 KV 按 token 位置保留，随序列长度增长。<br /><strong>选 Top-K token</strong>。经典 DSA 用 Lightning Indexer 打分。GLM-5.3-Flash 的 IndexPool 变体先给块打分，再读取选中位置的主 KV。</td></tr>
+<tr><td><strong>QSA</strong><br>Qwen Sparse Attention<br />Qwen3.8-Flash-Next</td><td>主 KV 按 token 位置保留，索引按 micro-block 存储。<br /><strong>选 Top-K micro-block</strong>。先给池化后的索引 key 打分，再把入选块展开为 token 位置，读取对应的主 KV。</td></tr>
+<tr><td><strong>Gated MLA</strong><br>Gated Multi-head Latent Attention<br />Kimi K3</td><td>每个 token 缓存低秩 latent 和实现所需的附加分量，仍随序列长度增长。<br /><strong>压缩每个 token 的 KV 表示</strong>。注意力覆盖全部可见位置，用 sigmoid 门调制注意力输出。</td></tr>
+<tr><td><strong>CSA</strong><br>Compressed Sparse Attention<br />DeepSeek-V4</td><td>全局主 KV 约 4:1 压缩，另有局部滑窗。<br /><strong>先压缩主 KV，再选 Top-K 条目</strong>。计算注意力时读取入选的压缩条目和局部窗口。</td></tr>
+<tr><td><strong>HCA</strong><br>Heavily Compressed Attention<br />DeepSeek-V4</td><td>全局主 KV 约 128:1 压缩，另有局部滑窗。<br /><strong>在压缩条目上做稠密注意力</strong>。读取全部可见的全局压缩条目和局部窗口。</td></tr>
 </tbody>
 </table>
 
@@ -836,7 +808,7 @@ GDN/KDA 的理解路径可以沿着同一组对象展开：门控作用于旧状
 
 设有 8,192 个历史 token，每 4 个组成一组，并用 512 个组作为示例预算，先忽略近期滑窗和不完整块。若像 GLM 的 IndexPool 或 Qwen 的 QSA 一样给池化后的索引 key 打分，索引器从 2,048 个候选组中选出 512 组。随后展开组内位置，计算注意力时最多可读取 2,048 个位置的 KV。若像 DeepSeek-V4-Flash 的 CSA 一样先压缩主 KV，候选规模同样约为 2,048，但选中的 512 项会直接作为压缩 KV 参与注意力计算。
 
-因此，即使两种方法都写着“四倍压缩”，全局主缓存的大小和读取粒度也可能不同。保留位置级 KV 的稀疏层，可以在选中块里读取具体位置。保留压缩条目的层，则用更少的长期缓存保留远端信息，并通过局部滑窗补充近期细节。GDN/KDA 用固定状态承担多数层的历史建模，混合架构还能在必要的层提供更细粒度的历史访问。
+因此，即使两种方法都写着“四倍压缩”，全局主缓存的大小和读取粒度也可能不同。保留位置级 KV 的稀疏层，可以在选中块里读取具体位置。保留压缩条目的层，则用更少的长期缓存保留远端信息，并通过局部滑窗补充近期细节。在一些混合架构中，GDN/KDA 用固定状态承担多数层的历史建模，混合架构还能在必要的层提供更细粒度的历史访问。
 
 [GLM-5.3-Flash 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [IndexPool 位置展开](https://naatyu.github.io/atlas/training/frontier-recipes/) · [DeepSeek-V3.2](https://arxiv.org/abs/2512.02556) · [Kimi K3 模型卡](https://huggingface.co/moonshotai/Kimi-K3) · [Qwen3.8-Flash-Next 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [QSA 位置展开](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/attention/qsa/kernel.py) · [DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
 
@@ -845,6 +817,8 @@ GDN/KDA 的理解路径可以沿着同一组对象展开：门控作用于旧状
 Kimi K3 交错布置 KDA 和 Gated MLA。Block AttnRes 在层块之间传递表示。 [Kimi K3 技术报告图 2，经 Latent Light 引用](https://latentlit.com/architectures/models/kimi-k3/#a-map-of-the-computation)
 
 Qwen3.8-Flash-Next 的每组主干含三层 GDN 和一层 QSA。四条 Gated Residual 分支用于跨层传递信息。 [Qwen 团队发布的架构图](https://github.com/QwenLM/Qwen3.8-Flash-Next)
+
+各模型怎样选择交错比例、索引粒度与跨层残差流，见[《混合注意力架构》](./hybrid-attention-architecture.md)。
 
 ## 附录：把算子开发经验放进 Agent 工作流
 

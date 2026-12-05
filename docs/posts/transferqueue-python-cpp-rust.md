@@ -66,7 +66,7 @@ TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《T
 
 RFC #220 指出了几个具体瓶颈：
 
-1. <strong>单线程请求循环。</strong> 高频的 GET_META、NOTIFY_DATA_UPDATE 和 KV 相关 RPC 汇聚到 Python 的请求处理循环；在其描述的 CPU 密集型状态处理路径中，GIL 和单线程串行执行会限制扩展。
+1. <strong>单线程请求循环。</strong> 高频的 GET_META、NOTIFY_DATA_UPDATE 和 KV 相关 RPC 汇聚到 Python 的请求处理循环。事件循环能重叠 I/O 等待，但不会自动并行执行 CPU 密集的元数据处理；GIL 是这条实现路径的约束之一，不是所有 Controller 瓶颈的总解释。
 2. <strong>非阻塞 Polling。</strong> 当可用样本还不足一个 Batch 时，消费者可能持续发出 GET_META 请求，放大控制面的请求频率。
 3. <strong>状态表示和扫描方式。</strong> 分区状态使用按索引跨度分配的稀疏 torch.int8 Tensor，某些准备状态检查会构造临时 Mask 并扫描较大的索引范围。
 4. <strong>元数据编解码。</strong> 原有部分 BatchMeta、dtype 等元数据需要 Python 侧的序列化路径，增加请求热路径开销。
@@ -110,26 +110,11 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 <table align="center">
 <thead>
-<tr>
-<th>索引场景</th>
-<th align="right">Python Controller</th>
-<th align="right">Rust Controller</th>
-<th align="right">报告的吞吐提升</th>
-</tr>
+<tr><th scope="col">索引跨度</th><th scope="col">吞吐（Python → Rust）</th></tr>
 </thead>
 <tbody>
-<tr>
-<td>Dense，index span = 4,096</td>
-<td align="right">1,917 req/s</td>
-<td align="right">65,819 req/s</td>
-<td align="right">34.3×</td>
-</tr>
-<tr>
-<td>Sparse，index span = 262,144</td>
-<td align="right">158 req/s</td>
-<td align="right">66,786 req/s</td>
-<td align="right">421.6×</td>
-</tr>
+<tr><th scope="row">稠密：4,096</th><td>1,917 → 65,819 req/s<br /><strong>报告比值：34.3×</strong></td></tr>
+<tr><th scope="row">稀疏：262,144</th><td>158 → 66,786 req/s<br /><strong>报告比值：421.6×</strong></td></tr>
 </tbody>
 </table>
 
@@ -137,7 +122,7 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 这些数字来自该 PR 的性能报告，<strong>不是独立复测，也不是端到端 RL 训练加速比</strong>。测试还限定了机器、CPU 亲和性、ZMQ 请求类型、连接数、索引布局与延迟测量方式。
 
-稀疏索引场景的吞吐差异更为明显。根据实现说明，Python 路径的某些扫描成本依赖索引跨度，而 Rust 的 Dense Row / Bitset 设计更接近按活跃分区规模处理。因而这里比较的不只是语言性能，也包括<strong>算法和状态结构的复杂度差异</strong>。
+稀疏索引场景的吞吐差异更为明显。根据实现说明，Python 路径的某些扫描成本依赖索引跨度，而 Rust 的 Dense Row 与 Bitset 设计更接近按活跃分区规模处理。因而这里比较的不只是语言性能，也包括<strong>算法和状态结构的复杂度差异</strong>。
 
 如果后续要严谨分析，应补充单独消融：只换编码格式、只换状态结构、只换执行语言/并发模型时，吞吐与 P99 分别变化多少。当前公开的这些结果不足以精确拆分每一种改动的贡献。
 
@@ -147,32 +132,12 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 <table align="center">
 <thead>
-<tr>
-<th>维度</th>
-<th>Python</th>
-<th>C++</th>
-<th>Rust</th>
-</tr>
+<tr><th scope="col">语言</th><th scope="col">在系统里的分工与代价</th></tr>
 </thead>
 <tbody>
-<tr>
-<td>典型优势</td>
-<td>RL 生态、Ray 集成、快速试验</td>
-<td>原生库生态、硬件/通信接口、成熟性能工程工具链</td>
-<td>原生执行、所有权系统、并发状态管理</td>
-</tr>
-<tr>
-<td>需要关注</td>
-<td>CPU 热路径、对象与序列化开销、GIL 适用边界</td>
-<td>内存与资源生命周期、并发安全维护成本</td>
-<td>学习曲线、绑定/构建复杂度、异步与跨语言交互</td>
-</tr>
-<tr>
-<td>本案例中的角色</td>
-<td>已存在的 Controller / Actor 外壳</td>
-<td>值得作为选型对照，但没有同条件 Controller Benchmark</td>
-<td>PR 中的原生 Controller 热路径</td>
-</tr>
+<tr><th scope="row">Python</th><td>承接现有 Ray Actor 外壳、RL 生态与快速试验。CPU 热路径仍要关注对象、序列化开销和 GIL 的适用边界。</td></tr>
+<tr><th scope="row">C++</th><td>原生库生态、硬件与通信接口、性能工具链成熟；需管理内存和并发安全。本案例没有同条件 C++ Controller 基准。</td></tr>
+<tr><th scope="row">Rust</th><td>接管 PR 中的原生 Controller 热路径，用所有权系统组织资源与并发状态；要承担绑定、构建和跨语言维护成本。</td></tr>
 </tbody>
 </table>
 
@@ -186,13 +151,13 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 另一个方向见 [RFC #208](https://github.com/Ascend/TransferQueue/issues/208) 与 [PR #214](https://github.com/Ascend/TransferQueue/pull/214)。它们关注 SimpleStorage 的 PUT / GET / UPDATE 如何不依赖某个固定网络后端。
 
-提案引入 <strong>PayloadTransfer</strong>，使 Manager 继续负责路由与结果组装，StorageUnit 继续负责字段读取、解析和写入，而传输适配器负责连接、消息协议、数据搬运与完成语义。
+合入的实现引入 <strong>PayloadTransfer</strong>，使 Manager 继续负责路由与结果组装，StorageUnit 继续负责字段读取、解析和写入，而传输适配器负责连接、消息协议、数据搬运与完成语义。
 
 抽象之所以重要，是因为 ZMQ、UCX、NIXL 或 RDMA 相关方案的差别不只是更换一个 Socket：它们可能使用不同的 Buffer 注册、内存区域描述、直接写入最终输出、请求完成确认和失败恢复机制。
 
 例如 GET 时，若接收方已经知道 Tensor 的布局并预先分配最终输出 Buffer，支持 Direct Placement 的后端可能直接填充指定 Span；但前提是要正确处理 <strong>dtype / shape 校验、内存所有权、Buffer 生命周期、异步完成和失败后的重试</strong>。接口不清晰，低层通信再快也可能造成数据覆盖或过早释放。
 
-PR #214 当前主要引入抽象并适配既有 ZMQ 路径；<strong>不能把它当作 UCX、NIXL 或 RDMA 已经全部完成集成</strong>。其报告的双机测试重点是验证抽象引入后没有明显性能退化，而非宣称新的传输协议已经获得加速收益。
+PR #214 合入时引入抽象并适配既有 ZMQ 路径；<strong>不能把它当作 UCX、NIXL 或 RDMA 已经全部完成集成</strong>。其报告的双机测试重点是验证抽象引入后没有明显性能退化，而非宣称新的传输协议已经获得加速收益。
 
 ## 七　总结：控制面与数据面的架构取舍
 

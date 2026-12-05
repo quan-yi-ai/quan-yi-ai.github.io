@@ -32,8 +32,6 @@ tags: [training, hardware-communication]
 
 在部分共置式实现中，Rollout 与 Update 交替运行还可能涉及模型状态加载、卸载与 Resharding，因为训练与推理的最优并行布局未必一致。模型越大、并行策略越复杂，这些切换成本越值得单独测量。
 
-从部署成本来看，分离式架构有机会复用既有训推资源，采用不同计算设备；能否降低总成本取决于资源利用率以及额外的传输与同步开销。
-
 跨节点传输解决的是怎么搬数据；训练端还要决定现在能搬哪一批。同一个 Global Batch 里，有的样本已有 Response，有的还缺 Reward。Trainer 只能从所需字段都就绪的样本中选取数据，策略版本与准入规则则由训练框架管理。
 
 因此，系统需要明确三类职责：谁维护全局样本状态、谁决定哪个任务消费哪些样本、谁负责传输真实 Tensor。TransferQueue 正是在这些边界上提供统一的数据管理机制。
@@ -118,70 +116,13 @@ if meta.size:
 
 对应的核心源码职责：
 
-<table align="center">
-<thead>
-<tr>
-<th>代码入口</th>
-<th>关键职责</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>
+1. **Client 发出 Metadata 请求**：[`async_get_meta`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/client.py#L272)。发送 `GET_META` ZMQ 请求，接收 `BatchMeta`。
+2. **Controller 选样本并标记消费**：[`get_metadata`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/controller.py#L1382)。执行 `fetch` 时，筛选字段已就绪且尚未被当前任务消费的索引；按 Sampler 的结果登记消费并生成 Metadata。
+3. **Client 发起 Tensor 读取**：[`async_get_data`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/client.py#L503)。根据 `BatchMeta` 调用 StorageManager 的读取方法。
+4. **StorageManager 按索引路由**：[`get_data`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/storage/managers/simple_storage_manager.py#L739)。将索引转发到相应 StorageUnit，读完后按原顺序组装。
+5. **StorageUnit 返回数据**：[`get_data`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/storage/simple_storage.py#L219)。按字段名和 Global Index 读取对应的数据。
 
-[`TransferQueueClient.async_get_meta`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py#L243)
-
-</td>
-<td>
-
-向 Controller 发送 `GET_META` ZMQ 请求并接收 `BatchMeta`
-
-</td>
-</tr>
-<tr>
-<td>
-
-[`TransferQueueController.get_meta`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py#L1413)
-
-</td>
-<td>
-
-`fetch` 时筛选字段已 Ready 且未被当前任务消费的索引，运行 Sampler 并生成 Metadata
-
-</td>
-</tr>
-<tr>
-<td>
-
-[`TransferQueueClient.async_get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py#L566)
-
-</td>
-<td>
-
-根据 `BatchMeta` 调用 `storage_manager.get_data()`
-
-</td>
-</tr>
-<tr>
-<td>
-
-[`AsyncSimpleStorageManager.get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py#L816)
-
-</td>
-<td>路由到 StorageUnit，处理字段读取与返回数据组装</td>
-</tr>
-<tr>
-<td>
-
-[`StorageUnitData.get_data`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py#L220)
-
-</td>
-<td>按字段名和 Global Index 读取对应数据</td>
-</tr>
-</tbody>
-</table>
-
-如果尚未凑齐请求的 Batch，`fetch` 在一般情况下可能返回空 `BatchMeta`，等待后续生产者完成写入；并不是每次请求都会立即收到可训练的 Microbatch。不同 Sampler 还可能有缓存结果或可变大小 Batch 的行为。
+如果尚未凑齐请求的 Batch，`fetch` 在一般情况下可能返回空 `BatchMeta`，等待后续生产者完成写入；并不是每次请求都会立即收到可训练的 Microbatch。不同 Sampler 还可能有缓存结果或可变大小 Batch 的行为。注意：在这里核对的 Python Controller 路径中，`fetch` 按 Sampler 结果登记消费，再返回 Metadata；它不是等 Tensor 传输或训练结束才确认消费。若数据读取失败，重试与消费状态如何协调应由上层明确。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
@@ -201,7 +142,7 @@ if meta.size:
 </figure>
 </div>
 
-这段逻辑在 [`_group_by_hash`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py#L291) 中明确可见：一边记录各 Unit 需要的 `global_indexes`，一边保留它们在原 Batch 的 `batch_positions`。<strong>并发读写不仅要搬对数据，还要把它放回正确位置。</strong>
+这段逻辑在 [`_group_by_hash`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/storage/managers/simple_storage_manager.py#L305) 中明确可见：一边记录各 Unit 需要的 `global_indexes`，一边保留它们在原 Batch 的 `batch_positions`。<strong>并发读写不仅要搬对数据，还要把它放回正确位置。</strong>
 
 ## 四、基于 DataFlow 的异步任务编排
 
@@ -356,7 +297,7 @@ backend:
 </tr>
 <tr>
 <td>主要目标</td>
-<td>解耦生产者与消费者，提供可靠的数据存储、调度与传输</td>
+<td>解耦生产者与消费者，组织样本状态、存储和传输</td>
 <td>控制模型内存驻留，支持训推切换或资源复用</td>
 </tr>
 <tr>
@@ -433,81 +374,14 @@ TransferQueue 的 Mooncake GDR 文档明确指出：GDR 是可选路径，依赖
 
 下列源码入口分别对应前文讨论的元数据选择、样本路由和字段访问流程。
 
-<table align="center">
-<thead>
-<tr>
-<th>阅读顺序</th>
-<th>代码</th>
-<th>应当确认的问题</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>1</td>
-<td>
+1. [`interface.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py)：先看对训练和推理 Worker 暴露的 API。
+1. [`client.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)：分别跟进读取 Metadata、读取 Payload 与写入这三条请求。
+1. [`controller.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py)：看如何筛选已就绪、未消费的索引，以及怎样把候选交给 Sampler。
+1. [`simple_storage_manager.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py)：看 Global Index 怎样路由到 Unit，以及怎样恢复 Batch 顺序。
+1. [`simple_storage.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py)：跟踪字段值怎样按 Index 写入与取回。
+1. [`config.yaml`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml)：最后核对实际启用的存储后端、协议和内存选项。
 
-[`interface.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py)
-
-</td>
-<td>对上层训练/推理 Worker 暴露了哪些 API？</td>
-</tr>
-<tr>
-<td>2</td>
-<td>
-
-[`client.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)
-
-</td>
-<td>
-
-`async_get_meta`、`async_get_data` 与 `async_put` 如何分离请求？
-
-</td>
-</tr>
-<tr>
-<td>3</td>
-<td>
-
-[`controller.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py)
-
-</td>
-<td>
-
-`fetch` 如何判断 Ready/Consumed，并交给 Sampler？
-
-</td>
-</tr>
-<tr>
-<td>4</td>
-<td>
-
-[`simple_storage_manager.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py)
-
-</td>
-<td>Global Index 如何路由到 Unit、Batch 顺序如何恢复？</td>
-</tr>
-<tr>
-<td>5</td>
-<td>
-
-[`simple_storage.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py)
-
-</td>
-<td>字段值如何按 Index 真正写入和取回？</td>
-</tr>
-<tr>
-<td>6</td>
-<td>
-
-[`config.yaml`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml)
-
-</td>
-<td>实际使用何种 Backend、协议和内存选项？</td>
-</tr>
-</tbody>
-</table>
-
-<strong>阅读时要注意版本边界。</strong> 这些路径和行为根据本次查阅的 GitHub 默认分支实现整理；未来重构可能使 Controller 的语言、模块位置和部分接口发生变化。项目代码的提交版本和运行配置决定实际行为。
+<strong>阅读时要注意版本边界。</strong> 这些路径和行为按公开源码快照整理，正常读写示例追踪的是 Python Controller 路径。其他 Controller 后端或未来版本的采样、模块位置与接口可能不同。项目代码的提交版本和运行配置决定实际行为。
 
 ## 八、总结：TransferQueue 的能力与系统边界
 

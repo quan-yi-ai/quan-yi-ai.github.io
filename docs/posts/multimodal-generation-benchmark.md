@@ -33,7 +33,7 @@ tags: [inference]
 </figure>
 </div>
 
-三个核心模型阶段的性能特性不同：
+三个模型阶段与服务层各有不同的性能瓶颈：
 
 <table align="center">
 <thead>
@@ -46,28 +46,28 @@ tags: [inference]
 <tbody>
 <tr>
 <td>AR</td>
-<td>自回归生成 Token / Conditioning</td>
-<td>Prefill、Decode、KV Cache、Batch 策略</td>
+<td>自回归生成 token 或条件表示</td>
+<td>预填充、解码、KV Cache 与组批</td>
 </tr>
 <tr>
 <td>DiT</td>
-<td>对 Latent 反复执行 Transformer / Denoising</td>
-<td>迭代步数、Kernel、Attention、Graph 与形状</td>
+<td>反复运行 Transformer，更新带噪潜变量</td>
+<td>去噪步数、输入形状、Attention 与设备执行开销</td>
 </tr>
 <tr>
 <td>VAE</td>
-<td>Latent 解码成图像像素</td>
-<td>Conv / Upsample、显存峰值与图像尺寸</td>
+<td>把潜变量解码成像素</td>
+<td>卷积、上采样及其显存峰值</td>
 </tr>
 <tr>
 <td>Serving</td>
 <td>数据路由、图片编码与响应</td>
-<td>Queue Wait、Serialization、网络返回</td>
+<td>排队、序列化和网络返回</td>
 </tr>
 </tbody>
 </table>
 
-不能把 Stage 级 GPU Kernel 总耗时直接与端到端耗时画等号；队列等待、CPU 预处理、数据拷贝、设备同步和并行 Overlap 会改变 Critical Path。
+不能把各阶段的 GPU 算子耗时之和直接当成端到端延迟。排队和数据搬运会增加等待；多个阶段重叠时，其耗时也不能直接相加。要找的是一条请求从进入服务到返回结果必须经过的关键路径。
 
 ## 二、怎样正确测量 Stage Latency？
 
@@ -101,7 +101,7 @@ tags: [inference]
 1. <strong>输出分辨率</strong>：不同尺寸影响 DiT Latent Token 数、VAE 解码内存与像素处理成本。
 2. <strong>去噪迭代步数</strong>：DiT Stage 的多次迭代可能对延迟近似线性贡献，但具体实现还受到缓存/图优化等影响。
 3. <strong>Prompt 长度和模型生成参数</strong>：影响 AR Prefill 和 Decode。
-4. <strong>并发请求数</strong>：改变 Scheduler 排队、Batch 形成与 GPU 利用率。
+4. <strong>并发请求数</strong>：改变排队、组批和 GPU 利用率。固定并发与固定到达率是两种不同的发压方法，横向对比应使用相同的负载模式。
 
 此外还应固定 Seed / Sampling 选项、模型权重、Precision、硬件、Runtime Version、Cache Warmup、图形捕获与 Power State。否则很难将 A/B 测量差异归因到某项代码修改。
 

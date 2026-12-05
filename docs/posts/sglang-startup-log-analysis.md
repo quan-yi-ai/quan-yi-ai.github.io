@@ -27,7 +27,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 ## 一、从启动过程看 SGLang 的主要工作
 
-启动不仅是加载一份模型权重，还包括解析配置、创建 Worker、初始化分布式上下文、分配 KV Cache、执行 Graph Capture、初始化调度和 HTTP 接口。
+下面按日志走一遍启动过程：先确认生效配置，再看权重和 KV Cache 各用了多少显存，最后区分 Graph 捕获完成、HTTP 开始监听以及首条请求真正跑通。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 730px">
@@ -36,7 +36,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 </figure>
 </div>
 
-可以粗略将运行时职责分为三部分：Tokenizer Manager 接收请求并把输入转成 token；Scheduler 负责请求调度、组批与模型执行；Detokenizer Manager 把生成的 token 转回文本。并不是每个日志行都能直接对应一个独立的 OS 进程或一个固定组件。
+可以粗略将运行时职责分为三部分：Tokenizer Manager 接收请求并把输入转成 token；Scheduler 负责请求调度和组批，再交给执行侧运行模型；Detokenizer Manager 把生成的 token 转回文本。并不是每个日志行都能直接对应一个独立的 OS 进程或一个固定组件。
 
 ## 二、参数解析：实际运行配置比命令行更重要
 
@@ -54,58 +54,14 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 <table align="center">
 <thead>
-<tr>
-<th>参数</th>
-<th>日志中的值</th>
-<th>影响</th>
-</tr>
+<tr><th scope="col">参数</th><th scope="col">日志值与含义</th></tr>
 </thead>
 <tbody>
-<tr>
-<td>
-
-`mem_fraction_static`
-
-</td>
-<td>0.874</td>
-<td>控制部分静态显存预留的资源预算</td>
-</tr>
-<tr>
-<td>
-
-`context_len`
-
-</td>
-<td>40960</td>
-<td>模型配置与运行时约束下的上下文长度</td>
-</tr>
-<tr>
-<td>
-
-`chunked_prefill_size`
-
-</td>
-<td>2048</td>
-<td>Chunked Prefill 切分规模</td>
-</tr>
-<tr>
-<td>
-
-`max_running_requests`
-
-</td>
-<td>3001</td>
-<td>调度层的配置上限，不等于 GPU 真能同时容纳这么多长请求</td>
-</tr>
-<tr>
-<td>
-
-`schedule_policy`
-
-</td>
-<td>fcfs</td>
-<td>FCFS（First Come, First Served，先到先服务）是一种请求调度策略。</td>
-</tr>
+<tr><th scope="row"><code>mem_fraction_static</code></th><td><code>0.874</code><br />约束模型权重与 KV Cache 池的总显存预算</td></tr>
+<tr><th scope="row"><code>context_len</code></th><td><code>40960</code><br />模型配置与运行时约束下的上下文长度</td></tr>
+<tr><th scope="row"><code>chunked_prefill_size</code></th><td><code>2048</code><br />Chunked Prefill 切分规模</td></tr>
+<tr><th scope="row"><code>max_running_requests</code></th><td><code>3001</code><br />调度层的配置上限，不等于 GPU 真能同时容纳这么多长请求</td></tr>
+<tr><th scope="row"><code>schedule_policy</code></th><td><code>fcfs</code><br />FCFS（First Come, First Served，先到先服务）是一种请求调度策略。</td></tr>
 </tbody>
 </table>
 
@@ -148,7 +104,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 [20:51:35] Memory pool end. avail mem=3.36 GB
 ```
 
-也就是说，日志记录的 K 与 V Cache 各约 <strong>12.82 GB</strong>，合计约 <strong>25.64 GB</strong>；与权重的 1.18 GB 相比，KV Cache 占了明显更大的显存比例。
+也就是说，日志记录的 K 与 V Cache 各约 <strong>12.82 GB</strong>，合计约 <strong>25.64 GB</strong>；与权重的 1.18 GB 相比，KV Cache 占了明显更大的显存比例。用[模型配置](https://huggingface.co/Qwen/Qwen3-0.6B/blob/167b8104f88905a951069f5f95f9776908da5f68/config.json)也能核对这个量级：28 层、每层 8 个 KV 头、每头 128 个元素、BF16 每元素 2 字节。每个 token 的 K 或 V 都约占 56 KiB，乘上 240,120 个槽位，K、V 各约 12.82 GiB，吻合日志中标成 `GB` 的数值。这只是 KV 数据的估算，不包括显存池外的临时缓冲。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 630px">
@@ -225,7 +181,7 @@ HTTP 服务随后开始监听并完成启动检查：
 export HF_HUB_OFFLINE=1
 ```
 
-在缓存文件完整的情况下，Hugging Face 离线模式可以阻止部分远程 Hub 查询，使加载逻辑直接使用本地资源。但<strong>如果权重、Tokenizer 或配置尚未缓存完整，离线模式也可能导致启动失败</strong>。因此它适用于已有完整本地模型资源、网络访问不稳定的场景，不是所有启动故障的通用解决方案。
+在缓存文件完整的情况下，Hugging Face 离线模式可以阻止部分远程 Hub 查询，使加载逻辑直接使用本地资源。但<strong>如果缺少必要的权重文件、Tokenizer 或配置，离线模式不能补下载，启动会失败</strong>。因此它适用于已有完整本地模型资源、网络访问不稳定的场景，不是所有启动故障的通用解决方案。
 
 另一种方式是使用真实存在的本地模型目录作为 `--model-path`，并确认相关子文件完整。
 
@@ -233,47 +189,15 @@ export HF_HUB_OFFLINE=1
 
 <table align="center">
 <thead>
-<tr>
-<th>日志现象</th>
-<th>优先检查</th>
-<th>不应立刻下的结论</th>
-</tr>
+<tr><th scope="col">日志现象</th><th scope="col">判断方法</th></tr>
 </thead>
 <tbody>
-<tr>
-<td>Attention Backend 自动选择</td>
-<td>实际设备与后端支持</td>
-<td>所有版本都使用相同 Backend</td>
-</tr>
-<tr>
-<td>
-
-`lm_head.weight` 缺失提示
-
-</td>
-<td>是否 Shared / Tied Weights</td>
-<td>任何缺失权重都可忽略</td>
-</tr>
-<tr>
-<td>KV Cache 容量较大</td>
-<td>KV Token 数、剩余显存</td>
-<td>请求并发数必然等于 Cache Token 数</td>
-</tr>
-<tr>
-<td>CUDA Graph Capture 较慢</td>
-<td>Captured Shapes / Warmup 配置</td>
-<td>所有模型启动都会同样慢</td>
-</tr>
-<tr>
-<td>HF 网络请求超时</td>
-<td>本地缓存完整性和离线配置</td>
-<td>模型本体一定损坏</td>
-</tr>
-<tr>
-<td>HTTP Server 已监听</td>
-<td>模型执行健康检查</td>
-<td>服务已经能正确处理所有推理请求</td>
-</tr>
+<tr><th scope="row">Attention Backend 自动选择</th><td><strong>先查：</strong>实际设备与后端支持。<br /><strong>不能据此断定：</strong>所有版本都使用相同 Backend。</td></tr>
+<tr><th scope="row"><code>lm_head.weight</code> 缺失提示</th><td><strong>先查：</strong>是否 Shared / Tied Weights。<br /><strong>不能据此断定：</strong>任何缺失权重都可忽略。</td></tr>
+<tr><th scope="row">KV Cache 容量较大</th><td><strong>先查：</strong>KV Token 数、剩余显存。<br /><strong>不能据此断定：</strong>请求并发数必然等于 Cache Token 数。</td></tr>
+<tr><th scope="row">CUDA Graph Capture 较慢</th><td><strong>先查：</strong>Captured Shapes / Warmup 配置。<br /><strong>不能据此断定：</strong>所有模型启动都会同样慢。</td></tr>
+<tr><th scope="row">HF 网络请求超时</th><td><strong>先查：</strong>本地缓存完整性和离线配置。<br /><strong>不能据此断定：</strong>模型本体一定损坏。</td></tr>
+<tr><th scope="row">HTTP Server 已监听</th><td><strong>先查：</strong>模型执行健康检查。<br /><strong>不能据此断定：</strong>服务已经能正确处理所有推理请求。</td></tr>
 </tbody>
 </table>
 

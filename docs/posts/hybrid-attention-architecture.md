@@ -23,97 +23,18 @@ tags: [model-architecture, inference]
 下表的缓存增长均以**单层、单请求**为口径，假设头数、隐藏维度、窗口与压缩倍率固定。普通 KV Cache 保存历史 key 和 value，以免 decode 每次重算前缀。循环状态同样要驻留，但它的组织方式与按位置索引的 KV Cache 不同。
 
 <table align="center">
-<thead>
-<tr>
-<th>简称</th>
-<th>全称</th>
-<th>类型</th>
-<th>缓存特性</th>
-<th>核心原理</th>
-<th>典型用途</th>
-</tr>
-</thead>
+<thead><tr><th scope="col">机制与例子</th><th scope="col">存什么，怎样读</th></tr></thead>
 <tbody>
-<tr>
-<td>MHA</td>
-<td>Multi-Head Attention</td>
-<td>多头注意力</td>
-<td>每个 KV 头按 token 留缓存，大小随上下文线性增长</td>
-<td>各 Query 头有对应的 K/V 头。密集因果形式在每一步读全部可见历史</td>
-<td>理解 GQA、MQA 与 MLA 的基线</td>
-</tr>
-<tr>
-<td>GQA / MQA</td>
-<td>Grouped-Query Attention / Multi-Query Attention</td>
-<td>共享 KV 头的注意力</td>
-<td>仍按 token 增长，KV 头更少。MQA 共享单个 KV 头</td>
-<td>多个 Query 头共享一组 K/V。共享头的方式可与稠密或稀疏选择组合</td>
-<td>减少每 token 的缓存和访存</td>
-</tr>
-<tr>
-<td>SWA</td>
-<td>Sliding Window Attention</td>
-<td>局部滑动窗口注意力</td>
-<td>单独只保留最近固定窗口时，活跃 KV 随窗口而定</td>
-<td>每个 Query 读取最近的可见位置</td>
-<td>DeepSeek-V4 等模型的局部近期信息分支</td>
-</tr>
-<tr>
-<td>GDN</td>
-<td>Gated DeltaNet</td>
-<td>门控 Delta 线性注意力</td>
-<td>固定大小的循环状态，随序列长度保持常数</td>
-<td>遗忘门控制旧状态保留量，Delta 更新根据当前键的预测误差改写状态</td>
-<td>Qwen3.8-Flash-Next 的主力层</td>
-</tr>
-<tr>
-<td>KDA</td>
-<td>Kimi Delta Attention</td>
-<td>通道级门控的线性注意力</td>
-<td>固定大小的循环状态，随序列长度保持常数</td>
-<td>在 GDN 的基础上把遗忘控制细化到 key 通道，不同通道可采用不同的衰减</td>
-<td>Kimi K3、GLM-5.3-Flash 的主力层</td>
-</tr>
-<tr>
-<td>DSA</td>
-<td>DeepSeek Sparse Attention</td>
-<td>动态稀疏注意力</td>
-<td>主 KV 仍按历史位置保留，随序列增长</td>
-<td>经典 DSA 用 Lightning Indexer 为可见位置打分，再选 Top-K 供注意力计算读取。DeepSeek-V3.2 将它建立在 MLA 上</td>
-<td>DeepSeek-V3.2 的稀疏层，GLM-5.3-Flash 采用带 IndexPool 的变体</td>
-</tr>
-<tr>
-<td>Gated MLA</td>
-<td>Gated Multi-head Latent Attention</td>
-<td>带输出门的低秩潜在注意力</td>
-<td>每 token 留低秩 latent 及实现所需的附加 key 分量，仍随序列增长</td>
-<td>在 MLA 输出路径加入依赖输入的 sigmoid 门。部分实现可在 decode 将投影吸收进 Query 与输出，直接读压缩缓存</td>
-<td>Kimi K3 的稠密全局层，为保留的位置提供全局访问</td>
-</tr>
-<tr>
-<td>CSA</td>
-<td>Compressed Sparse Attention</td>
-<td>压缩稀疏注意力</td>
-<td>全局缓存约每 4 个 token 留一项，另有最近窗口</td>
-<td>先压缩主 KV，再用 Lightning Indexer 从压缩条目选 Top-K，注意力读被选中的压缩 KV 和局部窗口 KV</td>
-<td>DeepSeek-V4 的历史检索层</td>
-</tr>
-<tr>
-<td>HCA</td>
-<td>Heavily Compressed Attention</td>
-<td>高倍率压缩注意力</td>
-<td>全局缓存约每 128 个 token 留一项，另有最近窗口</td>
-<td>在可见的压缩条目上做稠密注意力，配合未压缩局部窗口</td>
-<td>DeepSeek-V4 的粗粒度全局上下文汇总</td>
-</tr>
-<tr>
-<td>QSA</td>
-<td>Qwen Sparse Attention</td>
-<td>Micro-block 级动态稀疏注意力</td>
-<td>主 KV 按 token 保留，索引器只为块留池化表示</td>
-<td>池化投影后的索引 key，在块级打分选块，再展开为计算注意力时要读的 token 位置</td>
-<td>Qwen3.8-Flash-Next 的稀疏全局层</td>
-</tr>
+<tr><td><strong>MHA</strong><br />Multi-Head Attention<br />理解 GQA、MQA 与 MLA 的基线</td><td><strong>缓存：</strong>每个 KV 头按 token 留缓存，大小随上下文线性增长。<br /><strong>读取：</strong>各 Query 头有对应的 K/V 头。密集因果形式在每一步读全部可见历史。</td></tr>
+<tr><td><strong>GQA / MQA</strong><br />Grouped-Query Attention / Multi-Query Attention<br />减少每 token 的缓存和访存</td><td><strong>缓存：</strong>仍按 token 增长，KV 头更少。MQA 共享单个 KV 头。<br /><strong>读取：</strong>多个 Query 头共享一组 K/V。共享头的方式可与稠密或稀疏选择组合。</td></tr>
+<tr><td><strong>SWA</strong><br />Sliding Window Attention<br />DeepSeek-V4 等模型的局部近期信息分支</td><td><strong>缓存：</strong>单独只保留最近固定窗口时，活跃 KV 随窗口而定。<br /><strong>读取：</strong>每个 Query 读取最近的可见位置。</td></tr>
+<tr><td><strong>GDN</strong><br />Gated DeltaNet<br />Qwen3.8-Flash-Next 的主力层</td><td><strong>缓存：</strong>保留固定大小的循环状态。<br /><strong>更新：</strong>遗忘门控制旧状态保留量，Delta 更新根据当前键的预测误差改写状态。</td></tr>
+<tr><td><strong>KDA</strong><br />Kimi Delta Attention<br />Kimi K3、GLM-5.3-Flash 的主力层</td><td><strong>缓存：</strong>保留固定大小的循环状态。<br /><strong>更新：</strong>在 GDN 的基础上把遗忘控制细化到 key 通道，不同通道可采用不同的衰减。</td></tr>
+<tr><td><strong>DSA</strong><br />DeepSeek Sparse Attention<br />DeepSeek-V3.2 的稀疏层，GLM-5.3-Flash 采用带 IndexPool 的变体</td><td><strong>缓存：</strong>主 KV 仍按历史位置保留，随序列增长。<br /><strong>读取：</strong>经典 DSA 用 Lightning Indexer 为可见位置打分，再选 Top-K 供注意力计算读取。DeepSeek-V3.2 将它建立在 MLA 上。</td></tr>
+<tr><td><strong>Gated MLA</strong><br />Gated Multi-head Latent Attention<br />Kimi K3 的稠密全局层，为保留的位置提供全局访问</td><td><strong>缓存：</strong>每 token 留低秩 latent 及实现所需的附加 key 分量，仍随序列增长。<br /><strong>读取：</strong>在 MLA 输出路径加入依赖输入的 sigmoid 门。部分实现可在 decode 将投影吸收进 Query 与输出，直接读压缩缓存。</td></tr>
+<tr><td><strong>CSA</strong><br />Compressed Sparse Attention<br />DeepSeek-V4 的历史检索层</td><td><strong>缓存：</strong>全局缓存约每 4 个 token 留一项，另有最近窗口。<br /><strong>读取：</strong>先压缩主 KV，再用 Lightning Indexer 从压缩条目选 Top-K，注意力读被选中的压缩 KV 和局部窗口 KV。</td></tr>
+<tr><td><strong>HCA</strong><br />Heavily Compressed Attention<br />DeepSeek-V4 的粗粒度全局上下文汇总</td><td><strong>缓存：</strong>全局缓存约每 128 个 token 留一项，另有最近窗口。<br /><strong>读取：</strong>在可见的压缩条目上做稠密注意力，配合未压缩局部窗口。</td></tr>
+<tr><td><strong>QSA</strong><br />Qwen Sparse Attention<br />Qwen3.8-Flash-Next 的稀疏全局层</td><td><strong>缓存：</strong>主 KV 按 token 保留，索引器只为块留池化表示。<br /><strong>读取：</strong>池化投影后的索引 key，在块级打分选块，再展开为计算注意力时要读的 token 位置。</td></tr>
 </tbody>
 </table>
 
@@ -122,51 +43,19 @@ GDN、KDA 的状态每步做一次固定形状更新。对长度为 $L$ 的序�
 ## 2. 四家怎么交错，缓存成本又落到哪里
 
 <table align="center">
-<thead>
-<tr>
-<th>模型</th>
-<th>Attention 主干层数与组成</th>
-<th>层级排布</th>
-<th>残差流</th>
-</tr>
-</thead>
+<thead><tr><th scope="col">模型与残差流</th><th scope="col">注意力主干</th></tr></thead>
 <tbody>
-<tr>
-<td>GLM-5.3-Flash</td>
-<td>45 层，34 KDA + 11 DSA</td>
-<td>11 组「3 KDA + 1 DSA」，末尾再接 1 KDA</td>
-<td>mHC</td>
-</tr>
-<tr>
-<td>Kimi K3</td>
-<td>93 层，69 KDA + 24 Gated MLA</td>
-<td>每四层一个 Gated MLA，最后一层也是 Gated MLA。按配置的 1-based 编号是第 4、8、…、92、93 层</td>
-<td>Block AttnRes</td>
-</tr>
-<tr>
-<td>DeepSeek-V4-Pro</td>
-<td>61 层，30 CSA + 31 HCA</td>
-<td>开头 2 个 HCA，后面从 CSA 开始交替。CSA Top-K 为 1,024</td>
-<td>mHC</td>
-</tr>
-<tr>
-<td>DeepSeek-V4-Flash</td>
-<td>43 层，21 CSA + 20 HCA + 2 纯 SWA</td>
-<td>开头 2 个纯 SWA，后面从 CSA 开始交替。CSA Top-K 为 512</td>
-<td>mHC</td>
-</tr>
-<tr>
-<td>Qwen3.8-Flash-Next</td>
-<td>48 层，36 GDN + 12 QSA</td>
-<td>12 组「3 GDN + 1 QSA」</td>
-<td>GR（Gated Residual）</td>
-</tr>
+<tr><td><strong>GLM-5.3-Flash</strong><br />mHC</td><td>45 层，34 KDA + 11 DSA。<br />11 组「3 KDA + 1 DSA」，末尾再接 1 KDA。</td></tr>
+<tr><td><strong>Kimi K3</strong><br />Block AttnRes</td><td>93 层，69 KDA + 24 Gated MLA。<br />每四层一个 Gated MLA，最后一层也是 Gated MLA。按配置的 1-based 编号是第 4、8、…、92、93 层。</td></tr>
+<tr><td><strong>DeepSeek-V4-Pro</strong><br />mHC</td><td>61 层，30 CSA + 31 HCA。<br />开头 2 个 HCA，后面从 CSA 开始交替。CSA Top-K 为 1,024。</td></tr>
+<tr><td><strong>DeepSeek-V4-Flash</strong><br />mHC</td><td>43 层，21 CSA + 20 HCA + 2 纯 SWA。<br />开头 2 个纯 SWA，后面从 CSA 开始交替。CSA Top-K 为 512。</td></tr>
+<tr><td><strong>Qwen3.8-Flash-Next</strong><br />GR（Gated Residual）</td><td>48 层，36 GDN + 12 QSA。<br />12 组「3 GDN + 1 QSA」。</td></tr>
 </tbody>
 </table>
 
 以上是语言主干。不计额外 MTP 预测层。Top-K 在此指被 CSA 选中的**压缩条目**数，局部滑窗单独计入。[GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [Kimi K3 配置](https://huggingface.co/moonshotai/Kimi-K3/blob/main/config.json) · [V4-Pro 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/blob/main/config.json) · [V4-Flash 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/blob/main/config.json) · [Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)
 
-GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留沿长度增长的 KV。三个模型的区别同时落在全局层上：GLM 选出一部分历史位置，Kimi K3 的 Gated MLA 可覆盖全部可见位置，Qwen 先选 micro-block 再展开。DeepSeek-V4 走另一条路线：在 CSA 和 HCA 层都保留沿序列增长的压缩历史，用两种倍率和读取策略承担不同任务。它的局部窗口保留近期细节。
+GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留随上下文增长的 KV。三个模型的区别同时落在全局层上：GLM 选出一部分历史位置，Kimi K3 的 Gated MLA 可覆盖全部可见位置，Qwen 先选 micro-block 再展开。DeepSeek-V4 走另一条路线：在 CSA 和 HCA 层都保留沿序列增长的压缩历史，用两种倍率和读取策略承担不同任务。它的局部窗口保留近期细节。
 
 单请求的注意力缓存可粗略理解为**循环层固定状态之和 + 全局层保留的条目数乘以每条字节数 + 局部窗口与索引器缓存**。由此可以看出，交错比例相同，整体显存也可能因为 latent 宽度、精度、索引缓存和每层状态尺寸而不同。
 

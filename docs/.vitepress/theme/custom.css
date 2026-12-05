@@ -544,6 +544,12 @@ html { scroll-behavior:smooth; }
   background: transparent;
 }
 
+@media (max-width: 360px) {
+  .VPDoc:has(.asb-story-header) .vp-doc table :is(th, td) {
+    padding: 8px 7px;
+  }
+}
+
 /* Modal lightbox: no new tabs, no instruction text needed. */
 .asb-image-lightbox {
   box-sizing: border-box;

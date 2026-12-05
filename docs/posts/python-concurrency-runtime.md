@@ -116,7 +116,7 @@ async def bad():
 
 ## 三、Task、Future 和并发结果的组织
 
-Coroutine 代表可被执行的协程；`asyncio.Task` 则负责把协程安排到事件循环中推进。一个 Task 同时也是 Future 风格的可等待对象：结果尚未完成时代表未来的值，完成后保存结果或异常。下面的示例沿用上一节的 `fetch` 和 `import asyncio`。
+Coroutine 是尚待驱动的协程；`asyncio.Task` 把协程安排到事件循环中推进，并提供 Future 风格的接口来等待结果。普通 `asyncio.Future` 则是结果占位符，可以由回调在 I/O 完成后填入结果或异常；它不负责执行一个协程。下面的示例沿用上一节的 `fetch` 和 `import asyncio`。
 
 ```python
 async def main():
@@ -141,7 +141,7 @@ asyncio.run(main())
 
 ### TaskGroup：结构化并发的生命周期边界
 
-Python 3.11 引入的 `asyncio.TaskGroup` 让相关子任务属于同一个代码范围。一个子任务出现非取消类异常时，其他尚在运行的子任务通常会被取消；退出 `async with` 时等待任务收尾，并将相关异常组织成 `ExceptionGroup` 等形式。
+Python 3.11 引入的 `asyncio.TaskGroup` 让相关子任务属于同一个代码范围。一个子任务出现非取消类异常时，其他尚在运行的子任务通常会被取消；退出 `async with` 时等待任务收尾，并将相关异常组织成 `ExceptionGroup` 等形式。进入和退出的协议见[《Python 函数对象与资源协议》](./python-functions-context.md)。
 
 ```python
 async def main():
@@ -202,7 +202,7 @@ async def main():
 asyncio.run(main())
 ```
 
-这让阻塞操作在其他线程上进行，避免直接堵塞事件循环；但 `to_thread` 并不自动解除传统 GIL 对纯 Python CPU 计算的限制。
+这让阻塞操作在其他线程上进行，避免直接堵塞事件循环；但 `to_thread` 并不自动解除传统 GIL 对纯 Python CPU 计算的限制。取消等待它的 Task 也不会强行停止已经在线程里运行的函数；有外部 I/O 或副作用时，仍要依赖底层超时或协作式停止。
 
 ### 多进程为什么能实现 CPU 并行？
 
@@ -302,7 +302,7 @@ dis.dis(add_one)
 - [Python asyncio 官方文档](https://docs.python.org/3/library/asyncio.html)
 - [Python asyncio Task 与 TaskGroup](https://docs.python.org/3/library/asyncio-task.html)
 - [Python threading 与 GIL](https://docs.python.org/3/library/threading.html)
-- [Python multiprocessing](https://docs.python.org/3/library/multiprocessing.html)
+- [Python multiprocessing](https://docs.python.org/3/library/multiprocessing.html) 与 [Future 的取消边界](https://docs.python.org/3/library/concurrent.futures.html#concurrent.futures.Future.cancel)
 - [Python free-threaded CPython](https://docs.python.org/3/howto/free-threading-python.html)
 - [Python dis 模块](https://docs.python.org/3/library/dis.html)
 

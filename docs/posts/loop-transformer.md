@@ -35,8 +35,10 @@ GLM-5.4 的架构图提供了一个具体例子：同一个 token 可以在共�
 先忽略 Attention 的跨 token 依赖，将循环核心记作 $F_\theta$，输入前段记作 $P$，输出后段记作 $C$。一个简化的固定两轮模型是：
 
 $$
-h_0=P(x),\qquad h_1=F_\theta(h_0),\qquad
-h_2=F_\theta(h_1),\qquad y=C(h_2).
+\begin{aligned}
+h_0&=P(x),\qquad h_1=F_\theta(h_0), \\
+h_2&=F_\theta(h_1),\quad y=C(h_2).
+\end{aligned}
 $$
 
 为突出参数共享，这里暂时省略残差、状态注入、归一化和门控。
@@ -44,24 +46,30 @@ $$
 假设三个部分的参数量分别为 $P_{\mathrm{pre}}$、$P_{\mathrm{core}}$、$P_{\mathrm{post}}$，循环 $R$ 轮时，参数量近似为：
 
 $$
-P_{total}=P_{pre}+P_{core}+P_{post}+P_{extra},
+\begin{aligned}
+P_{\mathrm{total}}&=P_{\mathrm{pre}}+P_{\mathrm{core}} \\
+&\quad+P_{\mathrm{post}}+P_{\mathrm{extra}},
+\end{aligned}
 $$
 
 其中 $P_{\mathrm{extra}}$ 包括新增门控等参数。相反，忽略复用优化时的前向计算成本近似为：
 
 $$
-C_{forward}\approx C_{pre}+R C_{core}+C_{post}.
+\begin{aligned}
+C_{\mathrm{forward}}&\approx C_{\mathrm{pre}}+R C_{\mathrm{core}} \\
+&\quad+C_{\mathrm{post}}.
+\end{aligned}
 $$
 
 共享权重提高了参数使用效率，重复调用仍需执行矩阵运算和注意力计算。实际延迟由每轮算量、缓存流量、批量和同步开销共同决定。
 
-这还解释了两种“多想一会儿”的区别。更长的思维链增加外部 token 数；循环深度增加单个 token 内部的计算。总任务时间可以粗略写成：
+这还解释了两种“多想一会儿”的区别。更长的思维链增加外部 token 数；循环深度增加单个 token 内部的计算。只计算模型执行阶段、不计排队和网络开销时，可以粗略写成：
 
 $$
-T_{task}\approx T_{prefill}+\sum_{t=1}^{N_{out}}T_{decode,t}.
+T_{\mathrm{model}}\approx T_{\mathrm{prefill}}+\sum_{t=2}^{N_{\mathrm{out}}}T_{\mathrm{decode},t}.
 $$
 
-Loop 可能增加单 token 成本，也可能改变完成任务所需的输出长度。只有在任务质量、硬件和请求条件可比时，才能讨论端到端收益；不能仅凭输出 token 变少判断推理更快。
+这里把第一个输出 token 的打分计入 prefill，之后的 token 再分别计入 decode。Loop 可能增加单 token 成本，也可能改变完成任务所需的输出长度。只有在任务质量、硬件和请求条件可比时，才能讨论端到端收益；不能仅凭输出 token 变少判断推理更快。
 
 ### 2.2 从 ChatGPT 中的 GPT‑6 Astra 到 GLM-5.4
 
@@ -175,13 +183,16 @@ Loop 可能增加单 token 成本，也可能改变完成任务所需的输出�
 先作一个理想化计数：前段 26 层、循环段 28 层、后段 24 层，则物理层数为：
 
 $$
-L_{physical}=26+28+24=78.
+L_{\mathrm{physical}}=26+28+24=78.
 $$
 
 循环段执行两轮后，一次前向经过的层调用次数为：
 
 $$
-L_{effective}=26+2\times28+24=106.
+\begin{aligned}
+L_{\mathrm{effective}}&=26+2\times28+24 \\
+&=106.
+\end{aligned}
 $$
 
 按图中的层范围计算，有效层调用数为 106，独立层权重仍对应 78 层。中间层两次接收不同隐状态，因此产生不同结果。
@@ -226,13 +237,16 @@ $$
 朴素地保留各轮完整 KV：
 
 $$
-M_{naive}=R L_c T b.
+M_{\mathrm{naive}}=R L_c T b.
 $$
 
-若所有轮次都与第一轮共享长程存储，而额外轮次仅维护大小 W 的局部窗口，一个理想化的容量模型为：
+若所有轮次都与第一轮共享长程存储，而额外轮次仅维护最大长度为 $W$ 的局部窗口，一个理想化的容量模型为：
 
 $$
-M_{shared}\approx L_c\left[T+(R-1)W\right]b.
+\begin{aligned}
+W_{\mathrm{eff}}&=\min(T,W),\\
+M_{\mathrm{shared}}&\approx L_cb\left[T+(R-1)W_{\mathrm{eff}}\right].
+\end{aligned}
 $$
 
 这只是理解容量阶数的简化模型，没有计入稀疏索引、分页对齐、元数据和其他层。真实容量要看 KV 是否压缩、长程缓存实际保留范围以及运行时布局。
@@ -283,44 +297,12 @@ $$
 对框架而言，最核心的变化是：物理参数、逻辑执行深度和缓存身份分离了。同一份参数会被重复调用，每轮却可能有独立状态、门控和读写规则。
 
 <table align="center">
-<thead>
-<tr>
-<th>架构变化</th>
-<th>推理框架</th>
-<th>训练框架</th>
-<th>算子与后端</th>
-<th>RL 后训练框架</th>
-</tr>
-</thead>
+<thead><tr><th scope="col">架构变化</th><th scope="col">推理 / 算子</th><th scope="col">训练 / 后训练</th></tr></thead>
 <tbody>
-<tr>
-<td>核心权重重复使用</td>
-<td>表达轮次并复用已装载权重</td>
-<td>多次调用贡献累加到共享参数</td>
-<td>同一算子重复执行，优化调度与中间读写</td>
-<td>导出及更新时保持共享权重映射</td>
-</tr>
-<tr>
-<td>各轮状态不同</td>
-<td>保存隐状态和就绪前沿</td>
-<td>保存或重计算各轮激活</td>
-<td>正确选择输入、缓存来源与地址</td>
-<td>重放时使用一致的执行配置</td>
-</tr>
-<tr>
-<td>KV 跨轮共享或分开存储</td>
-<td>扩展缓存分配、有效性和回收</td>
-<td>前向与梯度遵循相同注意力语义</td>
-<td>支持多 bank、滑窗及相关 mask</td>
-<td>更新权重后处理旧 KV 与隐状态</td>
-</tr>
-<tr>
-<td>固定或可变执行深度</td>
-<td>固定循环，或支持退出与重组 batch</td>
-<td>训练深度分布及停止目标与模型匹配</td>
-<td>为支持的路径管理 Graph 和动态 metadata</td>
-<td>对齐生成策略、logprob 与实际选中深度</td>
-</tr>
+<tr><td>核心权重重复使用</td><td><strong>推理：</strong>表达轮次并复用已装载权重。<br /><strong>算子：</strong>同一算子重复执行，优化调度与中间读写。</td><td><strong>训练：</strong>多次调用贡献累加到共享参数。<br /><strong>后训练：</strong>导出及更新时保持共享权重映射。</td></tr>
+<tr><td>各轮状态不同</td><td><strong>推理：</strong>保存隐状态和就绪前沿。<br /><strong>算子：</strong>正确选择输入、缓存来源与地址。</td><td><strong>训练：</strong>保存或重计算各轮激活。<br /><strong>后训练：</strong>重放时使用一致的执行配置。</td></tr>
+<tr><td>KV 跨轮共享或分开存储</td><td><strong>推理：</strong>扩展缓存分配、有效性和回收。<br /><strong>算子：</strong>支持多 bank、滑窗及相关 mask。</td><td><strong>训练：</strong>前向与梯度遵循相同注意力语义。<br /><strong>后训练：</strong>更新权重后处理旧 KV 与隐状态。</td></tr>
+<tr><td>固定或可变执行深度</td><td><strong>推理：</strong>固定循环，或支持退出与重组 batch。<br /><strong>算子：</strong>为支持的路径管理 Graph 和动态 metadata。</td><td><strong>训练：</strong>训练深度分布及停止目标与模型匹配。<br /><strong>后训练：</strong>对齐生成策略、logprob 与实际选中深度。</td></tr>
 </tbody>
 </table>
 
@@ -340,39 +322,13 @@ vllm-rlt 是以循环级执行为中心的独立推理引擎。它借鉴 vLLM �
 它的公开架构将职责分为：
 
 <table align="center">
-<thead>
-<tr>
-<th>组件</th>
-<th>主要职责</th>
-<th>不能混淆的边界</th>
-</tr>
-</thead>
+<thead><tr><th scope="col">组件</th><th scope="col">职责与边界</th></tr></thead>
 <tbody>
-<tr>
-<td>StageClient / StageWorker</td>
-<td>调用侧通道、工作进程与服务循环</td>
-<td>调用侧轮询不等于远程执行模型</td>
-</tr>
-<tr>
-<td>StageEngine</td>
-<td>驱动调度、提交、收集与资源退役</td>
-<td>提交成功不等于 GPU 完成</td>
-</tr>
-<tr>
-<td>Scheduler</td>
-<td>选择操作、token 范围、深度和请求进度</td>
-<td>不直接调用 ModelRunner</td>
-</tr>
-<tr>
-<td>Executor / Runner</td>
-<td>提交计算、准备输入、事件和缓冲区</td>
-<td>缓冲区需留到消费者结束</td>
-</tr>
-<tr>
-<td>KVCacheManager</td>
-<td>页、映射、有效性与引用</td>
-<td>有物理页不等于内容可读</td>
-</tr>
+<tr><td>StageClient / StageWorker</td><td>调用侧通道、工作进程与服务循环。<br /><strong>边界：</strong>调用侧轮询不等于远程执行模型。</td></tr>
+<tr><td>StageEngine</td><td>驱动调度、提交、收集与资源退役。<br /><strong>边界：</strong>提交成功不等于 GPU 完成。</td></tr>
+<tr><td>Scheduler</td><td>选择操作、token 范围、深度和请求进度。<br /><strong>边界：</strong>不直接调用 ModelRunner。</td></tr>
+<tr><td>Executor / Runner</td><td>提交计算、准备输入、事件和缓冲区。<br /><strong>边界：</strong>缓冲区需留到消费者结束。</td></tr>
+<tr><td>KVCacheManager</td><td>页、映射、有效性与引用。<br /><strong>边界：</strong>有物理页不等于内容可读。</td></tr>
 </tbody>
 </table>
 
@@ -380,7 +336,7 @@ vllm-rlt 是以循环级执行为中心的独立推理引擎。它借鉴 vLLM �
 
 ### 5.2 Prompt 分块后多了什么依赖
 
-将 Prompt 分成 C0、C1、C2 三块，并执行三轮。用 $C_i^{(r)}$ 表示第 $i$ 块在第 $r$ 轮的计算。一个简化的逐深度缓存模型中，该任务至少需要：
+将 Prompt 分成 C0、C1、C2 三块，并执行三轮。用 $C_i^{(r)}$ 表示第 $i$ 块在第 $r$ 轮的计算。在一个简化的逐深度缓存模型中，该任务至少需要：
 
 1. 本块上一轮的隐状态已经产生。
 2. 本轮所需的更早位置 KV 已经就绪。
@@ -623,11 +579,13 @@ CUDA Graph 同样要匹配稳定的地址和受支持的形状或 bucket。增�
 </tbody>
 </table>
 
-以两路 Attention 为例，可以分别在两个 bank 上计算局部 softmax 统计量，再合并结果。设两路的最大值、指数和与加权 Value 和分别为 (m1,l1,o1) 与 (m2,l2,o2)，令 m=max(m1,m2)，则：
+以两路 Attention 为例，可以分别在两个 bank 上计算局部 Softmax 统计量，再合并结果。设第 $i$ 路的最大值、相对该最大值的指数和、未归一化的 Value 加权和分别为 $m_i$、$l_i$、$o_i$。取 $m=\max(m_1,m_2)$，则：
 
 $$
-l=e^{m_1-m}l_1+e^{m_2-m}l_2,\qquad
-o=\frac{e^{m_1-m}o_1+e^{m_2-m}o_2}{l}.
+\begin{aligned}
+l&=e^{m_1-m}l_1+e^{m_2-m}l_2,\\
+o&=\frac{e^{m_1-m}o_1+e^{m_2-m}o_2}{l}.
+\end{aligned}
 $$
 
 这里 $o_1,o_2$ 是各自相对局部最大值累积的未归一化 Value 和。空 bank 的贡献应置零，避免计算负无穷减负无穷；全部候选均被掩码时的输出需要按模型约定处理。这个合并公式给出一种满足联合归一化的计算方式；可以据此设计分块 kernel，并与直接拼接候选的参考实现对拍。

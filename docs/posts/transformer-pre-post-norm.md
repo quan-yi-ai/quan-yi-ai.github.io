@@ -20,12 +20,12 @@ lastUpdated: false
 
 ## 1. 先看一条残差：Norm 放在哪里？
 
-设输入为 $x$，$F$ 是 Attention 或 FFN，$\mathrm{Norm}$ 在这里指 LayerNorm。一个 Transformer 层通常含 Attention 和 FFN 两个子层，两者分别做残差相加。这里先只看其中一个。
+设输入为 $x$，$F$ 是 Attention 或 FFN，$\mathrm{Norm}$ 在这里指 LayerNorm。一个 Transformer 层通常含 Attention 和 FFN 两个子层，两者各有一条残差连接。这里先只看其中一个。
 
 $$
 \begin{aligned}
-\text{Pre-Norm:}\qquad y &= x + F(\mathrm{Norm}(x)), \\
-\text{Post-Norm:}\qquad y &= \mathrm{Norm}(x+F(x)).
+y_{\mathrm{pre}} &= x + F(\mathrm{Norm}(x)), \\
+y_{\mathrm{post}} &= \mathrm{Norm}(x+F(x)).
 \end{aligned}
 $$
 
@@ -54,7 +54,7 @@ J_{\text{Post}} &= J_{\mathrm{Norm}}(I+J_F).
 \end{aligned}
 $$
 
-这里的 $I$ 是恒等映射；各导数在各自前向计算的输入点求值。Pre-Norm 多层堆叠时，层间反传仍有一条由这些恒等项连起的路径，不必每一层都乘过归一化的雅可比。它不保证梯度总量不变，因为计算分支的梯度也会参与相加。Post-Norm 也不是一定让梯度变小：不同层、不同方向上的梯度变化并不一样。
+这里的 $I$ 是恒等映射。Pre-Norm 的 $J_F$ 在归一化后的输入处求值；Post-Norm 的 $J_{\mathrm{Norm}}$ 则在残差相加后的结果处求值。Pre-Norm 多层堆叠时，层间反传仍有一条由这些恒等项连起的路径，不必每一层都乘过归一化的雅可比。它不保证梯度总量不变，因为计算分支的梯度也会参与相加。Post-Norm 也不是一定让梯度变小：不同层、不同方向上的梯度变化并不一样。
 
 ## 3. 稳定性体现在哪里，和 warmup 有什么关系？
 

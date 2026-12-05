@@ -50,7 +50,7 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 1. <strong>Thinker（Stage 0）</strong>：处理多模态输入和语言生成，产出文本相关表示、隐藏状态或下游条件。
 2. <strong>Talker（Stage 1）</strong>：根据来自 Thinker 的条件自回归地产生 Codec Token 或 Codec Chunk。
-3. <strong>Code2Wav（Stage 2）</strong>：将音频 Codec 表示转换为最终波形，包含对应的声码器与重建链路。
+3. <strong>Code2Wav（Stage 2）</strong>：将音频 Codec 表示转换为最终波形。在该部署中，先由 CFM 相关解码器恢复声学特征，再由声码器生成波形。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 740px">
@@ -128,13 +128,17 @@ vLLM-Omni 复用了部分 vLLM 的运行时思想，但多 Stage 的复杂性要
 
 音频生成很容易被一项指标误导：<strong>首个音频 Chunk 延迟</strong>和<strong>完整波形生成总耗时</strong>不是一回事。
 
-先不计排队、网络和阶段重叠，服务端生成完整音频的耗时可以拆成：
+若只看服务端生成完整音频，并暂时忽略排队、网络和阶段重叠，可以把串行耗时近似写成：
 
 $$
-T_{\text{service}} \approx T_{\text{preprocess}} + T_{\text{thinker}} + T_{\text{talker}} + T_{\text{code2wav}} + T_{\text{handoff}}
+\begin{aligned}
+T_{\text{serial}} &\approx T_{\text{preprocess}}+T_{\text{thinker}} \\
+&\quad +T_{\text{talker}}+T_{\text{code2wav}} \\
+&\quad +T_{\text{handoff}}.
+\end{aligned}
 $$
 
-这是便于定位开销的<strong>串行概念模型</strong>，不代表完整服务耗时的上界。如果 Talker 可以持续输出 Codec Chunk，Code2Wav 又能在下一个 Chunk 到达前处理上一块，两个阶段可以流水化重叠；完整请求的 Critical Path 不再等于各阶段耗时的简单加和。
+这里的 $T_{\text{handoff}}$ 只记阶段间的数据交付开销，已计入某一阶段的时间不要再加一次。这是便于定位开销的<strong>串行概念模型</strong>，不代表完整服务耗时的上界。如果 Talker 可以持续输出 Codec Chunk，Code2Wav 又能在下一个 Chunk 到达前处理上一块，两个阶段可以流水化重叠；完整请求的 Critical Path 不再等于各阶段耗时的简单加和。
 
 ### Talker：Token 依赖与采样效率
 
@@ -142,9 +146,9 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 
 ### Code2Wav：与普通 LLM 不同的计算负载
 
-Code2Wav 包含音频特征恢复、CFM/DiT 或声码器相关步骤；其关键瓶颈可能是小算子的 Launch Overhead、形状变化、迭代步数或内存搬运，而不一定是 Transformer 的 Token Decode 速度。
+这个 Code2Wav 路径里，CFM（Conditional Flow Matching）负责连续生成，DiT 是其中估计速度场的网络，声码器把声学特征变成波形。它们并不是三种互斥的波形生成方案。运行时要分别看 CFM 积分步数、每步算子提交开销，以及声码器和数据搬运；不能用 Talker 的 token 解码速度解释这一阶段。
 
-对 NPU 场景，是否捕获 NPUGraph、Graph Key 是否按 Shape 区分，以及哪些预处理需要保持 Eager，均属于独立的性能与正确性问题。可参考公开 Recipe 对 Stage2 内部 Graph Boundary 的说明；不能因某阶段使用 Graph 就宣称整条语音生成流水线完全由 Graph 捕获。
+对 NPU 场景，是否捕获 NPUGraph、Graph Key 是否按 Shape 区分，以及哪些预处理需要保持 Eager，均属于独立的性能与正确性问题。公开 Recipe 中，Stage 2 只捕获确定性的 CFM DiT 估计器，并按具体形状缓存图；声码器里的随机相位生成与请求状态维护仍在 eager 路径。不能因该阶段使用图，就把整个 Stage 2 或整条流水线都当成已捕获。
 
 ## 五、如何评估优化是否真的有效？
 

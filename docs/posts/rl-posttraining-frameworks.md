@@ -58,7 +58,7 @@ PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Ad
 <tr>
 <td>Old Logprob</td>
 <td>Rollout 或训练侧重算</td>
-<td>构造 PPO Importance Ratio</td>
+<td>构造 PPO 中当前策略与旧策略的概率比</td>
 </tr>
 <tr>
 <td>Reward</td>
@@ -85,33 +85,25 @@ PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Ad
 
 例如 PPO 的重要性采样比例可以写作
 
-
-
 $$
 r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}
 {\pi_{\mathrm{old}}(a_t\mid s_t)}
 $$
 
+式中，$s_t$ 是采样前的状态，$a_t$ 是采到的动作；分子取当前策略给这个动作的概率。在标准 PPO 设定下，生成这批样本的旧策略也是分母所用的策略。例如同一个动作的概率从 0.20 变为 0.24，比值就是 1.2。
 
-
-式中，sₜ 是采样前的状态，aₜ 是采到的动作；分子取当前策略给这个动作的概率，分母取生成它的行为策略概率。
-
-如果 Old Logprob 与实际生成策略版本不一致，训练的数值含义就会发生变化。<strong>策略版本不是单纯的工程元数据，它与目标函数正确性直接相关。</strong>
+在训推分离系统中，采样引擎记录的行为 Logprob 与训练端重算的旧 Logprob 可能不同。如果实现分别保存两者，要明确哪个用于 PPO 比值、是否另外做 rollout correction，不能把它们直接互换。<strong>策略版本不是单纯的工程元数据，它与目标函数正确性直接相关。</strong>
 
 ### GRPO：组内相对奖励替代 Critic 的价值基线
 
 GRPO 针对相同 Prompt 采样多个 Response，并通过组内奖励分布构造相对优势。常见形式可以写为：
-
-
 
 $$
 A_i=\frac{R_i-\mathrm{mean}(R_1,\ldots,R_G)}
 {\mathrm{std}(R_1,\ldots,R_G)+\epsilon}
 $$
 
-
-
-式中，G 是同一 Prompt 的回答数，Rᵢ 是第 i 条回答的奖励，ε 用于避免分母为零。
+式中，$G$ 是同一 Prompt 的回答数，$R_i$ 是第 $i$ 条回答的奖励，$\epsilon$ 用于避免分母为零。
 
 这是便于理解的典型组内归一化形式；实际实现可能使用不同标准化、Clip、KL 和 Token/Sequence 级归一化选项。
 
@@ -165,7 +157,7 @@ $$
 </figure>
 </div>
 
-图中的“一条 Response / Prompt”只是 PPO 的一个采样配置示例，PPO 同样允许每个 Prompt 采多个 Response。Old Logprob 必须对应实际行为策略；训练侧重算需要匹配其版本与语义。Reward 可以来自规则或环境，不要求独立奖励模型；KL、Reference 与组内标准化也由具体配方决定。
+图中的“一条 Response / Prompt”只是 PPO 的一个采样配置示例，PPO 同样允许每个 Prompt 采多个 Response。若训练端重算旧策略概率，仍需明确所用权重版本和推理后端是否与生成时一致。Reward 可以来自规则或环境，不要求独立奖励模型；KL、Reference 与组内标准化也由具体配方决定。
 
 <table align="center">
 <thead>
@@ -188,8 +180,8 @@ $$
 </tr>
 <tr>
 <td>Old Logprob</td>
-<td>对应实际行为策略</td>
-<td>同样须匹配生成策略</td>
+<td>用于新旧概率比；必要时另存行为概率</td>
+<td>同样区分采样侧与训练侧所用概率</td>
 </tr>
 <tr>
 <td>Reference Logprob</td>
@@ -337,7 +329,7 @@ Online 和 on-policy 不是同一条轴。Online 问训练期间是否继续采�
 </figure>
 </div>
 
-扩散或 Flow 模型的生成轨迹由去噪步骤构成。使用策略比值的方法需要明确随机采样过程及其转移概率；采用 ratio-free 重构目标的方法则改变损失与旧模型/EMA 的用途。离线偏好优化消费已收集的优劣样本对，不执行同样的在线奖励采集循环。
+这里先把问题从生成离散 token 换成迭代生成连续样本。对扩散模型，一条轨迹可以由逐步去噪得到；对 Flow 模型，则可沿学习到的速度场逐步积分。使用策略比值的方法需要明确随机采样过程及其转移概率；采用 ratio-free 重构目标的方法则改变损失与旧模型/EMA 的用途。离线偏好优化消费已收集的优劣样本对，不执行同样的在线奖励采集循环。
 
 这些方法可以复用 Prompt 分发、样本交付和参数更新的系统能力，但训练端的时间步抽样、噪声构造、Logprob 或重构损失不同。图中的固定归一化、KL 和 Loss 写法是特定配方的概念表示，算法与具体定义参见 [Flow-GRPO](https://arxiv.org/abs/2505.05470)、[DiffusionNFT](https://arxiv.org/abs/2509.16117) 与 [Diffusion-DPO](https://arxiv.org/abs/2311.12908)。
 

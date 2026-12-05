@@ -33,7 +33,10 @@ $$
 分数很大时，直接取指数可能溢出。稳定的做法是先找整行最大值 *m*，再从每个分数里减去它。相当于给分子和分母都乘以同一个数，所以权重不变：
 
 $$
-m = \max_j s_j, \qquad p_j = \frac{e^{s_j-m}}{\sum_k e^{s_k-m}}
+\begin{aligned}
+m &= \max_j s_j,\\
+p_j &= \frac{e^{s_j-m}}{\sum_k e^{s_k-m}}.
+\end{aligned}
 $$
 
 ### Online Softmax：把找最大值和算分母合成一遍
@@ -45,11 +48,17 @@ $$
 旧的 *D* 还在旧基准下，不能直接和 *D_B* 相加。关键是：对任意一个旧分数，从「减去旧最大值」换成「减去新最大值」，指数都会乘上同一个倍数 *r*。把这个倍数提到求和外面，**只用把旧的指数和乘一次，不用回头重算旧分数**。
 
 $$
-e^{s_j-m_{\mathrm{new}}} = r\,e^{s_j-m_{\mathrm{old}}}, \qquad r = e^{m_{\mathrm{old}}-m_{\mathrm{new}}}
+\begin{aligned}
+r &= e^{m_{\mathrm{old}}-m_{\mathrm{new}}} \\
+e^{s_j-m_{\mathrm{new}}} &= r\,e^{s_j-m_{\mathrm{old}}}
+\end{aligned}
 $$
 
 $$
-D_{\mathrm{new}} = rD_{\mathrm{old}} + D_B, \qquad D_B = \sum_{j\in B} e^{s_j-m_{\mathrm{new}}}
+\begin{aligned}
+D_B &= \sum_{j\in B} e^{s_j-m_{\mathrm{new}}} \\
+D_{\mathrm{new}} &= rD_{\mathrm{old}} + D_B
+\end{aligned}
 $$
 
 如果新块没有刷新最大值，*r* 就是 1，直接加即可。到这里，最大值和分母已经能在同一遍里求完。**如果要输出 Softmax 的每个权重，仍得等最终分母确定，再生成这一行权重。**
@@ -59,10 +68,13 @@ $$
 Attention 最终需要的是各个 Value 的加权和，不需要单独输出这行权重。因为这一行的所有权重共用一个分母 *D*，可以先累加「指数乘 Value」得到分子 *N*，最后只除一次。新块的分子贡献 *N_B* 用新基准来算；旧分子里的指数也都要换基准，所以同样乘 *r*。
 
 $$
-N_B = \sum_{j\in B} e^{s_j-m_{\mathrm{new}}}v_j, \qquad N_{\mathrm{new}} = rN_{\mathrm{old}} + N_B
+\begin{aligned}
+N_B &= \sum_{j\in B} e^{s_j-m_{\mathrm{new}}}v_j \\
+N_{\mathrm{new}} &= rN_{\mathrm{old}} + N_B
+\end{aligned}
 $$
 
-这样每个 Query 只要随块更新最大值、分母 *D* 和分子 *N*。最后一块处理完，输出就是 *N / D*。
+这样每个 Query 只要随块更新最大值、分母 *D* 和分子 *N*。最后一块处理完且至少有一个有效 Key 时，输出就是 *N / D*。若某个块全被 mask，跳过它的贡献，不要直接计算 $-\infty-(-\infty)$；若整行都被 mask，则没有可归一化的权重，输出由算子约定。
 
 ### 手算对照：两种方法都得到同一个结果
 
@@ -91,10 +103,14 @@ FlashAttention 把每一块的打分、指数和加权 Value 接着做，省下�
 
 ### 朴素做法：整行共用一个 scale
 
-量化时，要用有限个整数近似表示原来的数值。这里用对称四位整数举例，只用 −7 到 7。scale 是相邻两个整数反量化后相差的数值。记 *G* 为共享一个 scale 的数据范围，*xᵢ* 是原值，*qᵢ* 是量化后的整数。整行共用一个 scale 时，先用这行的最大绝对值定 scale，让幅度最大的值刚好映射到 7 或 −7；其他值除以 scale 后取最近整数，读回来时再乘回 scale。如果一组全为零，直接令量化后的整数全为零，scale 按实现约定取非零值，避免除以零。
+量化时，要用有限个整数近似表示原来的数值。这里用对称四位整数举例，只用 −7 到 7。scale 是相邻两个整数反量化后相差的数值。记 *G* 为共享一个 scale 的数据范围，*xᵢ* 是原值，*qᵢ* 是量化后的整数。整行共用一个 scale 时，先用这行的最大绝对值定 scale，让幅度最大的值刚好映射到 7 或 −7；其他值除以 scale 后取最近整数，读回来时再乘回 scale。下面的 scale 公式只适用于组内至少有一个非零值；若全为零，直接令量化整数全为零，并按实现约定给 scale 取一个非零值，避免除以零。
 
 $$
-s = \frac{\max_{i \in G}|x_i|}{7}, \qquad q_i = \mathrm{round}(x_i/s), \qquad \hat{x}_i = q_i s
+\begin{aligned}
+s &= \frac{\max_{i \in G}|x_i|}{7} \\
+q_i &= \mathrm{round}(x_i/s) \\
+\hat{x}_i &= q_i s
+\end{aligned}
 $$
 
 ### 分组量化：不必等整行数据到齐
@@ -119,7 +135,10 @@ $$
 用量化后的数据做矩阵乘法（GEMM）时，先看一个输出元素。它是一条点积，可以沿求和的方向拆成几段。以对称量化、激活和权重在求和方向上切在相同位置为例：*g* 是组号，*aₖ*、*wₖ* 是该段的低精度激活和权重。先算每段的点积 *p_g*，分别乘回激活和权重各自的 scale，再加成最终结果 *C*：
 
 $$
-p_g = \sum_{k\in g} a_k w_k, \qquad C = \sum_g p_g\, s_{A,g}\, s_{W,g}
+\begin{aligned}
+p_g &= \sum_{k\in g} a_k w_k \\
+C &= \sum_g p_g\, s_{A,g}\, s_{W,g}
+\end{aligned}
 $$
 
 另举一个点积的例子：两段的低精度点积是 5 和 8，对应的两个 scale 的乘积分别是 ½ 和 2。第一段的贡献是 5 × ½ = 2.5，第二段是 8 × 2 = 16，总和是 18.5。不能先把 5 和 8 加起来再统一乘一个 scale，因为两段的乘数不同。

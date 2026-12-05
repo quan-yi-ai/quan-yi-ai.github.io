@@ -22,7 +22,7 @@ DeepSeek-V4.1-Flash 从这三个位置分别下手。Causal Encoder–Decoder（
 
 ## 1. CED 让 Decoder 在 prefill 时只处理末尾窗口
 
-普通 decoder-only Transformer 的第 $l$ 层从该层隐藏状态生成自己的注意力 KV。为了准备上层 KV，输入 token 得先穿过下层和中间层。若输入远长于输出，这笔计算主要发生在 prefill。
+普通 decoder-only Transformer 的每层从该层的输入隐藏状态投影出自己的注意力 KV。为了得到较深层的 KV，输入 token 必须依次通过此前各层。若输入远长于输出，这笔计算主要发生在 prefill。
 
 V4.1-Flash 把 40 层 backbone 分为前 20 层因果 Encoder 和后 20 层 Decoder。需要生成全局缓存的 Decoder 层，直接从 **Encoder 最后一层**的隐藏状态投影出本层的 KV 条目和压缩系数。这样，prompt 的大部分位置只需完成 Encoder 前向，就能为 Decoder 准备全局 KV。
 
@@ -61,7 +61,7 @@ Decoder 的局部滑窗（SWA）有另外一条依赖。每层局部 KV 仍来�
 
 这张表能解释两类节省：多层共用主 KV 时少存缓存，共用 Top-K 索引时少跑索引器。Reindex 保留第一项节省，也允许不同层对同一组 KV 选择不同位置。三种模式的注意力 Query 和本地 SWA KV 仍由各层计算。
 
-Decoder 另有一层候选裁剪。第一个 Full 层对可见条目打分，还用块内最大分数挑出候选块。举例说，2,048 个块、每块 8 个位置，候选池就有 16,384 个位置。后续 Reindex 层只需在这个池里重新选自己的 Top-K。在候选池大小固定时，后续索引层每个 Query 的打分量有上界，首个 Full 层仍会遍历全体可见候选。[技术报告，第 2.3 节及图 4、图 5](https://arxiv.org/html/2609.19969v1#S2.SS3)
+Decoder 另有一层候选裁剪。第一个 Full 层对可见条目打分，还用块内最大分数挑出候选块。报告的配置是最多 2,048 个块、每块 8 个位置，即候选池最多 16,384 个位置。后续 Reindex 层只在这个候选池里重新打分，再选出供注意力读取的最多 512 个主 KV 条目。<strong>16,384 是候选数上限，不是 Attention 最终读取的条目数。</strong>在候选池大小固定时，后续索引层每个 Query 的打分量有上界，首个 Full 层仍会遍历全体可见候选。[技术报告，第 2.3 节及图 4、图 5](https://arxiv.org/html/2609.19969v1#S2.SS3)
 
 ## 3. SWA Bounded Replay 用短窗口换长期存储
 
@@ -70,27 +70,10 @@ Decoder 另有一层候选裁剪。第一个 Full 层对可见条目打分，还
 Bounded Replay 把回放限制在最近一个窗口，并把窗口之前的 SWA 依赖截断。这样恢复的是近似状态，Encoder 在不同缓存命中边界下算出的后缀状态也可能略有差异。报告描述了两条回放路径。
 
 <table align="center">
-<thead>
-<tr>
-<th>路径</th>
-<th>何时回放</th>
-<th>回放内容</th>
-<th>产物用途</th>
-</tr>
-</thead>
+<thead><tr><th scope="col">路径</th><th scope="col">触发、输入与产物</th></tr></thead>
 <tbody>
-<tr>
-<td>Encoder SWA</td>
-<td>命中全局前缀缓存，但缺少对应 Encoder SWA 状态</td>
-<td>旧前缀末尾的窗口，结合未缓存的新后缀</td>
-<td>用缓存中的旧全局 KV，重建局部状态并计算新后缀</td>
-</tr>
-<tr>
-<td>Decoder SWA</td>
-<td>每次 prefill 准备转入 decode 时</td>
-<td>prompt 最后的窗口，将对应 Encoder 输出送入 Decoder</td>
-<td>生成 decode 要用的 Decoder 局部 KV</td>
-</tr>
+<tr><td>Encoder SWA</td><td><strong>触发：</strong>命中全局前缀缓存，但缺少对应 Encoder SWA 状态<br /><strong>回放内容：</strong>旧前缀末尾的窗口，结合未缓存的新后缀<br /><strong>用途：</strong>用缓存中的旧全局 KV，重建局部状态并计算新后缀</td></tr>
+<tr><td>Decoder SWA</td><td><strong>触发：</strong>每次 prefill 准备转入 decode 时<br /><strong>回放内容：</strong>prompt 最后的窗口，将对应 Encoder 输出送入 Decoder<br /><strong>用途：</strong>生成 decode 要用的 Decoder 局部 KV</td></tr>
 </tbody>
 </table>
 
@@ -125,7 +108,7 @@ Bounded Replay 把回放限制在最近一个窗口，并把窗口之前的 SWA 
 </tbody>
 </table>
 
-以 100 万 token 为例，按 890 字节/token 估算，全局 KV 约为 890 MB（十进制）。这是全局 KV 的量级估算。实际显存预算还要计入设备间切分、局部 KV、分配粒度和其他运行时缓冲。读缓存压缩数字时，先确定比较对象是活跃 HBM 中的全局 KV，还是跨请求保留在 SSD 或主机内存中的持久化前缀。[技术报告，引言与图 2](https://arxiv.org/html/2609.19969v1#S1)
+以 100 万 token 为例，按 890 字节/token 估算，全局 KV 约为 890 MB（十进制）。这是全局 KV 的量级估算。要换算每张卡的预算，还得看全局 KV 怎样在设备之间切分或复制，再计入局部 KV、分配粒度和其他运行时缓冲。读缓存压缩数字时，先确定比较对象是活跃 HBM 中的全局 KV，还是跨请求保留在 SSD 或主机内存中的持久化前缀。[技术报告，引言与图 2](https://arxiv.org/html/2609.19969v1#S1)
 
 ## 5. 从模型结构读到算子接口
 

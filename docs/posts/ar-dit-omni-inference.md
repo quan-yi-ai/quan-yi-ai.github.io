@@ -18,11 +18,11 @@ lastUpdated: false
 
 文本生成往往在已有序列末尾继续写一个 token；典型的图像 DiT 则从一张带噪的潜变量网格出发，每一步都更新这张网格。两者都有先后依赖，但<strong>等待的东西不同</strong>：AR 等上一步生成的内容，DiT 等上一步更新后的潜变量。
 
-AR（Autoregressive，自回归）是生成方式，DiT（Diffusion Transformer）是用 Transformer 做扩散去噪的模型架构。**多模态不是 AR 的反面。** 同一个模型可以理解图像或音频，再以自回归方式生成语音。Qwen3-Omni 正好说明，不能只凭输入输出的模态判断计算路径。
+AR（Autoregressive，自回归）是生成方式；DiT（Diffusion Transformer）是用 Transformer 处理去噪等连续生成步骤的架构。架构不决定训练目标：例如 Stable Diffusion 3 用 Transformer 做 Rectified Flow，推理时逐步更新潜变量，但不能据此把 Flow Matching 当作所有 DiT 的必选项。**多模态也不是 AR 的反面。** 同一个模型可以理解图像或音频，再以自回归方式生成语音。Qwen3-Omni 正好说明，不能只凭输入输出的模态判断计算路径。
 
 ## 1. 对比六个维度：生成一步在做什么？
 
-| 维度 | 典型自回归 Transformer | 典型图像 DiT |
+| 维度 | 自回归模型 | 图像 DiT |
 | --- | --- | --- |
 | 使用场景 | 文本最常见，也可生成语音 codec、图像 token 等离散序列 | 常见于图像、视频等连续信号的生成 |
 | 生成过程 | 根据历史预测下一个 token；常用 KV Cache 避免重算历史状态 | 从噪声潜变量出发，反复预测并更新整张网格 |
@@ -102,7 +102,7 @@ Qwen3-Omni 能理解多种模态，并生成文本和实时语音。语音链路
 
 ## 参考资料
 
-- [Transformer 原论文：因果掩码](https://proceedings.neurips.cc/paper/7181-attention-is-all-you-need.pdf) · [DiT 原论文](https://openaccess.thecvf.com/content/ICCV2023/html/Peebles_Scalable_Diffusion_Models_with_Transformers_ICCV_2023_paper.html)
+- [Transformer 原论文：因果掩码](https://proceedings.neurips.cc/paper/7181-attention-is-all-you-need.pdf) · [DiT 原论文](https://openaccess.thecvf.com/content/ICCV2023/html/Peebles_Scalable_Diffusion_Models_with_Transformers_ICCV_2023_paper.html) · [Stable Diffusion 3：Rectified Flow Transformer](https://arxiv.org/abs/2403.03206)
 - [vLLM-Omni 扩散并行：序列并行](https://docs.vllm.ai/projects/vllm-omni/en/latest/user_guide/diffusion/parallelism/sequence_parallel/) · [CFG 并行](https://docs.vllm.ai/projects/vllm-omni/en/latest/user_guide/diffusion/parallelism/cfg_parallel/) · [扩散并行配置源码](https://github.com/vllm-project/vllm-omni/blob/06a28821a7f72bdb436c3df656b10f67fded0846/vllm_omni/diffusion/data.py#L260-L468)
 - [SVDQuant：扩散模型低比特量化](https://proceedings.iclr.cc/paper_files/paper/2025/hash/f34f0630c33be15b8c89426bb8056798-Abstract-Conference.html) · [TeaCache：跨去噪步缓存的示例](https://openaccess.thecvf.com/content/CVPR2025/papers/Liu_Timestep_Embedding_Tells_Its_Time_to_Cache_for_Video_Diffusion_CVPR_2025_paper.pdf)
 - [Qwen3-Omni 技术报告](https://arxiv.org/abs/2509.17765) · [vLLM-Omni 三阶段配置](https://github.com/vllm-project/vllm-omni/blob/7e33b86057c3de494c76fabc38f249844efe939b/vllm_omni/model_executor/models/qwen3_omni/pipeline.py#L36-L95) · [语音推理性能优化说明](https://github.com/vllm-project/vllm-omni/blob/7e33b86057c3de494c76fabc38f249844efe939b/docs/design/qwen3_omni_tts_performance_optimization.md) · [异步输出物化设计](https://github.com/vllm-project/vllm-omni/blob/7e33b86057c3de494c76fabc38f249844efe939b/docs/design/feature/omni_async_output_materialization.md) · [阶段副本部署示例](https://github.com/vllm-project/vllm-omni/blob/7e33b86057c3de494c76fabc38f249844efe939b/examples/online_serving/qwen3_omni/README.md#L70-L120)

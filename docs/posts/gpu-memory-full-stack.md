@@ -317,7 +317,7 @@ cu_mem_set_access(*ptr, allocation_size, device);
 
 ```cpp
 if (metadata.enable_cpu_backup)  cpu_backuper::offload(ptr, raw_size, cpu_backup); // D2H 拷贝
-else if (enable_disk_backup)     disk_backend_.offload(...);
+else if (metadata.enable_disk_backup) disk_backend_.offload(...);
 cuMemUnmap((CUdeviceptr)ptr, allocation_size);  // 解除映射
 cuMemRelease(allocHandle);                        // 归还物理显存 → 设备显存占用可下降
 metadata.state = PAUSED;
@@ -326,7 +326,7 @@ metadata.state = PAUSED;
 关键点：
 - <strong>只 Unmap + Release 物理句柄，没动虚拟地址</strong>。那段 VA 仍被本进程保留着，别的分配不会占用它——这正是 resume 能映射回原地址的前提。
 - 物理显存<strong>真的还给了驱动</strong>，`nvidia-smi` 能看到下降（区别在于：`empty_cache()` 也能向驱动归还显存，但只能释放已经空闲且可回收的缓存；TMS 可暂时解除受管存活存储的物理映射）。
-- 默认 `enable_cpu_backup=False` 时，pause <strong>直接丢弃数据</strong>。对本轮已结束且缓存索引同时失效的 KV cache，可以丢弃并在后续请求中重建；仍在继续的请求若依赖这些历史 KV，则不能直接丢弃；对权重则需开启 CPU backup，或在 resume 后通过 `update_weights` 重新写入。
+- 未启用 CPU 或磁盘备份时，pause <strong>直接丢弃数据</strong>。对本轮已结束且缓存索引同时失效的 KV cache，可以丢弃并在后续请求中重建；仍在继续的请求若依赖这些历史 KV，则不能直接丢弃；对权重则需开启 CPU backup，或在 resume 后通过 `update_weights` 重新写入。
 
 ### 3.4 resume：物理是全新的，地址是旧的
 `TorchMemorySaver::resume(tag)` 对 PAUSED 的分配：
@@ -340,6 +340,7 @@ if (enable_cpu_backup) {
     cpu_backuper::onload(ptr, raw_size, device, cpu_backup);   // H2D 拷回
     if (!retain_cpu_backup) cpu_backuper::release(cpu_backup); // 默认释放 CPU 备份
 }
+// 若启用磁盘备份，则从文件读回；细节见 3.6。
 metadata.state = ACTIVE;
 metadata.allocHandle = newAllocHandle;  // 句柄换了，但 ptr 没换
 ```
@@ -386,10 +387,11 @@ assert weights[0].item() == 42
 
 ### 3.7 free 与 pause 的区别
 ```text
-pause: cuMemUnmap + cuMemRelease               ；保留 VA；metadata 保留（PAUSED）
-free : cuMemUnmap + cuMemRelease + cuMemAddressFree；归还 VA；metadata 删除
+pause        : Unmap + Release；保留 VA 与元数据，状态变为 PAUSED
+free(ACTIVE) : Unmap + Release，再归还 VA
+free(PAUSED) : 已无物理映射，只归还 VA
 ```
-free 还会 `cudaDeviceSynchronize` 并释放 CPU/disk backup。即 free 是「彻底销毁」，pause 是「挂起」。
+两条 free 路径都会删除元数据、同步设备并释放相应备份。与 pause 不同，free 后这段地址不再为原 Tensor 保留。
 
 ### 3.8 两个常见陷阱
 - <strong>expandable_segments 冲突</strong>：若设置了 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`，
@@ -437,7 +439,7 @@ TMS 是第三方库，CUDA VMM 才是 NVIDIA 提供的底层接口。`LD_PRELOAD
 
 > 这一层是「显存 pause/resume」真正落地的环节：推理引擎将其封装为对外的
 > `release/resume_memory_occupation`（SGLang）或 `sleep/wake_up`（vLLM）。
-> 两条路线机制同源（都是 CUDA VMM + MemPool），上层封装、备份策略和兼容性处理分别实现，不能把其中一个库的行为直接当作另一个库的契约。
+> 两条路线机制同源（都基于 CUDA VMM），上层封装、备份策略和兼容性处理分别实现，不能把其中一个库的行为直接当作另一个库的契约。
 
 ### 4.0 两条路线概览
 

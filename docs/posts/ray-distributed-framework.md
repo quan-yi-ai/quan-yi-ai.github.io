@@ -80,7 +80,7 @@ ref_b = consume.remote(ref_a)
 print(ray.get(ref_b))  # 6
 ```
 
-顶层传入的 `ObjectRef` 可以建立执行依赖，消费者无需先在 Driver 上获取生产者的数据。Ray 会在依赖就绪后安排执行。在需要逐步获取完成结果时，`ray.wait(refs, num_returns=1)` 返回就绪与未就绪的 <strong>引用列表</strong>，不是直接返回数据对象。
+上例把 `ref_a` 作为顶层参数传给 `consume`。Ray 等数据可用后才运行消费者，`consume` 收到的是列表 `[1, 2, 3]`，Driver 不必先取回它。如果改成传 `[ref_a]`，列表里的引用不会被自动解包；消费者会收到包含 ObjectRef 的列表。在需要逐步收结果时，`ray.wait(refs, num_returns=1)` 返回就绪、未就绪两组引用，不直接返回对象值。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
@@ -89,7 +89,7 @@ print(ray.get(ref_b))  # 6
 </figure>
 </div>
 
-动态任务图既可以描述对象依赖，也可以记录任务调用关系和 Actor 状态顺序。三类边应分开理解：
+为了读懂上面的例子，可以画一张逻辑图来区分三类关系。它们不是三种可互换的调度依赖：例如对象未就绪会阻止顶层消费者运行，但提交另一个调用不代表需要等它执行完。
 
 <table align="center">
 <thead>
@@ -170,10 +170,7 @@ Head 节点提供关键控制服务，但 Ray 的调度涉及节点级资源管�
 
 实际阅读任务调度时，更值得依次考虑：<strong>资源够不够、ObjectRef 依赖是否就绪、数据在哪个节点、Actor 是否有明确的放置约束</strong>。CPU/GPU 资源规格、Placement Group 和节点可用性都可能影响调度结果。
 
-Ray 对资源的分配和执行地点的决定，不等于它同时负责业务框架内部的 GPU Kernel 或 NCCL 数据传输。
-
-
-任务放在哪和结果放在哪是两回事。接下来沿 `produce → consume` 看对象的生命周期，以及节点失败会影响哪一环。
+Ray 决定任务可以在哪个节点运行，框架里的 GPU kernel 和 NCCL 传输则由模型执行方负责。任务放在哪和结果放在哪也是两回事：沿上文的 `produce → consume`，接着看对象为什么会保留，以及故障后哪些状态能找回。
 
 ## 三、对象生命周期与故障恢复
 
@@ -247,28 +244,28 @@ Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。
 </tr>
 <tr>
 <td>请求 GPU 后始终 Pending</td>
-<td>Cluster 资源、Placement Group</td>
+<td>集群资源、放置组</td>
 <td>资源总量及放置约束</td>
 </tr>
 <tr>
 <td>Actor 创建或运行失败</td>
-<td>Actors + Logs</td>
+<td>Actor 日志</td>
 <td>Actor 异常栈、模型加载与环境</td>
 </tr>
 <tr>
 <td>推理吞吐低，GPU 利用率低</td>
-<td>Metrics + 业务指标</td>
+<td>系统与业务指标</td>
 <td>负载、等待、并行策略及内核</td>
 </tr>
 <tr>
 <td>跨节点 GPU 通信失败</td>
-<td>Logs、节点网络状态</td>
+<td>日志与节点网络状态</td>
 <td>NCCL、网络设备和端口</td>
 </tr>
 <tr>
 <td>Ray 控制服务异常</td>
 <td>Ray 系统日志</td>
-<td>GCS、Dashboard / Agent 与节点服务</td>
+<td>GCS、Dashboard Agent、节点服务</td>
 </tr>
 </tbody>
 </table>
@@ -287,14 +284,7 @@ Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。
 
 类似地，Ray 的 Object Store 与专门的样本数据管理、KV/模型权重传输也不是可以互相替代的工具。
 
-可以用四个问题划定职责：
-
-1. <strong>算力资源在哪里？</strong> Ray 等运行时负责节点/Worker 管理与资源放置。
-2. <strong>计算怎么执行？</strong> 训练或推理框架负责模型计算与具体的并行实现。
-3. <strong>数据存在哪里？</strong> 对象存储、样本存储和模型参数存储各有所有权。
-4. <strong>业务什么时候能消费数据？</strong> 这属于算法、数据就绪与上层调度语义。
-
-如果明确了这几条边界，就更容易判断究竟是调度开销、对象传输、GPU 通信还是训练/推理算法造成的性能问题。
+沿着一批样本看这条链路：生成任务先获得 GPU，产出的样本再传给后续任务，训练端最后判断是否可以消费。三个阶段即使都通过 Ray 提交，资源放置、数据传递和样本消费仍是不同的责任。
 
 ### 用一批 rollout 样本看三条边界
 

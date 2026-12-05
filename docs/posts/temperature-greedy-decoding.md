@@ -57,7 +57,7 @@ $T$ 越小，概率越集中在高分候选上。以 logits 为 2、1、0 的三
 </tbody>
 </table>
 
-A 对应的 8 行可以逐位相同。B 的行没有参与 A 的点积，改变的是整次矩阵乘法的形状。首个生成 token 通常从 prefill 末尾取 logits，因此 prefill 阶段的数值差异就可能影响首个 token。
+即使 A 的 8 行输入逐位相同，投影结果也可能不同。B 的行不会参与 A 的点积，但加入 B 后，整次矩阵乘法的形状发生了变化。首个生成 token 通常从 prefill 末尾取 logits，因此 prefill 阶段的数值差异就可能影响首个 token。
 
 ### 为什么矩阵形状会影响 A 的点积？
 
@@ -107,7 +107,7 @@ print(a + (b + c))  # 0.0
 
 ## 4. 怎样验证与复现？
 
-固定模型权重、输入 token IDs、解码参数和推理后端。先让目标请求单独重复运行，再让它与不同数量的请求一起运行。在两次输出首次不同的位置，用**同一段前缀**比较 logits、前两名的分数差和实际 batch 形状。只比较最终文本，很难定位差异来自哪里。
+固定模型权重、输入 token IDs、解码参数和推理后端。先让目标请求单独重复运行，再让它与不同数量的请求一起运行。在两次输出首次不同的位置，用**同一段前缀**比较 logits、前两名的分数差和实际 batch 形状。若在固定 batch 中也有差异，就不能只归因于动态批处理；还要检查后端是否使用非确定性算子、是否存在并列得分。只比较最终文本，很难定位差异来自哪里。
 
 **Batch Invariance** 要求同一请求的计算结果在支持的 batch 变化下保持一致。[Thinking Machines Lab 的实验](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)用同一 prompt 做了 1,000 次 `temperature=0` 生成，普通路径得到 80 种输出，启用其 batch-invariant kernels 后得到 1 种。这是该实验配置的结果。复现时可对照当前版本支持的后端和配置。
 

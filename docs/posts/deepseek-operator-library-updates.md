@@ -16,7 +16,7 @@ tags: [operators, hardware-communication]
   <p class="asb-story-subtitle"><strong>按组件拆解算子、通信与运行边界。</strong></p>
 </div>
 
-2026 年 11 月 26—27 日，DeepSeek 的多个算子库集中合入更新。先看 DeepGEMM 怎样调整 MoE 的融合与调度，再看 FlashMLA 的稀疏注意力融合，最后区分 DeepEP 的传输和 DeepSelect 的 Top-K 选择。正文按库列出对应的合入提交，并区分 CUDA 与 Ascend 的变化。
+2026 年 11 月 26—27 日，DeepSeek 的多个算子库集中合入更新。先看 DeepGEMM 怎样调整 MoE 的融合与调度，再看 FlashMLA 的稀疏注意力融合，最后区分 DeepEP 的传输和 DeepSelect 的 Top-K 选择。正文先给重点与固定提交，再按组件解释改动。每条性能相关描述都要区分 CUDA 与 Ascend，以及源码中的变化与实际测出来的收益。
 
 ## 一、最值得读的三条变化
 
@@ -29,101 +29,18 @@ tags: [operators, hardware-communication]
 下表日期按 GitHub 的 UTC 合入时间记录。阅读以固定提交为基线，避免后续主分支变化混入本次讨论。
 
 <table align="center">
-<thead>
-<tr>
-<th>库 / PR</th>
-<th>官方更新标题</th>
-<th>合入日期</th>
-<th>合入提交</th>
-</tr>
-</thead>
+<thead><tr><th scope="col">库 / PR</th><th scope="col">更新标题与合入记录</th></tr></thead>
 <tbody>
-<tr>
-<td>
-
-[DeepGEMM](https://github.com/deepseek-ai/DeepGEMM/pull/525)
-
-</td>
-<td>Public release 26/11/26</td>
-<td>2026-11-26</td>
-<td>
-
-`09e7d8e7edfb`
-
-</td>
-</tr>
-<tr>
-<td>
-
-[DeepGEMM-Ascend](https://github.com/deepseek-ai/DeepGEMM-Ascend/pull/35)
-
-</td>
-<td>Public Release 2026/11</td>
-<td>2026-11-26</td>
-<td>
-
-`fd5d22d85e17`
-
-</td>
-</tr>
-<tr>
-<td>
-
-[DeepEP](https://github.com/deepseek-ai/DeepEP/pull/841)
-
-</td>
-<td>DeepEP V2.6</td>
-<td>2026-11-27</td>
-<td>
-
-`091d50833086`
-
-</td>
-</tr>
-<tr>
-<td>
-
-[DeepEP-Ascend](https://github.com/deepseek-ai/DeepEP-Ascend/pull/32)
-
-</td>
-<td>DeepEP-Ascend V1.1</td>
-<td>2026-11-27</td>
-<td>
-
-`f5ea3045ba7f`
-
-</td>
-</tr>
-<tr>
-<td>
-
-[FlashMLA](https://github.com/deepseek-ai/FlashMLA/pull/255)
-
-</td>
-<td>Add Fused Kernel and head128 Support for Ascend, and Optimize the Ascend Sparse Kernels</td>
-<td>2026-11-26</td>
-<td>
-
-`fd9baddd0982`
-
-</td>
-</tr>
-<tr>
-<td>
-
-[DeepSelect](https://github.com/deepseek-ai/DeepSelect/pull/37)
-
-</td>
-<td>Add FP32 TopK Kernel for Ascend</td>
-<td>2026-11-26</td>
-<td>
-
-`e90f113014a2`
-
-</td>
-</tr>
+<tr><td><a href="https://github.com/deepseek-ai/DeepGEMM/pull/525">DeepGEMM</a></td><td>Public release 26/11/26<br />2026-11-26 · <code>09e7d8e7edfb</code></td></tr>
+<tr><td><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/pull/35">DeepGEMM-Ascend</a></td><td>Public Release 2026/11<br />2026-11-26 · <code>fd5d22d85e17</code></td></tr>
+<tr><td><a href="https://github.com/deepseek-ai/DeepEP/pull/841">DeepEP</a></td><td>DeepEP V2.6<br />2026-11-27 · <code>091d50833086</code></td></tr>
+<tr><td><a href="https://github.com/deepseek-ai/DeepEP-Ascend/pull/32">DeepEP-Ascend</a></td><td>DeepEP-Ascend V1.1<br />2026-11-27 · <code>f5ea3045ba7f</code></td></tr>
+<tr><td><a href="https://github.com/deepseek-ai/FlashMLA/pull/255">FlashMLA</a></td><td>Add Fused Kernel and head128 Support for Ascend, and Optimize the Ascend Sparse Kernels<br />2026-11-26 · <code>fd9baddd0982</code></td></tr>
+<tr><td><a href="https://github.com/deepseek-ai/DeepSelect/pull/37">DeepSelect</a></td><td>Add FP32 TopK Kernel for Ascend<br />2026-11-26 · <code>e90f113014a2</code></td></tr>
 </tbody>
 </table>
+
+## 三、逐库拆解：融合、通信与 Top-K
 
 ### DeepGEMM：融合范围与执行调度都在变化
 
@@ -137,7 +54,7 @@ tags: [operators, hardware-communication]
 - 补齐 async global proxy fence 与尾任务排空；mHC split barrier 移除对 `%gridid` 的依赖，处理 CUDA Graph replay 安全性。
 - Mega MoE 推理接口改为 `*_inference`，旧接口通过 compat 保留；`mega_mhc` 仅支持 Shifted mode。
 
-沿 Mega MoE 主路径看，带 RMSNorm 的 combine 扩大了单个入口处理的范围；批量拉取和写回修改影响执行路径；fence 和尾任务排空则关系到数据何时可见、何时可以结束任务。比较性能时需要分别固定输出配置和同步条件。
+沿 Mega MoE 主路径看，带 RMSNorm 的 combine 扩大了单个入口处理的范围；批量拉取和写回修改影响执行路径；fence 和尾任务排空则关系到数据何时可见、何时可以结束任务。比较性能时需要固定输出配置和同步条件，不把多做或少做的工作算成 kernel 本身的加速。
 
 ### DeepGEMM-Ascend：相似目标下的另一套实现
 
@@ -230,7 +147,9 @@ tags: [operators, hardware-communication]
 
 [PR #37](https://github.com/deepseek-ai/DeepSelect/pull/37) 为 Ascend 增加 FP32 Top-K。FP32 输入支持返回 int32 或 int64 索引，可按结果值降序排列；BF16 输入只支持 int32 索引，不支持按值排序。两种排序选项及返回值约束见[固定提交的接口说明](https://github.com/deepseek-ai/DeepSelect/blob/e90f113014a2/README.md)。性能仍需按输入宽度与 K 单独验证。
 
-## 三、接下来怎么读源码
+<span id="三、接下来怎么读源码" aria-hidden="true"></span>
+
+## 四、接下来怎么读源码
 
 <table align="center">
 <thead>

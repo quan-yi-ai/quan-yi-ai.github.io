@@ -18,21 +18,17 @@ tags: [operators, training]
 
 用同一份权重和同一组 token 对照训练引擎与推理引擎。如果第 K 名和第 K+1 名的专家得分接近，微小的数值差异就可能让选中的专家换一个，随后影响模型输出和 logprob。等差异传到策略损失，再反查是哪一个 token 开始走错路由，就难得多。
 
-[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注算子在训推两端的一致性。本文先明确要比较的路由分数、选中专家与组合权重，再用重跑、批次布局变更、参考实现和跨引擎对照逐层定位差异。具体实现范围以对应仓库版本为准。
+[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注算子在训推两端的一致性。本文先明确要比较的路由分数、选中专家与组合权重，再用重跑、批次布局变更、参考实现和跨引擎对照逐层定位差异。以 [PR #481](https://github.com/RL-Align/RL-Kernel/pull/481) 为例，验证工具和跨引擎记录的比较能力已合入；该 PR 的验证记录明确标注正式 L3b 证据待补，不能把工具合入等同于生产训推对拍已经通过。
 
 ## 一、MoE Router 为什么是敏感节点？
 
 典型 MoE 层首先依据 Router Score 为每个 Token 选择 Top-K Expert，再执行 Expert FFN 并组合输出。
 
-设 Router Logits 为 $z_e$，则某些配置会先计算
-
-
+以使用 Softmax 的配置为例。设 $z_e$ 是专家 $e$ 的路由 logit，分母对候选专家求和：
 
 $$
 p_e=\frac{\exp(z_e)}{\sum_j\exp(z_j)}
 $$
-
-
 
 再选择 Top-K Expert。具体模型还可能使用 Sigmoid、Group-Limited Routing、Bias 等不同变体，因此不能把 Softmax Top-K 视为所有 MoE 的统一公式。
 
@@ -83,7 +79,7 @@ $$
 <tr>
 <td>Expert Combine</td>
 <td>Weighted Sum、累加次序</td>
-<td>输出与梯度差异</td>
+<td>组合后的输出可能不同，差异也可能传到梯度</td>
 </tr>
 <tr>
 <td>框架语义</td>
@@ -124,7 +120,7 @@ L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果
 
 ### L3b：训练与推理引擎对照
 
-在参数、输入、Router 配置与数据布局对齐后，逐层比较 Megatron 与 vLLM 等引擎的结果。应从首个发生分歧的层、Token、Expert 和算子阶段定位，而不只报告最终 Loss 的相对误差。
+在参数、输入、Router 配置与数据布局对齐后，再逐层比较训练与推理引擎的记录。比如一侧来自 Megatron，另一侧来自推理或 Rollout 后端；比较逻辑不替代对实际后端的接入和采集验证。应从首个发生分歧的层、Token、Expert 和算子阶段定位，而不只报告最终 Loss 的相对误差。
 
 最终输出差异只能说明执行结果不同，不能定位差异最早出现的层或解释原因。<strong>首差分定位</strong>有助于确定最早在哪一层改变了路由选择。
 

@@ -38,8 +38,8 @@ lastUpdated: false
 
 | 指标 | 衡量什么 | 读数时要注意什么 |
 | --- | --- | --- |
-| TTFT（Time to First Token） | 从发出请求到收到第一个输出 token 的时间 | 客户端口径通常包括排队、网络与服务端处理，不是纯 Prefill 算子时间 |
-| TPOT（Time per Output Token） | 去掉第一个输出 token 后，其余输出平均每个 token 用多久 | 单位通常是 ms/token；它是延迟，不是显存或链路带宽，也不是服务端总吞吐 |
+| TTFT | 发出请求到收到第一个输出 token 的时间（Time to First Token） | 客户端计时包含排队、网络与服务端处理，不是纯 Prefill 时间 |
+| TPOT | 首 token 之后平均每个输出 token 用多久（Time per Output Token） | 单位通常是 ms/token；这是延迟，不是带宽或服务吞吐 |
 
 例如客户端在 **0.3 秒**收到首 token，**1.1 秒**收到第 9 个也是最后一个 token。剩下 8 个 token 合计用了 0.8 秒，平均 TPOT 是 **100 ms/token**。只有一个输出 token 时，没有其后的间隔，不能用这个算法算 TPOT。平均值也可能掩盖个别停顿，所以关心流式体验时，还可以看相邻输出之间的延迟分布。
 
@@ -100,7 +100,9 @@ RadixAttention 的前缀缓存可以用压缩前缀树来理解。树里可以�
 - **淘汰决定腾哪段 KV。** 以 SGLang 的普通 RadixCache 配置 LRU（最近最少使用）为例，空间不足时，从没有被活跃请求引用、且没有子节点的候选里，先淘汰最久未访问的叶节点。比如两条缓存分支共用一段系统提示词，先删掉一个旧后缀，并不会删掉另一条分支还依赖的公共前缀。等最后一个子节点也删掉，公共前缀本身又没有活跃引用，才可能成为新的淘汰候选，甚至在同一轮继续被淘汰。
 - **调度决定哪个等待请求先算。** SGLang 可选 LPM（Longest Prefix Match，最长前缀匹配）。简单看，若本轮两个请求只能先放进一个，A 先到但没有命中，B 后到但命中了一大段已缓存的前缀，按 LPM 排序有可能先处理 B，省下这次 Prefill 的一部分计算。这里比较的是**每条请求能命中已有缓存多少 token**，不是光看排队请求彼此像不像。实际入批还受预算、等待队列和实现里的排序限制；LPM 不是所有部署的默认行为，也不保证每轮都让命中最长的请求先跑。按 FCFS（先到先服务）排队时，请求获准执行后照样可以复用已命中的前缀。
 
-## 5. 回到那条长 prompt：三种「复用」别混在一起
+<span id="_5-回到那条长-prompt-三种「复用」别混在一起" aria-hidden="true"></span>
+
+## 5. 回到那条长 prompt：三件事别混在一起
 
 - **一条请求往后生成**：读历史 KV，只为新位置写 KV。
 - **另一条请求来了**：查共同前缀，能命中就少算一段 Prefill。
@@ -114,5 +116,4 @@ RadixAttention 的前缀缓存可以用压缩前缀树来理解。树里可以�
 - [PagedAttention 论文](https://arxiv.org/abs/2309.06180) · [vLLM 前缀缓存设计](https://docs.vllm.ai/en/latest/design/prefix_caching/) · [vLLM 分离式 Prefill](https://docs.vllm.ai/en/latest/features/disagg_prefill/)
 - [vLLM 缓存块大小的后端解析](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/platforms/interface.py#L797-L829) · [混合 KV 布局的匹配粒度](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/v1/core/kv_cache_utils.py#L824-L905)
 - [SGLang 论文：RadixAttention](https://arxiv.org/abs/2312.07104) · [SGLang RadixCache 匹配与页对齐源码](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/mem_cache/radix_cache.py#L408-L461) · [SGLang Decode 侧可选前缀复用](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/disaggregation/decode.py#L1833-L1850)
-
 - [SGLang 普通 RadixCache 的叶节点淘汰](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/mem_cache/radix_cache.py#L596-L624) · [SGLang LPM 排序](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/managers/schedule_policy.py#L807-L817)

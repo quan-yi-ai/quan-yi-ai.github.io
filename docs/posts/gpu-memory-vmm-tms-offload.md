@@ -29,11 +29,11 @@ tags: [hardware-communication, training]
 
 这里需要区分：
 
-1. <strong>必须持久保存的状态</strong>：模型参数、FP32 Master Weights、Adam 的动量和二阶矩等。
+1. <strong>跨训推切换必须保留的状态</strong>：模型参数、FP32 Master Weights、Adam 的动量和二阶矩等。
 2. <strong>适当训练边界可丢弃的状态</strong>：已经完成消费的 Gradient Buffer 与可重新计算的部分临时工作区。
 3. <strong>必须清除引用才能释放的状态</strong>：某些持有 Autograd Graph 引用的 Cache、Dispatcher Buffer 或延迟释放对象。
 
-并非所有这三类内存都应使用同一套备份策略。
+先判断一份数据是否必须保留旧值，再处理持有它的引用；缓存清理属于释放手段，不等同于备份策略。下面分别比较 TMS 和训练框架如何做这两个决定。
 
 <span id="一、先确定卸载需要保留什么" aria-hidden="true"></span>
 
@@ -156,7 +156,6 @@ saved_size = flat_param_buffer.untyped_storage().nbytes()
 ### Pinned Memory 与同步代价
 
 Pinned Host Memory 可在适用的设备和数据路径上改善 H2D/D2H 传输行为，但它有主机内存占用与锁页成本；`non_blocking=True` 的调用语义也不等于数据已经抵达 GPU。必须通过事件或合适的同步机制确保后续计算不会使用未完成的拷贝。
-
 
 ### CPU View 如何参与权重同步
 
@@ -328,7 +327,7 @@ Pinned backup 的持久复用可减少反复分配和锁页成本，也会长期
 
 ## 七、把机制与训练语义接起来
 
-PyTorch Caching Allocator 主要解决分配效率和缓存复用；CUDA VMM 使虚拟地址与物理资源的映射能够被更细粒度地控制；TMS 探索使用这一能力实现地址稳定的 Pause/Resume；Selective Offload 则在应用层明确哪些训练状态值得备份、哪些可以重建。
+PyTorch Caching Allocator 主要解决分配效率和缓存复用；CUDA VMM 使虚拟地址与物理资源的映射能够被更细粒度地控制；TMS 用这一能力实现受管分配的暂停和恢复，同时维持虚拟地址；Selective Offload 则在应用层明确哪些训练状态值得备份、哪些可以重建。
 
 回到开头的问题：参数和优化器历史需要保留；已经消费的梯度可以重建，但要等本轮更新结束、没有在途读写并核对共享存储之后，才可以释放。需要回看底层映射与引擎接口时，可参阅[RL 训推共卡的显存复用机制](./gpu-memory-full-stack.md)。
 

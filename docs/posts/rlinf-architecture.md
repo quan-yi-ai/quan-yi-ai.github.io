@@ -88,8 +88,8 @@ Hydra YAML、`rlinf/config.py`
 
 - <strong>COLLOCATED</strong>：不同阶段可以复用相同 GPU，在显存管理和执行切换上承担额外约束。
 - <strong>DISAGGREGATED</strong>：训练和 Rollout 可分离部署，便于独立扩展，但需要处理数据传输与参数同步。
-- <strong>HYBRID</strong>：结合计算与环境硬件的异构部署，尤其适用于部分具身任务。
-- <strong>AUTO</strong>：由相应的动态调度策略决定资源放置，具体可用性依赖版本和配置。
+- <strong>HYBRID</strong>：允许不同组件使用部分重叠的设备集合；环境 Worker 的异构放置是另一个维度，不由这个名称直接决定。
+- <strong>AUTO</strong>：支持该模式的任务按配置推导放置与后续调度；不是任意资源组合的自动兜底。不同任务不一定开放同一组模式。
 
 这些名称代表部署策略，而不是“哪个一定更快”的结论。比较它们需要测量 Rollout 等待、模型切换、通信与 GPU 利用率。
 
@@ -97,7 +97,7 @@ Hydra YAML、`rlinf/config.py`
 
 一个 Worker 可以代表 FSDP Rank、Rollout Engine、Env 实例或 Reward 计算单元。WorkerGroup 管理同类 Worker 的创建、初始化、执行与停止，常见生命周期可以概括为：
 
-`create_group()` → `launch()` → 计算 Rank Placement → 创建远程 Worker → `init_worker()` → 任务执行 → `stop()`。
+`create_group()` → `launch()`（计算放置并创建远程 Worker）→ Runner 初始化角色 → 执行任务 → 释放资源。这里描述分工，不把初始化和销毁当成适用于所有 Runner 的公共方法名。
 
 这条抽象解决的是<strong>分布式计算实体如何被管理</strong>，而不是一个 Trajectory 应包含哪些字段。
 
@@ -105,7 +105,7 @@ Hydra YAML、`rlinf/config.py`
 
 在 RL Pipeline 中，Rollout 可能逐条产生轨迹，Reward 可能异步打分，而 Actor 则需要按 Batch 或 Microbatch 消费数据。如果各 Worker 全部采用相互直接调用，就会把业务依赖和通信拓扑紧密绑定。
 
-RLinf 的 `Channel` 提供数据写入、读取和路由等机制，可以管理 Producer / Consumer 关系，并按配置处理异步读写和背压（Backpressure）。具体 API 与行为参见 [Channel 源码](https://github.com/RLinf/RLinf/blob/main/rlinf/scheduler/channel/channel.py)。
+RLinf 的 `Channel` 提供数据写入、读取和路由等机制，通过 Key 路由生产与消费，并可配置异步操作或队列容量。默认 `maxsize=0` 表示不设队列长度上限；需要限制积压时，不能只假定 Channel 自带有界背压。具体 API 与行为参见 [Channel 源码](https://github.com/RLinf/RLinf/blob/main/rlinf/scheduler/channel/channel.py)。
 
 <strong>重要的是，Channel 解耦了进程通信，但并没有消除数据契约。</strong> Rollout 产生的 trajectory、token masks、logprobs、reward、group mapping 必须与 Actor / 算法实现的输入 Schema 一致，否则即使通信成功也可能得到错误的 Loss。
 
@@ -125,7 +125,7 @@ Channel 也不等于一个完整的模型权重同步系统；模型参数由 Hy
 
 多轮 Agent 训练不是简单地把一个 Prompt 的 Response 长度延长。一个模型可能生成 Tool Call，环境返回观察结果，模型再继续生成，直到满足终止条件。轨迹的 Turn 数和 Token 长度都是动态的。
 
-AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 Group 关系。对这种可变形状的 Batch，动态 Packing 与 Loss Mask 直接影响训练正确性。对应的阅读对象包括 Agent Runner、Agent Loop 与 MA 系列 Actor Worker；具体路径与行为应按所使用的版本核对。
+AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 Group 关系。对这种可变形状的 Batch，动态 Packing 与 Loss Mask 直接影响训练正确性。可从 [Search-R1 训练入口](https://github.com/RLinf/RLinf/blob/a2d25716dbe1237535b666e80de29bc31c59516e/examples/agent/searchr1/train.py) 开始：先看搜索工具如何作为独立 Worker 启动，再看同步和异步配置如何选择 Runner。该快照里，异步路径另外启动 Rollout Buffer Worker 来管理数据加载和准入额度。
 
 ### Embodied：环境成为独立执行单元
 

@@ -100,16 +100,14 @@ tags: [hardware-communication, training]
 下表只看所列策略本身带来的变化，SP 一行以 Megatron 的 TP+SP 为准。KV Cache 指推理时保存的缓存，激活、梯度和优化器状态主要看训练。均匀切分时的“约为几分之一”只适用于被切分的部分，不是整卡峰值显存的比例。
 
 <table align="center">
-<thead>
-<tr><th>策略</th><th>权重</th><th>KV Cache</th><th>激活</th><th>梯度和优化器状态</th></tr>
-</thead>
+<thead><tr><th scope="col">切分策略</th><th scope="col">每张卡持有的状态</th></tr></thead>
 <tbody>
-<tr><td>TP：切层内张量</td><td>保留各层；可分片的矩阵约为 1/TP，Norm 等参数可复制</td><td>标准 MHA 可按 KV head 均分；GQA/MQA 不一定能均分，部分实现会复制 KV head</td><td>Attention 和 FFN 内部的部分张量按 head 或特征切；未开启 SP 时，层内部分边界的残差流及其 Norm、Dropout 输入仍在 TP 组内复制</td><td>分片权重对应的梯度和优化器状态也分片；复制的参数不满足统一的 1/TP</td></tr>
-<tr><td>PP：切层</td><td>只持有本阶段的层；层数均匀不代表参数量均匀</td><td>同一请求只缓存本阶段各层的 K/V；各层规格一致且层数均分时，约为 1/PP</td><td>保存本阶段所需激活；峰值还取决于同时在途的 microbatch、调度和重计算</td><td>只对应本阶段持有的参数</td></tr>
-<tr><td>DP：切样本</td><td>普通 DP 每个副本都有完整的逻辑模型；只用 DP 时每卡一份</td><td>推理副本各自缓存所服务的请求，不因 DP 切分同一请求的 K/V</td><td>每卡只保存本地样本的激活；单个样本的层内张量不因 DP 切分</td><td>普通 DP 每个副本保留完整梯度和优化器状态，并在更新前同步梯度；ZeRO 按阶段分片</td></tr>
-<tr><td>CP：切上下文 token</td><td>参数不因 CP 分片</td><td>如果推理实现也沿 token 分片缓存，持久 K/V 可约为 1/CP；训练中本地 K/V 分片不等于推理 KV Cache</td><td>逐 token 的激活在均分时约为 1/CP；Attention 的临时缓冲取决于通信实现</td><td>梯度贡献需跨 CP 组汇总；参数梯度和优化器状态本身不因 CP 分片</td></tr>
-<tr><td>SP：在 TP 组内切部分激活的 token</td><td>沿用 TP 的权重布局，不再切一遍</td><td>沿用 Attention 的 TP 布局，SP 本身不切缓存</td><td>Norm、Dropout 和残差路径上的部分激活沿 token 切；进入相应 GEMM 前会聚集 token，不是整层激活都除以 TP</td><td>沿用 TP 布局；SP 不新增梯度或优化器状态分片</td></tr>
-<tr><td>EP：切路由专家</td><td>各卡只放分配给自己的路由专家；均匀分配时专家数约为 1/EP。Attention 和共享专家不由 EP 这一维切分</td><td>EP 本身不改变 Attention 的 KV Cache 布局</td><td>专家计算处理所有被派发到本地专家的 token，也包括其他卡发来的 token；峰值随路由和负载变化</td><td>本地持有路由专家的梯度和优化器状态；非路由专家部分遵循其自身的并行布局</td></tr>
+<tr><th scope="row">TP</th><td><strong>切层内张量</strong><br /><strong>权重：</strong>保留各层；可分片的矩阵约为 1/TP，Norm 等参数可复制。<br /><strong>KV Cache：</strong>标准 MHA 可按 KV head 均分；GQA/MQA 不一定能均分，部分实现会复制 KV head。<br /><strong>激活：</strong>Attention 和 FFN 内部的部分张量按 head 或特征切；未开启 SP 时，层内部分边界的残差流及其 Norm、Dropout 输入仍在 TP 组内复制。<br /><strong>梯度与优化器状态：</strong>分片权重对应的梯度和优化器状态也分片；复制的参数不满足统一的 1/TP。</td></tr>
+<tr><th scope="row">PP</th><td><strong>切层</strong><br /><strong>权重：</strong>只持有本阶段的层；层数均匀不代表参数量均匀。<br /><strong>KV Cache：</strong>同一请求只缓存本阶段各层的 K/V；各层规格一致且层数均分时，约为 1/PP。<br /><strong>激活：</strong>保存本阶段所需激活；峰值还取决于同时在途的 microbatch、调度和重计算。<br /><strong>梯度与优化器状态：</strong>只对应本阶段持有的参数。</td></tr>
+<tr><th scope="row">DP</th><td><strong>切样本</strong><br /><strong>权重：</strong>普通 DP 每个副本都有完整的逻辑模型；只用 DP 时每卡一份。<br /><strong>KV Cache：</strong>推理副本各自缓存所服务的请求，不因 DP 切分同一请求的 K/V。<br /><strong>激活：</strong>每卡只保存本地样本的激活；单个样本的层内张量不因 DP 切分。<br /><strong>梯度与优化器状态：</strong>普通 DP 每个副本保留完整梯度和优化器状态，并在更新前同步梯度；ZeRO 按阶段分片。</td></tr>
+<tr><th scope="row">CP</th><td><strong>切上下文 token</strong><br /><strong>权重：</strong>参数不因 CP 分片。<br /><strong>KV Cache：</strong>如果推理实现也沿 token 分片缓存，持久 K/V 可约为 1/CP；训练中本地 K/V 分片不等于推理 KV Cache。<br /><strong>激活：</strong>逐 token 的激活在均分时约为 1/CP；Attention 的临时缓冲取决于通信实现。<br /><strong>梯度与优化器状态：</strong>梯度贡献需跨 CP 组汇总；参数梯度和优化器状态本身不因 CP 分片。</td></tr>
+<tr><th scope="row">SP</th><td><strong>在 TP 组内切部分激活的 token</strong><br /><strong>权重：</strong>沿用 TP 的权重布局，不再切一遍。<br /><strong>KV Cache：</strong>沿用 Attention 的 TP 布局，SP 本身不切缓存。<br /><strong>激活：</strong>Norm、Dropout 和残差路径上的部分激活沿 token 切；进入相应 GEMM 前会聚集 token，不是整层激活都除以 TP。<br /><strong>梯度与优化器状态：</strong>沿用 TP 布局；SP 不新增梯度或优化器状态分片。</td></tr>
+<tr><th scope="row">EP</th><td><strong>切路由专家</strong><br /><strong>权重：</strong>各卡只放分配给自己的路由专家；均匀分配时专家数约为 1/EP。Attention 和共享专家不由 EP 这一维切分。<br /><strong>KV Cache：</strong>EP 本身不改变 Attention 的 KV Cache 布局。<br /><strong>激活：</strong>专家计算处理所有被派发到本地专家的 token，也包括其他卡发来的 token；峰值随路由和负载变化。<br /><strong>梯度与优化器状态：</strong>本地持有路由专家的梯度和优化器状态；非路由专家部分遵循其自身的并行布局。</td></tr>
 </tbody>
 </table>
 
@@ -188,7 +186,8 @@ ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stag
 
 $$
 \begin{aligned}
-Q &= X W_Q,\qquad K = X W_K,\qquad V = X W_V \\
+Q &= X W_Q,\quad K = X W_K \\
+V &= X W_V \\
 S_h &= \frac{Q_h\enspace K_h^{\mathsf T}}{\sqrt{D_h}} + \mathrm{Mask} \\
 O_h &= \mathrm{softmax}_{\mathrm{key}}(S_h)\enspace V_h \\
 Y &= \mathrm{Concat}_{\mathrm{heads}}(O_h)\enspace W_O
@@ -212,14 +211,15 @@ $$
 
 $$
 \begin{aligned}
-U &= \mathrm{SiLU}(X\enspace W_{\mathrm{gate}}) \odot (X\enspace W_{\mathrm{up}}) \\
+G &= \mathrm{SiLU}(X W_{\mathrm{gate}}) \\
+U &= G \odot (X W_{\mathrm{up}}) \\
 Y &= U\enspace W_{\mathrm{down}}
 \end{aligned}
 $$
 
 上投影和下投影的权重形状为 [H, F] 和 [F, H]。展平后激活依次为 [M, H] → [M, F] → [M, H]。SwiGLU 的 gate 和 up 沿同一中间宽度 F 切分，逐元素乘法在本地完成。
 
-常见 pre-norm 残差流写作 X′ = X + Attention(Norm(X))，Y = X′ + FFN(Norm(X′))。Attention 在 token 间混合信息，FFN 在每个 token 内变换特征。
+常见 Pre-Norm 残差流写作 X′ = X + Attention(Norm(X))，Y = X′ + FFN(Norm(X′))；归一化在子层之前，见 [Pre-Norm 与 Post-Norm](./transformer-pre-post-norm.md)。
 
 在这个计算图中，<strong>Attention 沿 Token 混合信息，FFN 沿特征变换表示</strong>。因此，对 FFN/投影层进行特征分片，与对上下文 Token 进行分片，产生的通信依赖完全不同。接下来先研究最基本的矩阵切法。
 
@@ -270,15 +270,16 @@ DP 的基本形式是让每个副本拥有一套完整的逻辑模型，对不�
 
 PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 CP 的例子里，阶段之间点对点传递形状 [b, S, H] 的 microbatch 激活。反向沿相反方向传激活梯度。多个 microbatch 可以同时在不同阶段运行。
 
-在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2, 4096, 4096]$。使用 BF16，每次单向传输的数据量为：
+在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2, 4096, 4096]$。使用 BF16，每次单向传输的激活大小记为 $M_{\mathrm{act}}$：
 
 $$
-2\times4096\times4096\times2\enspace \mathrm{bytes}=64\enspace \mathrm{MiB}.
+\begin{aligned}
+M_{\mathrm{act}} &= 2\times4096^2\times 2\,\mathrm{B} \\
+                 &= 64\,\mathrm{MiB}.
+\end{aligned}
 $$
 
 这只是<strong>一个 Microbatch 的单个 Stage 边界激活</strong>，不包括反向梯度、额外通信或流水调度开销。PP 的关键工程问题是 Microbatch 数量、Stage 负载均衡与 Pipeline Bubble。
-
-
 
 
 ### Sequence Parallel：让部分激活不必在整个 TP 组复制
@@ -309,7 +310,7 @@ CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。F
 
 设四张 GPU 组成 CP 组，每张卡持有 $S/4$ 个 Query 和相应的本地 K/V。对于本地 Query，它的注意力分母仍取决于<strong>所有可见 Key</strong>，而不是只有本地的 $S/4$ 个 Key。因此 CP 的通信不仅是“把输入分开”，还必须实现跨 GPU 的 Attention。
 
-这里有两类思路：让 K/V 分片到 Query 所在 GPU 上参与计算，或让各 GPU 计算本地 Attention 统计量再合并。下一章会用 Online Softmax 把这两种方法联系起来。
+接下来要解决的是归一化：无论把 K/V 分片送到 Query 所在 GPU，还是留在原卡计算局部贡献，每个 Query 的最终权重都要用同一个全局分母。
 
 ### Expert Parallel：把 Token 派发到拥有专家权重的 GPU
 
@@ -347,7 +348,8 @@ $$
 $$
 \begin{aligned}
 p_i &= \frac{\exp(s_i)}{\sum_j \exp(s_j)} \\
-m &= \max_j s_j, \qquad p_i = \frac{\exp(s_i-m)}{\sum_j \exp(s_j-m)}
+m &= \max_j s_j \\
+p_i &= \frac{\exp(s_i-m)}{\sum_j \exp(s_j-m)}
 \end{aligned}
 $$
 
@@ -384,14 +386,13 @@ for Q_i in query_tiles(Q):
     m ← -∞, l ← 0, a ← 0
     for (K_j, V_j) in key_value_tiles(K, V):
         s ← Q_i @ transpose(K_j) / sqrt(D_h) + mask(i, j)
-        valid ← rows_with_visible_keys(s)
-        # Update valid rows only. Keep masked rows unchanged.
-        m_new ← max(m, rowmax(s))
-        alpha ← exp(m - m_new), or 0 for first valid tile
-        p ← exp(s - m_new)
-        l ← alpha * l + rowsum(p)
-        a ← alpha * a + p @ V_j
-        m ← m_new
+        for r in rows_with_visible_keys(s):
+            m_new ← max(m[r], max(s[r]))
+            alpha ← exp(m[r] - m_new)
+            p ← exp(s[r] - m_new)
+            l[r] ← alpha * l[r] + sum(p)
+            a[r] ← alpha * a[r] + p @ V_j
+            m[r] ← m_new
     write O_i ← a / l for rows with l > 0, else 0
 ```
 
@@ -554,9 +555,9 @@ $$
 <td>具体选择因规模与硬件而异</td>
 </tr>
 <tr>
-<td>channel分配</td>
-<td>数据切chunk，多路并行传</td>
-<td>每个chunk走一个channel</td>
+<td>Channel 分配</td>
+<td>分块并安排多路传输</td>
+<td>通道数和各通道分到的数据量取决于实现</td>
 </tr>
 <tr>
 <td>Proxy 线程</td>
@@ -582,7 +583,7 @@ AllReduce 规定的是<strong>各卡把数据归约后都拿到结果</strong>�
 
 NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。算法决定数据怎么在卡之间走（如 Ring、Tree）；协议决定数据怎么分块和传送（如 Simple、LL、LL128）。同一个 TP 组，两次 AllReduce 的消息大小不同，就可能选出不同的组合。小消息更在意启动和逐步通信的延迟，树形方案可能占优；大消息更在意有效带宽，环形方案可能占优。这不是固定规则，也没有一个适用于所有机器的切换阈值：参与的卡数、节点间链路和可用协议都会影响结果。
 
-`NCCL_ALGO` 和 `NCCL_PROTO` 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。
+`NCCL_ALGO` 和 `NCCL_PROTO` 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。完整建连顺序与 Ring 的算例见 [NCCL 通信怎么选](./nccl-allreduce-communication.md)。
 
 ## 八　八 GPU 示例的前向与反向流程
 

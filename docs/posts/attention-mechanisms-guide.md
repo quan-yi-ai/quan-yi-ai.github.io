@@ -26,7 +26,7 @@ tags: [model-architecture, inference]
 
 ### 1.1 标准公式：多头到底多在哪里？
 
-多头注意力先让每个头独立计算，再把各头的输出合并。输入序列记作 X，头编号记作 h。每个头用自己的投影矩阵生成 Query、Key 和 Value：
+多头注意力先让每个头独立计算，再把各头的输出合并。输入序列记作 $X$，头编号记作 $h$，Query 头数记作 $H_q$。每个头用自己的投影矩阵生成 Query、Key 和 Value：
 
 $$
 \begin{aligned}
@@ -38,12 +38,13 @@ $$
 
 $$
 \begin{aligned}
-A_h&=\mathrm{softmax}\left(\frac{Q_hK_h^\top}{\sqrt{d_k}}+M\right),\\
-O&=\mathrm{Concat}(A_1V_1,\ldots,A_{H_q}V_{H_q})W^O.
+A_h&=\mathrm{softmax}\left(M+\frac{Q_hK_h^\top}{\sqrt{d_k}}\right), \\
+Z&=\mathrm{Concat}_{h=1}^{H_q}(A_hV_h), \\
+O&=ZW^O.
 \end{aligned}
 $$
 
-第一行计算单头权重：将分数除以每个头的 Key 维度的平方根，因果掩码排除未来位置，再对每个 Query 的可见位置做 Softmax。第二行用各头的权重汇总 Value，把所有 Query 头的结果拼接，再做一次输出投影。**Query 和 Key 决定各位置的权重，Value 决定按这个权重取回什么。**
+先计算单头权重：以 $d_k$ 表示单头 Key 的维度，分数除以 $\sqrt{d_k}$，并用掩码 $M$ 排除未来位置，再对每个 Query 的可见位置做 Softmax。接着用各头的权重汇总 Value，拼接成 $Z$，再做一次输出投影得到 $O$。**Query 和 Key 决定各位置的权重，Value 决定按这个权重取回什么。**
 
 ### 1.2 不减 Query 头，只改 KV 怎么共享
 
@@ -60,7 +61,7 @@ $$
 - **MQA（Multi-Query Attention，2019）**：所有 Query 头共用一套 K/V。Query 投影仍然各不相同，因此不同头读同一组 KV，也能得到不同的权重。代价是它们不能各自维护独立的历史 K/V 表示。
 - **GQA（Grouped-Query Attention，2023）**：把 Query 头分成若干组，每组共享一套 K/V。一个组就是 MQA；每头单独成组就是 MHA。以 32 个 Query 头和 8 个 KV 头为例，每 4 个 Query 头共用一组。GQA 在结构上介于两者之间，虽然论文晚于 MQA。
 
-减少 KV 头数，直接省的是缓存。以单层、单请求为例，8,192 个 token、每头 128 维、BF16，不计对齐和元数据：MHA 的 32 个 KV 头需要 **128 MiB**，GQA 的 8 个头需要 **32 MiB**，MQA 的 1 个头需要 **4 MiB**。上下文长度不变时，缓存量和 KV 头数成正比。
+减少 KV 头数，直接省的是缓存。以单层、单请求为例，8,192 个 token、K 和 V 每头各 128 维、BF16，不计对齐和元数据：MHA 的 32 个 KV 头需要 **128 MiB**，GQA 的 8 个头需要 **32 MiB**，MQA 的 1 个头需要 **4 MiB**。上下文长度不变时，缓存量和 KV 头数成正比。
 
 GQA 分的是 Query 头，不是 GPU。按头做张量并行（TP）时，例如把 32 个 Query 头、8 个 KV 头均匀分到 4 张卡，每卡的 8 个 Query 头和它们需要的 2 个 KV 头放在同一张卡上，不用跨卡找 KV。如果一个 GQA 组分到两张卡，常见做法是在两张卡上各留一份共享 KV。上下文并行（CP）切的是序列里的 token：如果前半段在卡 0、后半段在卡 1，卡 1 的 Query 要看前半段时，就需要跨卡传 KV，或由各卡用本地 KV 算一部分再合并结果。
 
@@ -80,10 +81,10 @@ $$
 
 $$
 \begin{aligned}
-q_t^{(h)}(k_i^{(h)})^\top
-&=\left(q_t^{(h)}(U_K^{(h)})^\top\right)(c_i^{\mathrm{KV}})^\top,\\
-\sum_i a_{ti}^{(h)} v_i^{(h)}
-&=\left(\sum_i a_{ti}^{(h)} c_i^{\mathrm{KV}}\right)U_V^{(h)}.
+&q_t^{(h)}(k_i^{(h)})^\top \\
+&=\left(q_t^{(h)}(U_K^{(h)})^\top\right)(c_i^{\mathrm{KV}})^\top, \\
+&\sum_i a_{ti}^{(h)}v_i^{(h)} \\
+&=\left(\sum_i a_{ti}^{(h)}c_i^{\mathrm{KV}}\right)U_V^{(h)}.
 \end{aligned}
 $$
 
@@ -139,11 +140,13 @@ $$
 </tbody>
 </table>
 
-GDN 和 KDA 先衰减旧状态，再用当前 Key 从中读出对 Value 的预测。预测与实际 Value 的差就是残差；更新系数决定这次写回多少残差：
+GDN 和 KDA 先衰减旧状态，再用当前 Key 从中读出对 Value 的预测。预测与实际 Value 的差就是残差。以下用行向量 $k_t,v_t$；$\widetilde H_t$ 是衰减后的状态，$\beta_t$ 控制残差写回的强度：
 
 $$
-\widehat v_t=k_t\widetilde H_t,\qquad
-H_t=\widetilde H_t+\beta_t k_t^\top(v_t-\widehat v_t).
+\begin{aligned}
+\widehat v_t &=k_t\widetilde H_t,\\
+H_t &=\widetilde H_t+\beta_t k_t^\top(v_t-\widehat v_t).
+\end{aligned}
 $$
 
 如果旧状态已能预测当前 Value，残差接近零，就不必再写一遍。GDN 用一个头内共享的标量缩放旧矩阵；KDA 对 Key 通道分别缩放，相当于给矩阵不同行单独设置遗忘速率。它们从更新后的状态读出，不使用上面 Linear Transformer 的归一化分母。
