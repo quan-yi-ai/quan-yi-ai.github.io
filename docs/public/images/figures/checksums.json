@@ -113,13 +113,6 @@
       "height": 734
     },
     {
-      "path": "/images/figures/speculative-decoding-guide-06.png",
-      "sha256": "99dc71d07bdda0ef9a3f3b91431026ea4c21d5de9b13091c5880e2ee3fc08ec5",
-      "bytes": 1009165,
-      "width": 1624,
-      "height": 1172
-    },
-    {
       "path": "/images/gpu-memory-full-stack/block-segment.svg",
       "sha256": "c0349c70d7ea7140810692e92ded02eae17be6372fad1484c9ce984ece4e8d3a",
       "bytes": 2510,
@@ -139,6 +132,34 @@
       "bytes": 1838,
       "width": 760,
       "height": 260
+    },
+    {
+      "path": "/images/figures/spec-decode-dspark.png",
+      "sha256": "d2a3bbff1535532319346ca4b28a61ff99b86556a5fda894c082427e9254fdfc",
+      "bytes": 80530,
+      "width": 1777,
+      "height": 676
+    },
+    {
+      "path": "/images/figures/spec-decode-kv-levels.png",
+      "sha256": "cf1c7b372ae1f18fc27e5695dc6e98b825f8477500e3eb56514a5c19457b9626",
+      "bytes": 119768,
+      "width": 1763,
+      "height": 698
+    },
+    {
+      "path": "/images/figures/spec-decode-kv-groups.png",
+      "sha256": "454f870307e8bb6e5078e16cf99aaf0d6bb45a78f66fdf363d705dcea65b0e38",
+      "bytes": 95666,
+      "width": 1738,
+      "height": 670
+    },
+    {
+      "path": "/images/figures/spec-decode-adaptive.png",
+      "sha256": "7441917907ff0d469bfdb203f171e8dc5ed17ecab4a1e4d0b81bf88c46ec30ee",
+      "bytes": 43285,
+      "width": 950,
+      "height": 541
     }
   ]
 }

@@ -34,7 +34,7 @@
 - <strong>[从 GLM-5.4 看 Loop Transformer](./loop-transformer.md)</strong> — 讨论循环层如何影响参数共享、推理缓存、训练和后训练。
 - <strong>[混合注意力架构：GLM、Kimi、DeepSeek 和 Qwen 怎样保留长上下文](./hybrid-attention-architecture.md)</strong> — 对比线性、稀疏与全量注意力的层间组合。
 - <strong>[SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache](./sglang-startup-log-analysis.md)</strong> — 基于一次真实单卡启动记录，拆解权重、KV Pool、Graph 与离线加载排障。
-- <strong>[投机解码如何加速 LLM 生成？](./speculative-decoding-guide.md)</strong> — 接受/拒绝采样、草稿器设计和性能模型。
+- <strong>[投机解码如何加速 LLM 生成？](./speculative-decoding-guide.md)</strong> — 从 Draft / Verify 和采样一致性，到草稿 KV 分组、自适应验证与性能实测。
 - <strong>[多模态文生图性能基准：如何测量 AR、DiT 与 VAE？](./multimodal-generation-benchmark.md)</strong> — 分阶段 Profiler、负载 Sweep、端到端延迟与可复现 A/B 测试。
 - <strong>[MiniCPM-o 4.5：多模态语音推理的三阶段架构与性能边界](./minicpmo-45-omni-inference.md)</strong> — Thinker、Talker、Code2Wav、vLLM-Omni 与 NPU。
 

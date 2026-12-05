@@ -49,14 +49,21 @@ $$
 记 $[u]_+=\max(u,0)$，总拒绝概率为 $\rho$。仅在 $\rho>0$ 时需要构造校正分布 $r$：
 
 $$
-\rho=1-\sum_x\min(p(x),q(x))=\sum_x[p(x)-q(x)]_+,
-\qquad r(x)=\frac{[p(x)-q(x)]_+}{\rho}.
+\begin{aligned}
+\rho &= 1-\sum_x\min(p(x),q(x)) \\
+&=\sum_x[p(x)-q(x)]_+,\\
+r(x)&=\frac{[p(x)-q(x)]_+}{\rho}.
+\end{aligned}
 $$
 
 当 $\rho>0$ 时，最终输出 $x$ 的总概率为
 
 $$
-q(x)a(x)+\rho r(x)=\min(p(x),q(x))+[p(x)-q(x)]_+=p(x).
+\begin{aligned}
+q(x)a(x)+\rho r(x)&=\min(p(x),q(x))\\
+&\quad+[p(x)-q(x)]_+\\
+&=p(x).
+\end{aligned}
 $$
 
 当 $q(x)=0$ 时，接受路径对这个 $x$ 的贡献为零，公式中的 $p(x)/q(x)$ 无需计算。若 $p=q$，所有候选都通过，无需校正。
@@ -69,6 +76,8 @@ $$
 </div>
 
 把这条规则用于每一步，就得到与目标模型相同的条件分布。实现需要拿到草稿**实际使用**的 $q$，并让 $p$ 与所配置的目标采样策略一致。即使分布一致，同一个 seed 下的文本仍可能不同，因为随机数的使用顺序可以变化。
+
+接受率也不能只看目标模型的最大概率。固定前缀下，标准随机采样的单位置接受率是 $\sum_x\min(p(x),q(x))$：如果两边分布相同，哪怕最高概率只有 0.73，接受率仍是 100%。连续接受到第 3 个位置的概率，要乘的是三个位置在此前均接受条件下的通过率，不是把目标模型的 top-1 概率机械地连乘。
 
 ## 三、草稿更准，为什么还可能更慢？
 
@@ -151,7 +160,7 @@ $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全
 <tr>
 <td>有学习型草稿器</td>
 <td>DFlash、DSpark</td>
-<td>一次主干前向提出一块候选，DSpark 再加入轻量位置依赖与验证预算控制</td>
+<td>一次主干前向提出一块候选，DSpark 再加入轻量位置依赖，可提供验证所需的置信度估计</td>
 </tr>
 <tr>
 <td>无额外草稿器</td>
@@ -160,11 +169,7 @@ $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全
 </tr>
 <tr>
 <td>无额外草稿器</td>
-<td>
-
-Draft & Verify、Lookahead
-
-</td>
+<td>Draft &amp; Verify、Lookahead</td>
 <td>复用目标模型的跳层路径或迭代计算来构造候选</td>
 </tr>
 </tbody>
@@ -196,8 +201,12 @@ Medusa 在共享隐藏状态上增加多个未来位置预测头。各头共享�
 Medusa 的多个头共享同一个上下文。DeepSeek-V3 的 MTP 则把预测模块依次接起来。主干在位置 $i$ 预测 $t_{i+1}$，第 $k$ 个模块再将上一预测深度的表示与 $t_{i+k}$ 的嵌入合在一起，预测 $t_{i+k+1}$。[DeepSeek-V3 §2.2](https://arxiv.org/html/2412.19437v2#S2.SS2)
 
 $$
-z_i^k=M_k[\mathrm{RMSNorm}(h_i^{k-1});\mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k}))],
-\qquad h^k=\mathrm{TRM}_k(z^k).
+\begin{aligned}
+u &= \mathrm{RMSNorm}(h_i^{k-1}),\\
+v &= \mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k})),\\
+z_i^k &= M_k[u;v],\\
+h^k &= \mathrm{TRM}_k(z^k).
+\end{aligned}
 $$
 
 <div align="center" class="asb-figure-wrap">
@@ -236,11 +245,13 @@ MTP 模块与主模型共享嵌入和输出头。训练时接入的是真实 tok
 DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一个候选修正后一个位置。它还预测候选被接受的概率，让调度器决定要验证多长的前缀。[DSpark](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dspark/)
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 760px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DSpark 并行块串行修正与前缀调度"><img width="760" height="548" src="../public/images/figures/speculative-decoding-guide-06.png" alt="DSpark 并行块串行修正与前缀调度" loading="lazy" /></button></div>
-  <figcaption><div align="center">并行块提供初始 Logits，轻量顺序修正建立位置依赖，调度器选择送入目标模型的候选前缀。来源：<a href="https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dspark/">DSpark / Speculators</a>。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DSpark 的并行候选与 Markov 修正"><img width="1777" height="676" src="../public/images/figures/spec-decode-dspark.png" alt="DSpark 的并行候选与 Markov 修正" loading="lazy" /></button></div>
+  <figcaption><div align="center">并行主干先给多个位置打分，再根据已选中的前一候选修正下一位置。图中 argmax 是贪心起草示例。图取自中文分享 PPT，参见 <a href="https://docs.google.com/presentation/d/1umt4WficFSuHlhgm7La9bSwROSdeRDDAMGX0b-SWO_0/edit">vLLM Office Hours #61</a>。</div></figcaption>
 </figure>
 </div>
+
+并行草稿内部能交换隐藏状态，不代表后一个位置知道前一个位置最终**选中了哪个 token**。DSpark 的 Markov 修正解决的是后一个问题。其他方法可以把相邻位置的信息提前放进主干，也可以先生成候选、再挑衔接更自然的一条路径。这里不按模型名逐个展开：判断标准仍是新机制能否在不增加太多起草成本的前提下，让验证一次推进更多 token。
 
 ## 五、上线时怎么验证正确性和收益？
 
@@ -275,13 +286,52 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 </tbody>
 </table>
 
-如果接受长度已经够用，继续加大草稿器未必划算。可以优先减少低收益验证，或者让起草和校验少等一会儿。
+平均接受长度的口径要写清楚：有的指标把全通过时的额外目标 token 或拒绝时的校正 token 也计入一轮推进数。若统计点发生在 EOS、停止串或输出限额处理之前，验证侧的推进数还可能大于最终提交的 token 数。做性能对照要另外报客户端实际输出吞吐、单请求生成速度和并发量，不能把平均推进长度当作吞吐倍数。[vLLM 指标口径](https://docs.vllm.ai/en/latest/features/speculative_decoding/acceptance_metrics/)
 
-## 六、发展方向：少做无用验证、重叠执行与在线适配
+还有一种常见误读：单个阶段显著变快，不等于整步有同样收益。vLLM 测试的 Kimi DSpark 低延迟路径，在 8 张 B300、TP8 + DCP8、batch 1、草稿长度 4 的配置里，实测草稿阶段从 751 降到 463 微秒。完整 Decode step 只从 8.39 降到 8.12 毫秒，约缩短 3.2%，因为目标校验仍占约 7.2 毫秒。[vLLM 实现与数据](https://github.com/vllm-project/vllm/pull/68701)
 
-### 按通过概率选择验证长度
+## 六、推理引擎怎样减少额外开销？
 
-并行草稿器可以很快提出一大块候选，但候选越多，验证可能浪费的工作也越多。Sequoia 已探索按硬件条件分配验证预算。DSpark 进一步根据候选前缀的预计通过概率和引擎负载调节验证长度，避免把相同预算分给难度不同的请求。[Sequoia](https://arxiv.org/abs/2402.12374) · [DSpark](https://arxiv.org/abs/2607.05147)
+### 草稿和目标的 KV Cache 如何共存？ {#draft-target-kv}
+
+草稿器的 Attention 不必与目标模型相同。vLLM 的 Block Pool 管可分配的块；Block Table 记录某个请求的逻辑块对应哪些物理块；KV Cache Group 把能共用一套块表的层放在一起。**每组有几层、每块有几个 token、物理页有多少字节，是三个不同问题。**
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Block Pool、KV Cache Group 和 Block Table"><img width="1763" height="698" src="../public/images/figures/spec-decode-kv-levels.png" alt="Block Pool、KV Cache Group 和 Block Table" loading="lazy" /></button></div>
+  <figcaption><div align="center">Block Pool 管可用块，KV Cache Group 定义哪些层共用块表，Block Table 记录每个请求使用的块。图取自中文分享 PPT，参见 <a href="https://docs.google.com/presentation/d/1umt4WficFSuHlhgm7La9bSwROSdeRDDAMGX0b-SWO_0/edit">vLLM Office Hours #61</a>。</div></figcaption>
+</figure>
+</div>
+
+一个上线案例能看出区别。Kimi K3.1 Pro 的目标模型混用 69 层 KDA 和 24 层 MLA，草稿是 5 层滑窗 GQA。旧的统一规划让草稿的层数左右目标的分组，合计由目标单独运行时的 4 组变成 20 组。新规划保留目标的 4 组，草稿用自己的第 5 组和块大小，只保留窗口内需要的 KV。官方的新旧草稿对照中，同一 PD 部署可容纳的 KV token 数在 Prefill 多 15%、Decode 多 19%，这不是纯分组开关的消融，也不是生成吞吐增幅。[vLLM 工程案例](https://vllm-project.github.io/2026/12/01/inferact-redhat-speculative-decoding.html)
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Kimi 草稿与目标模型的 KV 分组改造前后"><img width="1738" height="670" src="../public/images/figures/spec-decode-kv-groups.png" alt="Kimi 草稿与目标模型的 KV 分组改造前后" loading="lazy" /></button></div>
+  <figcaption><div align="center">左侧比较 GQA 草稿在新旧规划里的分组；右侧容量增幅的基线是旧 MLA 草稿，不是纯分组消融。图取自中文分享 PPT，参见 <a href="https://docs.google.com/presentation/d/1umt4WficFSuHlhgm7La9bSwROSdeRDDAMGX0b-SWO_0/edit">vLLM Office Hours #61</a>。</div></figcaption>
+</figure>
+</div>
+
+在 PD 分离里，支持的 vLLM/NIXL 路径可以把草稿组一同交给 Decode。某些基于目标特征生成上下文 KV 的草稿器，还可以在 Prefill 只投影并填好草稿上下文 KV，不额外跑一轮完整的起草；真正的起草和验证仍在 Decode。不要把「Prefill 不起草」误解成「草稿器没有自己的 KV」。[NIXL 兼容性](https://github.com/vllm-project/vllm/blob/main/docs/features/nixl_connector_compatibility.md)
+
+接入新草稿方法时，vLLM Model Runner V2 的实验性接口把「是否读取目标模型的隐藏状态」等要求放进声明式配置，避免在调度器、缓存规划和模型执行里分别硬编码算法名。这省的是适配成本，不是单次推理耗时。[Speculator 插件接口](https://github.com/vllm-project/vllm/pull/63205)
+
+### 自适应验证：决定验证几个，不决定谁能直接输出
+
+如果草稿给了五个候选，调度器可能只把前三个送去验。第四和第五个不会因为置信度高或低而被直接当成输出。真正提交的 token 仍由目标模型的验证与校正规则决定。另一种容易混淆的优化是按需缩短**起草**，它直接少提出候选；自适应验证则可以在草稿已算完后少送几个位置给目标模型。
+
+调度器可以用草稿模型自己的置信度头，也可以用草稿分布估计接受概率。vLLM 的一种实现用草稿分布的最大概率 `q_max` 的对数几率 `log(q_max / (1 − q_max))` 作特征，利用线上真实接受/拒绝结果拟合，不用重训草稿模型。它看的是这一步的草稿分布有多集中，不是「抽到了哪个 token 就给哪个 token 开绿灯」。一个反例：若目标与草稿都是 A 80%、B 20%，只在抽到 A 时走接受路径，抽到 B 就直接改从目标分布重采，最终 A 的概率会变成 80% + 20% × 80% = 96%。[vLLM 自适应验证](https://vllm.ai/blog/2026-10-14-adaptive-verification-online-estimator)
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：自适应验证的在线接受率估计"><img width="950" height="541" src="../public/images/figures/spec-decode-adaptive.png" alt="自适应验证的在线接受率估计" loading="lazy" /></button></div>
+  <figcaption><div align="center">估计器用目标模型给出的接受与拒绝结果校准。图里的 p 是预测接受率，不是第二节的目标分布。图取自中文分享 PPT，参见 <a href="https://docs.google.com/presentation/d/1umt4WficFSuHlhgm7La9bSwROSdeRDDAMGX0b-SWO_0/edit">vLLM Office Hours #61</a>。</div></figcaption>
+</figure>
+</div>
+
+同一批请求的验证长度可以不一样。Attention 后端和 CUDA Graph 路径要能高效处理这些形状，减少候选不代表端到端一定更快。一项单 B300、并发 128 的对照中，默认 Graph capture 上限下打开自适应验证，吞吐由 7,504 降到 7,006 token/s；增补用于较大批次的 CUDA Graph capture 尺寸，覆盖到 6,144 个调度 token 后，同配置内相应的开关对照是 9,330 → 9,641 token/s。部分混合 Prefill 的步骤原来落到 eager 执行。这里比较的是**各自 Graph 配置内**的开关收益，不是把扩展 capture 的收益也归给自适应验证。[实测对照](https://docs.vllm.ai/projects/speculators/en/latest/research/vllm-knobs/dflash-adaptive-verification-cuda-graphs-tomasruizt/)
+
+## 七、重叠执行与草稿器在线适配
 
 ### 重叠 Draft 和 Verify，减少等待空泡
 
@@ -332,7 +382,9 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 只更新草稿器时，目标模型权重和已确认前缀仍相同，目标 KV 可以继续复用。尚未验证的候选仍要使用它**被提出时的实际分布**。工程上可以为在途请求固定版本，也可以在一轮结束后切换版本，再重建受影响的缓存。评估在线更新时，把权重同步与缓存重建的耗时一起算进去。
 
-## 七、总结
+草稿训练最直接的目标，是更好地预测**部署时的目标模型**，不是学另一个更强模型的表达风格。实践中可以用目标模型重新生成训练响应，并按线上流量覆盖代码、长上下文、多轮工具调用或思考段。是否需要重选目标模型的隐藏层、扩大草稿块、在线微调，应该用目标模型和真实负载重新验证，而不是把某个模型的实验配置当成通用配方。[Speculators 训练数据说明](https://docs.vllm.ai/projects/speculators/en/latest/tutorials/response_regeneration/)
+
+## 八、总结
 
 回到开头的问题：投机解码把原先逐 token 运行的多次目标前向，换成一次批量验证。能否加速，取决于多提交的 token 所省下的时间，能不能抵消额外的起草、验证和等待成本。对线上服务，用相同负载下的生成时延、吞吐和显存开销判断收益。
 

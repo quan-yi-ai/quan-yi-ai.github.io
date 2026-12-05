@@ -32,7 +32,7 @@ lastUpdated: false
 
 ## 2. PD 分离：减少两类工作互相抢资源，但要搬 KV
 
-<strong>PD 分离</strong>是把 Prefill 和 Decode 分到不同的执行资源。Prefill Worker 处理输入，Decode Worker 接过需要的 KV 数据和请求状态，再接着生成。分离前就有 KV Cache；**分离新增的是跨 Worker 的交接，不是发明了 KV Cache**。Decode Worker 通常要把数据写进自己管理的槽位，不能直接拿对方的本地 GPU 地址来用。
+<strong>PD 分离</strong>是把 Prefill 和 Decode 分到不同的执行资源。Prefill Worker 处理输入，Decode Worker 接过需要的 KV 数据和请求状态，再接着生成。分离前就有 KV Cache；**分离新增的是跨 Worker 的交接，不是发明了 KV Cache**。Decode Worker 通常要把数据写进自己管理的槽位，不能直接拿对方的本地 GPU 地址来用。如果还启用了投机解码，交接的状态可能不只目标模型的 KV；不同草稿器要不要单独缓存、Prefill 是否需要真正起草，见[投机解码的 KV 分组与传输](./speculative-decoding-guide.md#draft-target-kv)。
 
 判断拆分有没有用，至少看两个量：
 

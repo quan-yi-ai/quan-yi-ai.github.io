@@ -290,6 +290,12 @@ $$
 
 所以「训推共卡还是分卡」回答的是**用哪组 GPU**；「同步还是异步」回答的是**生成与更新之间何时等待、怎样管理策略版本**。例如分卡后仍然可以等一整批样本生成完再训练。Ray 的角色放置与数据传输见 [Ray 分布式执行](./ray-distributed-framework.md)。
 
+### WorkerGroup 怎样把一批数据送到正确的 rank？
+
+沿用上面的训练批次。假设有 8 条样本、两个 DP 副本，每个副本内部又有两个 TP rank。**Dispatch** 先按 DP 把样本分成两份，各副本处理 4 条；副本内部再按所用后端和注册协议提供对应输入。不能因为总共 4 个 rank，就给每个 rank 任意分 2 条。**Execute** 决定哪些 rank 真正调用方法，需要一起进 collective 的 rank 都要参与。**Collect** 按协议收回并拼接各 DP 副本的结果，不把同一副本内重复的输出再拼一次。
+
+这三步处理的是**样本批次**，不是训推之间的**模型权重重分片**。有些旧版本会把共置的角色封装在同一个远程 Worker 对象里，并用装饰器声明分发与收集方式；具体类名和批次载体应以所读版本为准。[verl Single Controller](https://verl.readthedocs.io/en/latest/single_controller.html)
+
 ## 六、在线、离线与 Agentic RL 的边界
 
 <strong>Online RL</strong> 通常在训练过程中持续产生与当前或近期策略有关的数据；<strong>Offline RL</strong> 则从已收集的数据中学习，通常不会为每次更新实时执行新的 Policy Rollout。二者的采样分布与策略评估问题不同。
@@ -309,6 +315,12 @@ Agentic RL 描述的是策略怎样与环境交互，与在线或离线是不同
 </div>
 
 图中 DPO 的“不生成”指训练更新不调用在线 Rollout，偏好数据仍需要在此前收集。Reference Logprob 可以预计算，部分变体也采用不同参考构造；它与 PPO 的行为策略 Old Logprob 承担不同角色。
+
+### 先区分在线采样与更新目标
+
+用策略生成答案、筛出通过规则的轨迹，再把它们当目标序列做交叉熵，是 **rejection sampling 后接 SFT**。数据由模型生成，不会自动把 SFT 变成 RL；RL 用奖励或优势调节动作概率，也不要求奖励本身一定有负值。
+
+在线强调训练期间继续与环境交互；on-policy 强调采样策略和用于估计更新的策略是否对齐。异步训练可以是在线的，同时消费旧权重产生的轨迹。典型 PPO 用固定旧策略采一批，再对这批数据做有限轮更新；这不意味着存在「只有第一个 mini-batch 才算 on-policy」的通用分界。[verl Rollout Correction](https://verl.readthedocs.io/en/latest/algo/rollout_corr.html)
 
 ### 用两个问题区分 on-policy 蒸馏与 RL
 

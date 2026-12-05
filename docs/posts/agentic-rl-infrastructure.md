@@ -34,6 +34,12 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 </figure>
 </div>
 
+### 一次工具调用里，Harness、Router 和 ReAct 各管什么？
+
+沿用查资料的例子。**Harness** 接收请求，管理会话状态、可用工具、权限和执行预算，最后汇总结果。如果系统设了独立的 **Router**，它可以把两个互不依赖的检索交给不同的 **Worker** 并行做，也可以等检索完成再安排核验。Router 决定任务交给谁；拆解任务不一定由它承担，也不是每套系统都需要独立 Router。
+
+固定查询可以直接调用 API；如果下一步取决于检索结果，Worker 可以用 **ReAct**：根据已有信息选动作，调用工具，读回观察，再决定继续还是结束。上图的 Policy → Tool → Observation 就是这一循环；权限、重试预算和停止条件仍由运行时约束。这里的业务 Worker 不等于 [Ray 的执行 Worker](./ray-distributed-framework.md)，也不等于 [RL 中接受更新的 Actor](./rl-posttraining-frameworks.md#verl-batch-flow)。[ReAct 论文](https://arxiv.org/abs/2210.03629)
+
 ## 二、Agent Trajectory 必须保留哪些信息？
 
 一条 Agent 轨迹通常涉及：
