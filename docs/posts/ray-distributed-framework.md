@@ -296,6 +296,14 @@ Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。
 
 如果明确了这几条边界，就更容易判断究竟是调度开销、对象传输、GPU 通信还是训练/推理算法造成的性能问题。
 
+### 用一批 rollout 样本看三条边界
+
+- **资源放置。** 上层先声明训练和生成分别需要哪些资源。Ray 的 Placement Group 可以成组预留资源，并按配置尽量或严格共置、分散。GPU 资源声明解决的是能在哪运行，不会自动为你创建 NCCL 通信组、决定 TP 大小或限制显存占用。
+- **数据依赖。** 一个生成任务返回 ObjectRef，后续 Ray 任务可以直接接收这个引用作为参数，不必让 Driver 先把结果取到本地再传。数据不在本节点时，仍可能发生传输；ObjectRef 也不等于 KV Cache、分布式张量或模型权重的传输协议。
+- **状态与顺序。** Actor 能把引擎或配置留在进程内，但不会自动保证多个 Actor 的权重版本一致。何时发布权重、样本属于哪个策略版本、训练端什么时候可以消费，仍由上层框架定义。一个远程调用完成，不等于所有角色都已经就绪。
+
+在 [verl 的例子](./rl-posttraining-frameworks.md#verl-batch-flow)里，Ray 主要回答「角色放在哪、调用怎么发」，Trainer 则决定「下一步该生成、打分，还是更新策略」。资源成组预留的细节可查 [Ray Placement Groups](https://docs.ray.io/en/latest/ray-core/scheduling/placement-group.html)。
+
 ## 七、总结：Ray 的执行模型与系统边界
 
 读懂 Ray 的一条主线是：
