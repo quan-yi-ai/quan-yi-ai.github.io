@@ -34,15 +34,22 @@ NUMA 是非一致内存访问：CPU 访问本地 DRAM 和访问另一插槽管�
 ## 二、同机两张卡，为什么不一定走同一条路？
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 760px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：根端、同一 PCIe 交换机和 NVSwitch 路径"><img width="760" height="285" src="../public/diagrams/gpu-server-local-links.svg" alt="根端、同一 PCIe 交换机和 NVSwitch 路径" loading="lazy" /></button></div>
-  <figcaption><div align="center">根端路径以平台实际支持 P2P 为前提；不支持时可能走主机内存中转。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 800px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：四张 GPU 分别连根端口或共用同一 PCIe Switch"><img width="800" height="365" src="../public/diagrams/gpu-server-local-links.svg" alt="四张 GPU 分别连根端口或共用同一 PCIe Switch" loading="lazy" /></button></div>
+  <figcaption><div align="center">左：跨根端口 P2P 取决于平台。右：同一交换机内可本地转发，共享上行只限制走上行的流量。</div></figcaption>
 </figure>
 </div>
 
 - **PCIe P2P**：支持对端访问时，数据可以在设备间传递，不必落进系统 DRAM。经过 Root Complex 不等于由 CPU 核手工复制。不能直接访问时，通信库可能经页锁定的主机缓冲中转，多一段 D2H、H2D，并占用主机内存带宽。
 - **同一 PCIe Switch**：支持本地转发时，GPU 间流量不一定上行到 CPU。多卡同时访问 CPU 或其他上行设备时，才可能争同一条上行链路。PCIe 5.0 ×16 约 **63 GB/s 单向**，扣了线路编码、未扣完整包开销，是理论速率；48–58 GB/s 不作为配置不明时的实测结论。
 - **NVLink Bridge 与 NVSwitch**：桥接器给指定 GPU 对提供路径。八张卡两两桥接是四组快路径，不是一个八卡全互通 NVLink 域。例如 DGX-1 的 Hybrid Cube Mesh 每卡直连四个邻居，路径与带宽不一定对称。DGX A100 则用 6 颗 NVSwitch 接 8 个 A100 SXM4，每 GPU 有 12 条 NVLink，任意 GPU 对经交换结构可达。SXM 使用底板内部走线，不用外置桥。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：八张 A100 两两桥接与八卡 NVSwitch 交换域"><img width="820" height="386" src="../public/diagrams/gpu-eight-card-nvlink-fabric.svg" alt="八张 A100 两两桥接与八卡 NVSwitch 交换域" loading="lazy" /></button></div>
+  <figcaption><div align="center">上图是四组独立桥接；下图是 DGX A100 的交换域。每张 SXM4 GPU 的 12 条 NVLink 合并画成一根示意线。</div></figcaption>
+</figure>
+</div>
 
 按 [NVIDIA 参考架构的规格](https://docs.nvidia.com/reference-architectures/hgx-ai-factory-h100-h200-b200/components)，H100 SXM 的 NVLink 总带宽标称 **900 GB/s**，B200 为 **1,800 GB/s**；这是产品的双向聚合口径，不能直接跟 PCIe 单向或某根 NVLink 比。HCCS、A800 之类的跨型号对照同样要注明方向、链路数和型号。DGX B300 规格列的是 **14.5 kW 整机功耗**，不是任意八卡机器的满载实测，也不是液冷要求。往一台机箱加更多卡，要权衡供电、散热、布线和单节点故障影响；八卡不是硬上限。
 
@@ -78,6 +85,19 @@ NUMA 是非一致内存访问：CPU 访问本地 DRAM 和访问另一插槽管�
 
 把每台服务器的第 0 张网卡接到平面 0、第 1 张接到平面 1，是一种 **多轨（multi-rail）** 组网；目的在于让流量并行，前提是 GPU 到本地网卡的路径合理、上行和交换能力跟得上。规模扩大后常用 Leaf/Spine，多级 Clos 是这类网络的组织方式；Fat Tree 强调向上层保有足够的汇聚带宽。它们不是 NCCL 算法名。
 
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 800px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：由两张网卡分出两条轨，再把单条轨扩成两层 Clos"><img width="800" height="366" src="../public/diagrams/gpu-ib-rails-and-clos.svg" alt="由两张网卡分出两条轨，再把单条轨扩成两层 Clos" loading="lazy" /></button></div>
+  <figcaption><div align="center">同色链路属于同一 Rail；右图只展开 Rail 0。跨叶路径是源 Leaf → Spine → 目标 Leaf。</div></figcaption>
+</figure>
+</div>
+
+用端口数就能看出扩容的代价：假设 Leaf 有 40 个同速端口，32 个给服务器、8 个给上行，**下行与上行带宽比就是 4:1**。同一 Leaf 内的流量不必走 Spine；多台服务器同时把流量发往另一个 Leaf，就会在上行相争。若改成 20 下行、20 上行，这层不再有静态超卖，但 Leaf 能接的服务器少了，Spine 端口和布线也更吃紧。规模继续增大可以再加 Core 层；能接上多少卡，不等于能让多少卡同时以满带宽跨叶通信。
+
+网卡也需要软件接入。例如 EFA 环境可经 AWS OFI NCCL 插件和 libfabric 接入，IB／RoCE 常见的是 verbs 路径。OFI 是软件接口，不是物理拓扑。排查时结合拓扑、NCCL 的 INIT／NET／GRAPH 日志与实测；只看到 NET/IB 字样不一定能区分 IB 和 RoCE。
+
 最后别把卡数直接换算成每卡流量。比如 Ring 在张量大小固定时，**单 rank** 发送量趋近于两份输入；所有 rank 发送量之和才近似随卡数增长。实测步时还取决于跨机部分、拥塞、同步深度及重叠。仅有「64 卡」也无法证明某个 397B 模型能训：还要交代每卡显存、序列长度、精度、优化器状态和并行切分。
 
 参考：[NVIDIA 拓扑图例](https://docs.nvidia.com/deploy/nvidia-smi/) · [DGX A100 交换域](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/) · [DGX B300 规格](https://docs.nvidia.com/dgx/dgxb300-user-guide/introduction-to-dgxb300.html) · [PCI-SIG](https://pcisig.com/what-bit-rates-does-pcie-50-specification-support-and-how-does-it-compare-prior-pcie-generations) · [GPUDirect RDMA](https://docs.nvidia.com/cuda/gpudirect-rdma/) · [AWS EFA](https://docs.aws.amazon.com/us_en/AWSEC2/latest/UserGuide/efa.html) · [NVM Express](https://nvmexpress.org/specification/nvme-over-pcie-transport-specification/)
+
+图示与写作参考：锦恢的 [GPU 集群基本结构与多机组网拓扑](https://zhuanlan.zhihu.com/p/2066185773435589967)；本文图示为重绘，硬件规格以厂商文档为准。

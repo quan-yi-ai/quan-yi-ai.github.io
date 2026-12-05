@@ -39,6 +39,15 @@ PyTorch 传统 DataParallel 常用单进程多卡；DDP 的 CUDA 常见做法是
 
 点对点操作约定参与的两个 rank；集合操作约定整组的数学结果。PyTorch 的 **send/recv** 与 **isend/irecv** 分别提供阻塞接口与返回 Work 的异步接口；异步可以先提交其他工作，但不能在操作完成前修改发送缓冲或读取未就绪的结果。GPU 上还要遵守对应后端的 stream 与 Work 同步语义，不能仅看 Python 调用返回。管道、信号量和共享内存可用于同机控制与中转，但不提供跨 GPU 的集合语义。
 
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：阻塞点对点与异步点对点的双 rank 时序"><img width="820" height="370" src="../public/diagrams/nccl-p2p-wait-timeline.svg" alt="阻塞点对点与异步点对点的双 rank 时序" loading="lazy" /></button></div>
+  <figcaption><div align="center">异步版本多了可以提交独立工作的区间。发送缓冲要等发送完成才可复用，接收缓冲要等接收完成才能消费。</div></figcaption>
+</figure>
+</div>
+
+集合原语则看结果落在哪儿：**Broadcast** 把 root 的输入复制给所有 rank；**Reduce** 只把归约结果交给 root，**AllReduce** 给所有人；**Scatter/Gather** 在 root 和各 rank 间拆／收分片，**AllGather** 则让每个 rank 都拿到全部分片；**ReduceScatter** 先归约、再让各 rank 只保留自己的结果片。操作语义不指定物理传输的连接方式。
+
 ### 从通信域到第一次 AllReduce {#communicator-first-allreduce}
 
 以一个有 4 张 GPU 的 TP 组为例。先把三个问题分开：**通信域决定谁参加，Ring 或 Tree 决定参与者按什么顺序协作，传输连接决定相邻的 rank 怎样交换数据。** 它们不是一回事。
@@ -135,3 +144,4 @@ LL 和 LL128 主要面向降低传输和同步延迟，Simple 常用于追求大
 - [NCCL Device API：LSA、Multimem 和 GIN](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/deviceapi.html) · [NCCL 用户缓冲与窗口注册](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/bufferreg.html)
 - [NCCL 点对点文档：双边和单边示例](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/p2p.html)
 - [PyTorch torchrun 编号](https://docs.pytorch.org/docs/stable/elastic/run.html) · [PyTorch FSDP2](https://docs.pytorch.org/docs/stable/distributed.fsdp.fully_shard.html) · [nccl-tests 带宽口径](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md) · [机内和跨机数据路径](./gpu-server-interconnect.md)
+- 图示与写作参考：锦恢的 [通信原语与 NCCL](https://zhuanlan.zhihu.com/p/2070850476703273991)；本文按 PyTorch 和 NCCL 的语义核验并重新绘制。
