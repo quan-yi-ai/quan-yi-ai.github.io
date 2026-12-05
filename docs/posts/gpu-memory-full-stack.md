@@ -106,7 +106,7 @@ y = x.view(-1)
 </tbody>
 </table>
 
-### 为什么需要 Caching Allocator
+#### 为什么需要 Caching Allocator
 频繁调用传统 `cudaMalloc` / `cudaFree` 可能引入昂贵的分配、释放与同步成本，打断 GPU 执行流水线。这里讨论 PyTorch 的 native caching allocator；`cudaMallocAsync` 等后端的行为有所不同。
 深度学习中显存的申请与释放十分频繁（每次前向都会产生大量临时 tensor），直接调用驱动的开销不可接受。
 因此 PyTorch 自行维护一个内存池：向驱动<strong>大块申请</strong>、内部<strong>小块复用</strong>，tensor 释放时不归还驱动，
@@ -415,29 +415,11 @@ region 外的 tensor 仍走 PyTorch 默认分配器。这也解释了为何需�
 
 TMS 是第三方库，CUDA VMM 才是 NVIDIA 提供的底层接口。`LD_PRELOAD` 是动态链接器的符号拦截机制，不是一种 GPU 内存类型。
 
-<table align="center">
-<thead>
-<tr>
-<th>接入方式</th>
-<th>进入受管路径的方式</th>
-<th>阅读源码时要确认</th>
-</tr>
-</thead>
+<table align="center" class="memory-compare">
+<thead><tr><th scope="col">接入方式</th><th scope="col">分配怎样进入 TMS</th></tr></thead>
 <tbody>
-<tr>
-<td>Preload Hook</td>
-<td>预加载动态库，拦截受支持的分配/释放符号</td>
-<td>实际调用是否经过这些符号、区域标记及后端兼容性</td>
-</tr>
-<tr>
-<td>torch 模式</td>
-<td>
-
-`CUDAPluggableAllocator` + `MemPool`
-
-</td>
-<td>分配是否发生在相应线程和 pool 的作用域内</td>
-</tr>
+<tr><th scope="row">Preload</th><td>预加载动态库，拦截受支持的分配/释放符号。核对实际调用是否经过这些符号，以及区域标记和后端兼容性。</td></tr>
+<tr><th scope="row">torch 模式</th><td>通过 <code>CUDAPluggableAllocator</code> 和 <code>MemPool</code> 接入。核对分配是否发生在相应线程和内存池的作用域内。</td></tr>
 </tbody>
 </table>
 
@@ -596,68 +578,13 @@ def on_step_end(self):    self.checkpoint_manager.update_weights(...); resume_ge
 
 `weights` 与 `kv_cache` 的生命周期不同：权重需要恢复旧值或接收训练后的新值；KV cache 在本轮生成结束并失效后通常可以重建。tag 让引擎按语义选择释放与恢复的对象，level 则是各引擎或适配器自己的策略约定。
 
-<table align="center">
-<thead>
-<tr>
-<th>本文讨论的路径</th>
-<th>权重如何处理</th>
-<th>KV cache 如何处理</th>
-<th>恢复时的重点</th>
-</tr>
-</thead>
+<table align="center" class="memory-compare">
+<thead><tr><th scope="col">路径与级别</th><th scope="col">释放与恢复</th></tr></thead>
 <tbody>
-<tr>
-<td>
-
-verl 的 SGLang 适配路径，`sleep_level=1`
-
-</td>
-<td>不通过此 release 调用释放</td>
-<td>
-
-release `kv_cache`
-
-</td>
-<td>不应对未暂停的 weights 重复执行状态转换</td>
-</tr>
-<tr>
-<td>
-
-verl 的 SGLang 适配路径，`sleep_level=2`
-
-</td>
-<td>
-
-release `weights`
-
-</td>
-<td>
-
-release `kv_cache`
-
-</td>
-<td>先恢复权重存储、更新权重，再恢复 KV cache</td>
-</tr>
-<tr>
-<td>
-
-vLLM 原生 `sleep(level=1)`
-
-</td>
-<td>备份到 CPU 并释放受管 GPU 存储</td>
-<td>丢弃</td>
-<td>wake 恢复权重内容，KV 内容重建</td>
-</tr>
-<tr>
-<td>
-
-vLLM 原生 `sleep(level=2)`
-
-</td>
-<td>常规参数丢弃，需重新加载/更新</td>
-<td>丢弃</td>
-<td>先唤醒 weights、写入权重，再唤醒 KV cache</td>
-</tr>
+<tr><th scope="row">verl / SGLang<br /><code>sleep_level=1</code></th><td><strong>释放：</strong>仅释放 KV Cache，权重不走此次 release。<br /><strong>恢复：</strong>恢复 KV Cache，不重复唤醒未暂停的权重。</td></tr>
+<tr><th scope="row">verl / SGLang<br /><code>sleep_level=2</code></th><td><strong>释放：</strong>权重与 KV Cache 都释放。<br /><strong>恢复：</strong>先恢复权重存储并更新权重，再恢复 KV Cache。</td></tr>
+<tr><th scope="row">vLLM 原生<br /><code>sleep(level=1)</code></th><td><strong>释放：</strong>权重备份到 CPU 并释放受管 GPU 存储，旧 KV 丢弃。<br /><strong>恢复：</strong>唤醒时恢复权重内容，重建 KV。</td></tr>
+<tr><th scope="row">vLLM 原生<br /><code>sleep(level=2)</code></th><td><strong>释放：</strong>常规参数和旧 KV 都丢弃。<br /><strong>恢复：</strong>先唤醒权重存储，重新加载或更新权重，再唤醒 KV Cache。</td></tr>
 </tbody>
 </table>
 
@@ -775,3 +702,14 @@ RL 训练框架
 - [vLLM CuMemAllocator](https://github.com/vllm-project/vllm/blob/955f85be04b6250d26e6915e26bdf6720fbc8258/vllm/device_allocator/cumem.py) 与 [Sleep Mode](https://docs.vllm.ai/en/latest/features/sleep_mode/)：另一条 VMM 路线及原生 sleep level 语义。
 - [verl SGLang rollout](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/workers/rollout/sglang_rollout/sglang_rollout.py)、[engine workers](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/workers/engine_workers.py) 与 [colocate async trainer](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/trainer/ppo/v1/trainer_colocate_async.py)：核对 tag、LoRA base weights 保留分支和阶段钩子。
 - [SGLang adapter](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/utils/torch_memory_saver_adapter.py) 与 [slime](https://github.com/THUDM/slime)：结合对应路径追踪引擎接入与编排。
+
+<style>
+@media (max-width: 640px) {
+  .VPDoc:has(.asb-story-header) .vp-doc .memory-compare :is(th, td) {
+    padding: 8px 6px;
+  }
+  .VPDoc .vp-doc .memory-compare th[scope="row"] {
+    white-space: nowrap;
+  }
+}
+</style>
