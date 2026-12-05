@@ -184,7 +184,7 @@ MemPool                 一个独立的 block 池，可绑定自定义分配器
 use_mem_pool(pool)      上下文作用域内的分配都走这个 pool
 ```
 `use_mem_pool` 让第三方能接管当前线程作用域内经过相应 PyTorch 分配路径的请求，而非全局替换所有 CUDA 分配。
-torch_memory_saver 的 `region()`、vLLM 的 `use_memory_pool()` 都基于这组机制。
+torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到这组机制；TMS 的 preload 模式还会在进程启动时接入 CUDA 分配符号，覆盖范围见 3.10。
 
 ---
 
@@ -382,6 +382,8 @@ torch_memory_saver.resume()
 assert weights[0].item() == 42
 ```
 
+在本文核对的 TMS 版本中，还能用 `enable_disk_backup=True` 将指定区域备份到文件。CPU 备份与磁盘备份互斥，不启用备份时则丢弃旧值。CUDA 路径通过主机中转缓冲分块搬运，数据依次经过 GPU、主机内存、文件系统，恢复时反向搬运，不是 GPU 直读 SSD。若目的是省主机内存，不要把备份目录放在 tmpfs；选择磁盘前也要把文件 I/O 算进每轮切换时间。
+
 ### 3.7 free 与 pause 的区别
 ```text
 pause: cuMemUnmap + cuMemRelease               ；保留 VA；metadata 保留（PAUSED）
@@ -439,7 +441,13 @@ TMS 是第三方库，CUDA VMM 才是 NVIDIA 提供的底层接口。`LD_PRELOAD
 </tbody>
 </table>
 
-两种方式最终都要正确跟踪分配的所有权。看到 `region()` 不能直接推断进程内所有显存都受它控制，也不能把某一种模式的兼容限制推广到所有接入方式。
+两种方式最终都要正确跟踪分配的所有权。对 preload，必须在启动目标进程时加载对应动态库；只在 Python 中设置 `hook_mode="preload"` 不会补装已错过的 Hook。设置 `TMS_INIT_ENABLE=1` 可以让匹配的分配默认进入受管路径，不是把进程里的所有显存都变成可暂停。绕过这些符号的分配，仍需找实际分配方处理。
+
+### 3.11 CUDA Graph 的显存也能让出来吗？
+
+先区分两类地址：**捕获前就已存在的静态输入、权重和缓存**，与**捕获期间由计算分配的输出和中间缓冲**。例如 `x @ w` 被捕获后，重放执行的是已录入的 GPU 工作，不会重新执行 Python 里的矩阵乘或为这段调用重新选 kernel。因此新输入应写到原静态输入缓冲；仅仅把 Python 变量 `x` 绑定到另一个 Tensor，不会更新图里的地址。
+
+普通的 `torch.cuda.graph()` 通过图私有池维持捕获分配的生命周期，不等于这些分配会随 TMS 一起暂停。在本文核对的版本中，`torch_memory_saver.cuda_graph(graph, tag="graph")` 要求 **preload**，让捕获期间符合条件的分配进入 TMS 管理。捕获前已存在的缓冲需要分别管理，不会因为加了这一层包装就自动归入 `graph` 标签。恢复后必须等映射、输入和权重都准备好，再重放；如果图里还有 NCCL，另外检查 3.8 的通信缓冲注册问题。
 
 ---
 
@@ -561,6 +569,12 @@ def release_memory_occupation(self):            # 先 flush_cache 再请求释�
 def resume_memory_occupation(self, tags=None):  # tags: weights / kv_cache
     return self._make_request("resume_memory_occupation", {"tags": tags})
 ```
+
+#### 训练 Tensor 都移走了，为什么还有 NCCL 显存？
+
+先分清两笔账：3.8 讨论的是 **应用缓冲**换了物理页后，NCCL 的注册可能失效；这里留下的是 **通信器自己持有的显存**，不应假定 TMS 会代为释放。slime 的早期做法是把训练侧相关通信组纳入可重建的生命周期，让它们在进入 rollout 前释放资源，恢复训练时再建组。
+
+NCCL 2.29.7 已提供另一条路径：用 `ncclCommMemStats` 区分可暂停与常驻显存，等在途通信结束后，用 `ncclCommSuspend(..., NCCL_SUSPEND_MEM)` 释放通信器的动态 GPU 分配，`ncclCommResume` 成功后再发通信。训练侧参与 rank 要在同一交接点停止提交工作；暂停不是销毁通信器，也不保证释放所有显存。是否能从 PyTorch 调到这条路径，要看所用构建、运行时 NCCL 版本和进程拓扑，不能把私有后端接口当成所有版本通用的调用。
 
 ### 5.3 verl（用 sleep_level 决定 tag）
 ```python
@@ -756,7 +770,8 @@ RL 训练框架
 
 - [PyTorch CUDA 显存管理、Stream 与 CUDA Graph](https://docs.pytorch.org/docs/stable/notes/cuda.html)：缓存池、`record_stream`、graph-private pool 与 replay 约束。
 - [NVIDIA CUDA Driver VMM API](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__VA.html)：地址预留、物理分配、映射与访问权限。
-- [TMS entrypoint.py](https://github.com/fzyzcjy/torch_memory_saver/blob/f67956841b39ffc1ab3103f23a717d7fcdc36222/torch_memory_saver/entrypoint.py) 与 [core.cpp](https://github.com/fzyzcjy/torch_memory_saver/blob/f67956841b39ffc1ab3103f23a717d7fcdc36222/csrc/core.cpp)：本文 CUDA pause/resume 与接入边界的实现依据。
+- [TMS entrypoint.py](https://github.com/fzyzcjy/torch_memory_saver/blob/f67956841b39ffc1ab3103f23a717d7fcdc36222/torch_memory_saver/entrypoint.py) 与 [core.cpp](https://github.com/fzyzcjy/torch_memory_saver/blob/f67956841b39ffc1ab3103f23a717d7fcdc36222/csrc/core.cpp) 与 [磁盘备份实现](https://github.com/fzyzcjy/torch_memory_saver/blob/f67956841b39ffc1ab3103f23a717d7fcdc36222/csrc/disk_backend.cpp)：本文 CUDA pause/resume、Graph 接入与备份路径的实现依据。
+- [NCCL 2.29.7 通信器管理接口](https://docs.nvidia.com/deeplearning/nccl/archives/nccl_2297/user-guide/docs/api/comms.html#ncclcommsuspend) 与 [slime v0.1.0 的训练卸载说明](https://thudm.github.io/slime/zh/blogs/release_v0.1.0.html)：通信器显存的两种处理方式。
 - [vLLM CuMemAllocator](https://github.com/vllm-project/vllm/blob/955f85be04b6250d26e6915e26bdf6720fbc8258/vllm/device_allocator/cumem.py) 与 [Sleep Mode](https://docs.vllm.ai/en/latest/features/sleep_mode/)：另一条 VMM 路线及原生 sleep level 语义。
 - [verl SGLang rollout](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/workers/rollout/sglang_rollout/sglang_rollout.py)、[engine workers](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/workers/engine_workers.py) 与 [colocate async trainer](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/trainer/ppo/v1/trainer_colocate_async.py)：核对 tag、LoRA base weights 保留分支和阶段钩子。
 - [SGLang adapter](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/utils/torch_memory_saver_adapter.py) 与 [slime](https://github.com/THUDM/slime)：结合对应路径追踪引擎接入与编排。
