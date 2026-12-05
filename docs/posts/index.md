@@ -20,6 +20,8 @@
 
 ## 推理服务与性能评测
 
+- <strong>[大模型训练与推理的调优和容错](./llm-training-serving-reliability.md)</strong> — 扩展效率、调优、异步检查点、服务观测与故障恢复。
+
 - <strong>[大模型性能指标：MFU、TTFT 与 TPOT 怎么看？](./llm-performance-metrics.md)</strong> — 训练算力利用率与推理延迟的定义、算例和对比条件。
 - <strong>[vLLM V1 架构：一条请求怎样从进队到流式输出？](./vllm-v1-request-lifecycle.md)</strong> — 沿请求解释前端、连续批处理、缓存、GPU Worker 和流式输出。
 - <strong>[AR 与 DiT 的推理有什么不同？从生成依赖到 Qwen3-Omni](./ar-dit-omni-inference.md)</strong> — 对照生成、掩码、瓶颈与并行，再看 Qwen3-Omni 的流式语音优化。
@@ -37,6 +39,9 @@
 - <strong>[MiniCPM-o 4.5：多模态语音推理的三阶段架构与性能边界](./minicpmo-45-omni-inference.md)</strong> — Thinker、Talker、Code2Wav、vLLM-Omni 与 NPU。
 
 ## GPU 显存、并行与数值验证
+
+- <strong>[从一台 GPU 服务器到集群：数据到底走哪条路？](./gpu-server-interconnect.md)</strong> — NUMA、PCIe、NVLink、RDMA、网络拓扑与 TP8 通信算例。
+- <strong>[从 DRAM 到 HBM：为什么显存带宽跑不满？](./dram-hbm-roofline.md)</strong> — 行缓冲、内存交织、并发访存与 Roofline。
 
 - <strong>[MoE 的 TP、EP 与 DeepEP：一个 token 怎样跑完专家层？](./moe-tp-ep-deepep.md)</strong> — 从共享专家和权重放置，到 dispatch、combine 与缓冲布局。
 - <strong>[NCCL 通信怎么选：从 Ring AllReduce 到对称内存](./nccl-allreduce-communication.md)</strong> — 分清通信算法、协议、互连和单边操作。
