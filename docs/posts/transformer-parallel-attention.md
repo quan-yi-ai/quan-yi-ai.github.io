@@ -231,7 +231,7 @@ TP 的核心不是“每张卡算一半”这么简单，而是要问：<strong>
 
 同一个 GEMM 有两种常见 TP 切法。设 X 的形状为 [M, K]，权重 W 为 [K, N]，TP 组大小为 T。
 
-<strong>按输出特征 N 切（Column Parallel）。</strong> 各 rank 做 [M, K] × [K, N / T] → [M, N / T]，得到不同的输出列。下游可直接消费分片时就保持原布局。只有下游需要完整输出时，才沿输出特征做 AllGather。若上游用了 SP，还可能需要在 GEMM 前沿 token 做 AllGather。这两次 AllGather 的对象和切分轴不同。
+<strong>按输出特征 N 切（Column Parallel）。</strong> 各 rank 做 [M, K] × [K, N / T] → [M, N / T]，得到不同的输出列。下游可直接消费分片时就保持原布局。只有下游需要完整输出时，才沿输出特征做 AllGather。图中默认输入已经就位；下文区分 GEMM 前的激活通信与 GEMM 后的输出收集。
 
 <strong>按输入特征 K 切（Row Parallel）。</strong> 各 rank 做 [M, K / T] × [K / T, N] → [M, N]，得到同一组输出位置的部分和。完整结果需要跨 rank 相加。若每个 rank 都要完整结果，用 AllReduce。若下游只保留本 rank 的 token 段，用 ReduceScatter，输出 [M / T, N]。
 
@@ -249,6 +249,14 @@ Attention 与 FFN 的典型 TP 实现都可以由 Column Parallel 和 Row Parall
 </div>
 
 图中使用 $Y=XW$，所以 $W$ 的形状是 $[K,N]$。PyTorch Linear 把权重存成 $[N,K]$，计算时使用转置，因此光说“横切”或“竖切”容易把逻辑轴看反。**先问本地结果是不同位置的成品，还是同一个位置的部分和，再问下游要完整结果还是分片。** 切 N 时，图里的 AllGather 是“下游需要完整输出”才走的路线；如果分片直接接下一层行并行，前向不必做这次收集。
+
+**GEMM 前还有一笔可能发生的激活通信。** 切 N 只分了权重的输出特征，每张卡还需要同一批 token 的完整输入 $X$。这份输入是否要传，取决于上游的布局：
+
+- **$X$ 已在各 TP rank 上复制**：本层直接读取本地副本，不需要再做一次 Broadcast。比如上一层行并行的 AllReduce 就可能已经给每卡留下完整激活；那笔通信在上一层。
+- **完整的 $X$ 只在一个 rank 上**：若其余 rank 都需要整份输入，可由源 rank 做 Broadcast。这是这一种输入布局的处理方式，不是列并行的固定步骤。
+- **$X$ 沿序列分在各 rank 上（Megatron TP+SP）**：通常在列并行 GEMM 前沿序列 AllGather，使每卡看到本次 GEMM 所需的 token。GEMM 后若还要收集，则是沿输出特征 $N$ 拼 $Y$ 的列，和前者不是同一次通信。
+
+切 K 时，每张卡只需要与自己权重行分片对齐的输入特征。如果上游列并行已经产出这份分片，就直接消费，不必先收齐整份 $X$ 再拆开。
 
 切 K 时，AllReduce 与 ReduceScatter 使用同一批局部 GEMM 结果。区别不在乘法，而在**归约的结果留在哪里**：AllReduce 让两张卡各留一份完整输出；图中开启 SP 的 ReduceScatter 让两张卡各拿一个 token 段，无需先在每卡生成一份完整输出再丢掉一半。这里展平了 batch 维，令 $M$ 就是单条样本的 token 数；真实实现按序列轴分片，不是沿输出特征 $N$ 分。以上只讲前向，反向还要看梯度的布局。
 
