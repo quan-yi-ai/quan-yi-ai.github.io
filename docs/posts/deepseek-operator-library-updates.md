@@ -56,6 +56,35 @@ tags: [operators, hardware-communication]
 
 沿 Mega MoE 主路径看，带 RMSNorm 的 combine 扩大了单个入口处理的范围；批量拉取和写回修改影响执行路径；fence 和尾任务排空则关系到数据何时可见、何时可以结束任务。比较性能时需要固定输出配置和同步条件，不把多做或少做的工作算成 kernel 本身的加速。
 
+#### mHC 与 Mega mHC：四条残差流怎样穿过模型 {#mhc-mega-mhc}
+
+普通 Pre-Norm Transformer 把一条残差流向后传递，每个子层执行 $x+F(\mathrm{RMSNorm}(x))$。mHC 改的是这条主干：以四路为例，每个 token 从 Embedding 的一份 $d$ 维向量初始化出四条流，此后在子层之间传递 $X\in\mathbb{R}^{4\times d}$。四条流不是四个注意力头，也不是四层。Attention 和 FFN 仍各自只接收一份 $d$ 维输入，最终进入输出头前，V4 用独立的 mHC Head 合并四路，V4.1 则用最后一个 FFN 产出的读入系数合并。
+
+先看原版 mHC 如何包住一个子层 $F$。读入系数 $A$（$1\times4$）把四条流加权成一份；$B$（$4\times4$）混合四条旧流；$C$（$4\times1$）把子层输出按不同权重加回四路。用行向量表示每条流，可写成：
+
+$$
+\begin{aligned}
+u &= AX,\\
+y &= F(\mathrm{RMSNorm}(u)),\\
+X_{\mathrm{next}} &= BX + Cy.
+\end{aligned}
+$$
+
+这里的 **Pre / Post** 是在子层前读入、在子层后写回，不是 Pre-Norm / Post-Norm 的分类。mHC 的约束加在 $B$ 上：用 Sinkhorn 归一化使它近似双随机，即元素非负、各行与各列的和接近 1。Attention 和 FFN 各有一套系数。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：mHC 与 Mega mHC 的完整数据流"><img width="1120" height="1475" src="../public/diagrams/deepseek-mhc-mega-mhc-dataflow.svg" alt="上半图从 Embedding 经过 Attention 和 FFN 跟踪四条残差流直至输出；下半图对比 Attention 到 FFN 交界的原版 mHC 和单趟 Mega mHC" loading="lazy" /></button></div>
+  <figcaption><div align="center">上半图追踪四条残差流的起点和终点；下半图对比两种路径在 Attention → FFN 交界如何生成同一形状的子层输入。点图可放大。</div></figcaption>
+</figure>
+</div>
+
+**V4.1 的单趟设计改了谁提供读入系数。** 以 Attention → FFN 为例，原版先把 Attention 的输出写回残差流 $X$，再从 $X$ 算出 FFN 自己的 $A$，最后用它加权读取 $X$。FFN 的读入因此要等系数算好。V4.1 改用 Attention 子层已算好的 $A$ 来读同一份 $X$。处理 $X$ 的同时，仍可计算 FFN 自己的系数：其中新的 $A$ 留给下一子层读入，$B$、$C$ 用于当前 FFN 写回。只把读入系数的使用向后移一个子层，不把三类系数一起移。这是模型依赖的改变，不是把 V4 的原公式原样换个执行顺序。
+
+**Mega mHC 是这个边界的融合实现，不替代 Attention 或 FFN。** 在 V4.1 的解码路径上，一个 kernel 把上一子层的 Post、下一子层的读入和输入 RMSNorm 接起来，避免为这个读入再把整组更新后的残差流从显存读一遍。若下一子层是 MoE，归一化后的激活还要送去路由与专家计算。MegaGate 只是 MoE 路由的融合实现，可用普通路由替代；可选的是融合实现，不是路由本身。这处输入 RMSNorm 也不是上文 Mega MoE 在 combine 之后可选的 RMSNorm。
+
+本次 DeepGEMM 更新优化了 Mega mHC 的归一化分区、BF16 转换和指数计算，并调整分片同步以支持安全的 CUDA Graph replay。**这次发布的 `mega_mhc` 入口仅保留 Shifted mode**。图中的原版用于说明数据依赖，不代表这个版本仍提供两种模式。减少中间张量读写，也不等于整层或端到端有同样比例的提速。
+
 ### DeepGEMM-Ascend：相似目标下的另一套实现
 
 依据 [PR #35](https://github.com/deepseek-ai/DeepGEMM-Ascend/pull/35)：
