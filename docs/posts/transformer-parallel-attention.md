@@ -239,6 +239,19 @@ Dense FFN 通常把这两种切法连用。第一层按输出特征切，本地�
 
 Attention 与 FFN 的典型 TP 实现都可以由 Column Parallel 和 Row Parallel 两种 GEMM 组合得到。下面分别沿 Head 和 FFN 中间维度推导。
 
+#### 同一个 GEMM，三种通信 {#tp-gemm-collectives}
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：双卡 GEMM 的切分轴与三种集合通信"><img width="1120" height="957" src="../public/diagrams/tp-gemm-collectives.svg" alt="同一个两行两列矩阵乘：切 N 后如需完整结果则拼列；切 K 后要按位置加部分和，可以让每卡保留完整结果，也可以让各卡只留自己的 token 行" loading="lazy" /></button></div>
+  <figcaption><div align="center">两张卡算同一个 GEMM。切 N 产出不同的列；切 K 产出相同位置的部分和。点图可查看每张卡的具体数值和输出形状。</div></figcaption>
+</figure>
+</div>
+
+图中使用 $Y=XW$，所以 $W$ 的形状是 $[K,N]$。PyTorch Linear 把权重存成 $[N,K]$，计算时使用转置，因此光说“横切”或“竖切”容易把逻辑轴看反。**先问本地结果是不同位置的成品，还是同一个位置的部分和，再问下游要完整结果还是分片。** 切 N 时，图里的 AllGather 是“下游需要完整输出”才走的路线；如果分片直接接下一层行并行，前向不必做这次收集。
+
+切 K 时，AllReduce 与 ReduceScatter 使用同一批局部 GEMM 结果。区别不在乘法，而在**归约的结果留在哪里**：AllReduce 让两张卡各留一份完整输出；图中开启 SP 的 ReduceScatter 让两张卡各拿一个 token 段，无需先在每卡生成一份完整输出再丢掉一半。这里展平了 batch 维，令 $M$ 就是单条样本的 token 数；真实实现按序列轴分片，不是沿输出特征 $N$ 分。以上只讲前向，反向还要看梯度的布局。
+
 ### Attention Head 切分与输出归约
 
 <div align="center" class="asb-figure-wrap">
@@ -261,6 +274,15 @@ Attention 与 FFN 的典型 TP 实现都可以由 Column Parallel 和 Row Parall
 ## 四　数据并行、流水线并行与序列并行
 
 TP 减少了单卡处理的特征宽度，但它没有减少模型层数，也不自动提高不同样本之间的并行度。因此需要再引入几种分工方式。
+
+单卡既可以把样本合成一个 batch，也可以把一条计算链从头跑到尾。DP 拆开前一件事，PP 拆开后一件事。用两张卡对照，最容易看出通信对象为什么不同。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：两卡 DP 与 PP 的计算对照：同步同一参数的梯度或点对点传阶段边界激活"><img width="1120" height="595" src="../public/diagrams/dp-pp-dataflow.svg" alt="两卡 DP 与 PP 的计算对照：同步同一参数的梯度或点对点传阶段边界激活" loading="lazy" /></button></div>
+  <figcaption><div align="center">DP 的两个副本同步对应参数的梯度；PP 的两个阶段分别持有不同的层，前向传激活，反向传激活梯度。</div></figcaption>
+</figure>
+</div>
 
 ### Data Parallel：复制计算路径，切分样本
 
@@ -293,6 +315,8 @@ $$
 </figure>
 </div>
 
+具体接回上面的两卡 GEMM：每张卡先拿一个 token 的完整特征；列并行投影前沿序列 AllGather，恢复两个 token；后面的行并行投影将两卡对同一位置的贡献相加，ReduceScatter 再让每卡只留一个 token。中间不是把每张卡的输出特征拼齐。
+
 这解释了一个容易混淆的点：<strong>SP 和 CP 都出现“Token 切分”，但它们的目的和 Attention 跨卡依赖并不相同。</strong> SP 常用于降低 TP 场景中的激活冗余；CP 则要让超长上下文的 Attention 跨卡完成。
 
 ## 五　上下文并行与专家并行
@@ -308,6 +332,15 @@ $$
 
 CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。FFN 逐 token 算本地分片。Attention 则跨卡取得可见的 K、V。计算全局分数的逻辑块形状为 [B, Nₕ, S / C, S]，可以逐块计算。
 
+把四个 token 按连续位置分给两张卡。对于因果 Attention，GPU 0 上的前两个 Query 不能看后两个 token；GPU 1 上的后两个 Query 却都需要 GPU 0 的 K/V。切的是输出 token 的归属，不是把注意力限制在本卡内。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：两卡 CP 因果示例：后半段 Query 需要前半段 KV，前半段不能访问未来"><img width="1120" height="395" src="../public/diagrams/cp-causal-dataflow.svg" alt="两卡 CP 因果示例：后半段 Query 需要前半段 KV，前半段不能访问未来" loading="lazy" /></button></div>
+  <figcaption><div align="center">箭头画的是因果 Attention 的逻辑依赖，不是某个通信实现的逐步轨迹。各卡仍只保留自己负责的 Query 输出。</div></figcaption>
+</figure>
+</div>
+
 设四张 GPU 组成 CP 组，每张卡持有 $S/4$ 个 Query 和相应的本地 K/V。对于本地 Query，它的注意力分母仍取决于<strong>所有可见 Key</strong>，而不是只有本地的 $S/4$ 个 Key。因此 CP 的通信不仅是“把输入分开”，还必须实现跨 GPU 的 Attention。
 
 接下来要解决的是归一化：无论把 K/V 分片送到 Query 所在 GPU，还是留在原卡计算局部贡献，每个 Query 的最终权重都要用同一个全局分母。
@@ -316,7 +349,7 @@ CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。F
 
 EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若专家权重完整放在一张卡上，本地专家做 [Tₑ, H] → [Tₑ, Fₑ] → [Tₑ, H]。流程是 Dispatch → 专家 GEMM → Combine。如果同一个专家还做专家 TP，Megatron 的 All-to-All dispatcher 可以在这两次 EP 通信之间，插入专家 GEMM 前的 AllGather 和 GEMM 后的 ReduceScatter。
 
-例如下图将两个 Token 路由到两张卡上的专家。Dispatch 按目标专家重排，Combine 则要恢复原 Token 身份；图中未画跨卡通信与本地计算的重叠。
+单卡时，每个 token 也要把它选中的专家输出加权相加，例如取两个专家时得到 $y_t=a_0E_0(x_t)+a_1E_1(x_t)$。仅做 EP 时，切的是这两个专家的权重归属，而不是权重矩阵的 K 或 N：Dispatch 将 token 送到有相应专家的卡，Combine 按原 token 身份收回贡献。下面的两卡 Top-2 图已经把这条往返画出；这里的加权相加不是 TP 组对同形状矩阵做一次 AllReduce。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 780px">
