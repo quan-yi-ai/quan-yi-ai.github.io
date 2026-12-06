@@ -36,7 +36,7 @@
         "http_status": 200,
         "updated_heading": true,
         "old_editorial_heading_absent": true,
-        "figure_count": 11
+        "figure_count": 14
       }
     },
     "migrated_articles": {
@@ -103,8 +103,8 @@
     },
     "migrated_articles_all_ok": true
   },
-  "run_id": "47589531035",
-  "source_sha": "f7fa74f57bf934c5a5b96ecaf42ea0e883adb284",
+  "run_id": "47596741976",
+  "source_sha": "2f47813156b7c90b163c2d710e6ac91d3fcd2f0e",
   "build": "success",
   "deploy": "success",
   "result": "success"
