@@ -500,7 +500,7 @@ FSDP、Megatron 等训练栈中的通用梯度同步与参数分片仍可复用�
 <td>避免把循环调用误当成多份独立参数</td>
 </tr>
 <tr>
-<td>激活检查点</td>
+<td>Activation Checkpointing（激活重计算）</td>
 <td>选择按层或按循环边界保存，重计算时恢复该轮状态与随机性</td>
 <td>多轮前向扩大激活占用</td>
 </tr>

@@ -20,7 +20,7 @@ lastUpdated: false
 
 ## 一、CPU、内存、GPU、网卡和磁盘怎么接？
 
-CPU 经本地内存控制器访问系统 DRAM；PCIe Root Complex 则连接 CPU 一侧和 PCIe 设备。GPU 自带显存，网卡负责跨机通信，本地 SSD 放数据、权重或检查点。**SSD 是存储设备；NVMe 是访问非易失性存储的协议。** 本地 NVMe SSD 常经 PCIe 连接，但并非所有 SSD 都用 NVMe。
+CPU 经本地内存控制器访问系统 DRAM；PCIe Root Complex 则连接 CPU 一侧和 PCIe 设备。GPU 自带显存，网卡负责跨机通信，本地 SSD 放数据、权重或 Checkpoint。**SSD 是存储设备；NVMe 是访问非易失性存储的协议。** 本地 NVMe SSD 常经 PCIe 连接，但并非所有 SSD 都用 NVMe。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
@@ -40,7 +40,7 @@ NUMA 是非一致内存访问：CPU 访问本地 DRAM 和访问另一插槽管�
 </figure>
 </div>
 
-- **PCIe P2P**：支持对端访问时，数据可以在设备间传递，不必落进系统 DRAM。经过 Root Complex 不等于由 CPU 核手工复制。不能直接访问时，通信库可能经页锁定的主机缓冲中转，多一段 D2H、H2D，并占用主机内存带宽。
+- **PCIe P2P**：支持对端访问时，数据可以在设备间传递，不必落进系统 DRAM。经过 Root Complex 不等于由 CPU 核手工复制。不能直接访问时，通信库可能通过主机的锁页内存（Pinned Memory）中转，多一段 D2H、H2D，并占用主机内存带宽。
 - **同一 PCIe Switch**：支持本地转发时，GPU 间流量不一定上行到 CPU。多卡同时访问 CPU 或其他上行设备时，才可能争同一条上行链路。PCIe 5.0 ×16 约 **63 GB/s 单向**，扣了线路编码、未扣完整包开销，是理论速率；48–58 GB/s 不作为配置不明时的实测结论。
 - **NVLink Bridge 与 NVSwitch**：桥接器给指定 GPU 对提供路径。八张卡两两桥接是四组快路径，不是一个八卡全互通 NVLink 域。例如 DGX-1 的 Hybrid Cube Mesh 每卡直连四个邻居，路径与带宽不一定对称。DGX A100 则用 6 颗 NVSwitch 接 8 个 A100 SXM4，每 GPU 有 12 条 NVLink，任意 GPU 对经交换结构可达。SXM 使用底板内部走线，不用外置桥。
 

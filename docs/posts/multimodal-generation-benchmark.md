@@ -47,7 +47,7 @@ tags: [inference]
 <tr>
 <td>AR</td>
 <td>自回归生成 token 或条件表示</td>
-<td>预填充、解码、KV Cache 与组批</td>
+<td>Prefill、Decode、KV Cache 与组批</td>
 </tr>
 <tr>
 <td>DiT</td>

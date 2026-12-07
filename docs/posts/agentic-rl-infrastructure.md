@@ -13,7 +13,7 @@ tags: [agentic, training]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="agentic-rl-infrastructure" tabindex="-1">Agentic RL Infrastructure：从单轮 Rollout 到多轮环境交互</h1>
-  <p class="asb-story-subtitle"><strong>动态轨迹、长尾等待与策略陈旧度如何改变后训练系统</strong></p>
+  <p class="asb-story-subtitle"><strong>动态轨迹、长尾等待与策略版本滞后如何改变后训练系统</strong></p>
   <p class="asb-story-deck">在多轮 Agent 强化学习中，模型需要反复选择动作、调用工具、读取环境反馈并继续生成。一次 Rollout 的长度不再固定，这改变了 Batch 组织、GPU 利用率、样本就绪条件和模型版本同步的工程权衡。</p>
 </div>
 
@@ -133,7 +133,7 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 
 ### 策略版本与 Staleness
 
-异步系统里，Rollout 生成样本时使用的策略 $\pi_{\theta_v}$ 可能落后于当前 Trainer 策略 $\pi_{\theta_{v+k}}$。这里用版本差 $k$ 描述策略陈旧度。版本差大值得检查，但不能只凭它推断分布偏移量：重要性采样比值取决于新旧策略对实际采样动作给出的概率。
+异步系统里，Rollout 生成样本时使用的策略 $\pi_{\theta_v}$ 可能落后于当前 Trainer 策略 $\pi_{\theta_{v+k}}$。这里用版本差 $k$ 衡量策略版本滞后（policy staleness）。版本差大值得检查，但不能只凭它推断分布偏移量：重要性采样比值取决于新旧策略对实际采样动作给出的概率。
 
 因此，系统需要明确记录生成版本、模型权重更新时间、样本允许的最大 Staleness，以及必要时的丢弃、重采样或算法修正策略。不能仅通过“所有 Worker 已经收到新权重”判断历史 Buffer 中的数据可无条件用于训练。
 
@@ -191,7 +191,7 @@ Agentic RL 更突出的是<strong>策略与外部环境的交互过程</strong>�
 5. Tool / Env 重试、超时和失败后轨迹回收的正确性。
 6. 权重同步带来的 Rollout 暂停或资源占用。
 
-任何声称“异步必然提高吞吐”的结论，都需要把新增通信开销、策略陈旧度和算法正确性放进同一次评估。
+任何声称“异步必然提高吞吐”的结论，都需要把新增通信开销、策略版本滞后和算法正确性放进同一次评估。
 
 ## 七、总结：从轨迹就绪看系统分工
 

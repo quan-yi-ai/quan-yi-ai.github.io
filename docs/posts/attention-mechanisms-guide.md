@@ -16,7 +16,7 @@ tags: [model-architecture, inference]
   <p class="asb-story-subtitle"><strong>从头共享、稀疏读取和固定状态理解不同注意力设计。</strong></p>
 </div>
 
-在标准自注意力里，注意力层会从每个 token 的向量计算出 Q、K 和 V。这里的**历史 token**，指序列中已经处理过的词元，不是 Q、K 或 V 中的某一个。比如处理第 3 个 token 时，第 1、2 个就是历史 token。当前 Query 拿第 1、2、3 个 token 的 Key 来算权重，再按权重汇总它们的 Value。
+在标准自注意力里，注意力层会从每个 token 的向量计算出 Q、K 和 V。这里的**历史 token**，指序列中已经处理过的 token，不是 Q、K 或 V 中的某一个。比如处理第 3 个 token 时，第 1、2 个就是历史 token。当前 Query 拿第 1、2、3 个 token 的 Key 来算权重，再按权重汇总它们的 Value。
 
 第 1、2 个 token 的 Query 已经用完，后面的计算还会用到它们的 Key 和 Value，所以标准注意力会把这两样保存下来。这就是 **KV Cache**。上下文越长，要保存的 K 和 V 越多；在标准的稠密注意力里，每一步要读取的数据也越多。
 

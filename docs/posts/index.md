@@ -20,7 +20,7 @@
 
 ## 推理服务与性能评测
 
-- <strong>[大模型训练与推理的调优和容错](./llm-training-serving-reliability.md)</strong> — 扩展效率、调优、异步检查点、服务观测与故障恢复。
+- <strong>[大模型训练与推理的调优和容错](./llm-training-serving-reliability.md)</strong> — 扩展效率、调优、异步 Checkpoint、服务观测与故障恢复。
 
 - <strong>[大模型性能指标：MFU、TTFT 与 TPOT 怎么看？](./llm-performance-metrics.md)</strong> — 训练算力利用率与推理延迟的定义、算例和对比条件。
 - <strong>[vLLM V1 架构：一条请求怎样从进队到流式输出？](./vllm-v1-request-lifecycle.md)</strong> — 沿请求解释前端、连续批处理、缓存、GPU Worker 和流式输出。

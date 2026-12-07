@@ -22,7 +22,7 @@ lastUpdated: false
 
 ## 1. Prefill 处理已知输入，Decode 逐步扩展它
 
-<strong>Prefill（预填充）</strong>处理的是输入 prompt。它不是 Prefix（前缀）的另一个叫法：Prefix 指一串 token 的开头，可能是一段固定系统提示词，也可能是上一轮对话的历史。Prefill 是处理输入的计算阶段。
+<strong>Prefill</strong>处理的是输入 prompt。它不是 Prefix（前缀）的另一个叫法：Prefix 指一串 token 的开头，可能是一段固定系统提示词，也可能是上一轮对话的历史。Prefill 是处理输入的计算阶段。
 
 输入 token 已经全部知道。虽然因果注意力规定每个位置只能看自己及更早的位置，一次前向仍可以并行处理多个输入位置。模型在每一层为这些位置算出 Key 和 Value。到了输入末尾，通常也拿到了生成第一个输出 token 所需的 logits。
 

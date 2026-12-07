@@ -62,6 +62,6 @@ Checkpoint 要分清保存、恢复和异步写入这三个问题：
 
 先检测到副本不可用，再停止向它路由新流量，最后由编排层按策略替换或恢复。例如在 Kubernetes 常见配置中，Pod readiness 失败后，新流量不会再被 Service 分到这个副本；这并不迁移已经开始的请求。节点故障检测、污点和驱逐涉及不同控制器与超时。Node Problem Detector 报告节点异常，但不等于自动迁移整段推理状态。隔离后需要确认健康副本的容量，防止一次故障把其余副本也压满。
 
-**在飞请求是另一件事。** 服务端如果没有可恢复的请求状态或 KV，原来的生成通常要失败、重试或重算；已经流给用户的内容也不能假装没有发生。设计重试时需要定义请求 ID、幂等/去重、重试边界，以及超时和降级策略。训练容错优先保住可重启的一致快照，在线推理优先保住流量与服务可用性，两者的恢复目标不同。
+**已经开始执行的请求是另一件事。** 服务端如果没有可恢复的请求状态或 KV，原来的生成通常要失败、重试或重算；已经流给用户的内容也不能假装没有发生。设计重试时需要定义请求 ID、幂等/去重、重试边界，以及超时和降级策略。训练容错优先保住可重启的一致快照，在线推理优先保住流量与服务可用性，两者的恢复目标不同。
 
 参考：[PyTorch Distributed Checkpoint](https://docs.pytorch.org/docs/stable/distributed.checkpoint.html) · [异步保存指南](https://docs.pytorch.org/tutorials/recipes/distributed_async_checkpoint_recipe.html) · [Kubernetes 节点状态](https://kubernetes.io/docs/reference/node/node-status/) · [Node Problem Detector](https://kubernetes.io/docs/tasks/debug/debug-cluster/monitor-node-health/)。
