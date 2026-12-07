@@ -6,6 +6,7 @@
 
 ## 模型架构与训练
 
+- <strong>[Megatron 模型接入与分布式训练](./megatron-distributed-training.md)</strong> — 从 Hugging Face 模型接入，走到两机 16 卡分工和一次完整的训练更新。
 - <strong>[Pre-Norm 与 Post-Norm：归一化放在哪里，为什么影响 Transformer 训练？](./transformer-pre-post-norm.md)</strong> — 沿同一个残差子层解释两种归一化位置，以及它们如何影响梯度和 warmup。
 
 ## RL 后训练与数据系统

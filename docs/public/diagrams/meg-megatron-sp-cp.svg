@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="815" viewBox="0 0 1560 815" role="img"><title>SP 与 CP 的逐卡对照</title><desc>同一层中 8 个 token 在 TP2、TP2 加 SP、TP2 乘 CP2 下的激活和权重布局。</desc><g font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif">
+<rect x="0" y="0" width="1560" height="815" rx="0" fill="#fff" stroke="none" />
+<text x="34" y="39" font-size="16" fill="#1076cb" font-weight="700" text-anchor="start">MEGATRON 训练  /  并行方式</text>
+<text x="34" y="87" font-size="37" fill="#17273a" font-weight="700" text-anchor="start">SP 与 CP：8 个 token 在一层里怎么走</text>
+<text x="34" y="123" font-size="20" fill="#516179" font-weight="400" text-anchor="start">SP 在同一个 TP 组内分摊激活，投影前收齐该组的 token；CP 让不同 TP 组各算一段序列，只在 Attention 交换所需 K/V。</text>
+<rect x="34" y="150" width="1492" height="430" rx="14" fill="#fbfcfe" stroke="#dce6ef" />
+<rect x="35" y="151" width="1490" height="49" rx="12" fill="#f0f5fa" stroke="none" />
+<text x="52" y="181" font-size="16" fill="#516179" font-weight="700" text-anchor="start">并行配置</text>
+<text x="219" y="181" font-size="16" fill="#516179" font-weight="700" text-anchor="start">LayerNorm / Dropout 等处的激活</text>
+<text x="573" y="181" font-size="16" fill="#516179" font-weight="700" text-anchor="start">投影前后：TP 组内</text>
+<text x="808" y="181" font-size="16" fill="#516179" font-weight="700" text-anchor="start">QKV 投影 / MLP 的局部矩阵乘</text>
+<text x="1170" y="181" font-size="16" fill="#516179" font-weight="700" text-anchor="start">权重与跨组通信</text>
+<rect x="35" y="306" width="1490" height="1" rx="0" fill="#dce6ef" stroke="none" />
+<rect x="35" y="413" width="1490" height="1" rx="0" fill="#dce6ef" stroke="none" />
+<text x="52" y="233" font-size="22" fill="#1076cb" font-weight="700" text-anchor="start">TP=2</text>
+<text x="52" y="260" font-size="16" fill="#516179" font-weight="400" text-anchor="start">不开 SP · 2 卡</text>
+<text x="219" y="231" font-size="15" fill="#516179" font-weight="700" text-anchor="start">G0</text>
+<rect x="250" y="215" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="250" y="215" width="290" height="23" rx="5" fill="#e4f2ff" stroke="#a9d0f0" />
+<text x="395" y="231" font-size="15" fill="#155f9e" font-weight="600" text-anchor="middle">token 1–8</text>
+<rect x="807" y="215" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="807" y="215" width="290" height="23" rx="5" fill="#e4f2ff" stroke="#a9d0f0" />
+<text x="952" y="231" font-size="14" fill="#155f9e" font-weight="600" text-anchor="middle">token 1–8 × W₀</text>
+<text x="219" y="266" font-size="15" fill="#516179" font-weight="700" text-anchor="start">G1</text>
+<rect x="250" y="250" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="250" y="250" width="290" height="23" rx="5" fill="#e4f5ee" stroke="#aed9c9" />
+<text x="395" y="266" font-size="15" fill="#21765f" font-weight="600" text-anchor="middle">token 1–8</text>
+<rect x="807" y="250" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="807" y="250" width="290" height="23" rx="5" fill="#e4f5ee" stroke="#aed9c9" />
+<text x="952" y="266" font-size="14" fill="#21765f" font-weight="600" text-anchor="middle">token 1–8 × W₁</text>
+<text x="573" y="236" font-size="16" fill="#516179" font-weight="400" text-anchor="start">→ 组内 token 已齐，直接算</text>
+<text x="573" y="264" font-size="16" fill="#b75928" font-weight="600" text-anchor="start">← 部分和 AllReduce</text>
+<text x="1170" y="238" font-size="16" fill="#17273a" font-weight="600" text-anchor="start">每卡持有各自的投影权重分片</text>
+<text x="1170" y="265" font-size="16" fill="#516179" font-weight="400" text-anchor="start">左列激活在两卡上重复保存</text>
+<text x="52" y="341" font-size="22" fill="#187963" font-weight="700" text-anchor="start">TP=2 + SP</text>
+<text x="52" y="368" font-size="16" fill="#516179" font-weight="400" text-anchor="start">同组 · 仍是 2 卡</text>
+<text x="219" y="337" font-size="15" fill="#516179" font-weight="700" text-anchor="start">G0</text>
+<rect x="250" y="321" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="250" y="321" width="145" height="23" rx="5" fill="#e4f2ff" stroke="#a9d0f0" />
+<text x="322.5" y="337" font-size="15" fill="#155f9e" font-weight="600" text-anchor="middle">token 1–4</text>
+<text x="219" y="372" font-size="15" fill="#516179" font-weight="700" text-anchor="start">G1</text>
+<rect x="250" y="356" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="395" y="356" width="145" height="23" rx="5" fill="#e4f5ee" stroke="#aed9c9" />
+<text x="467.5" y="372" font-size="15" fill="#21765f" font-weight="600" text-anchor="middle">token 5–8</text>
+<rect x="807" y="321" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="807" y="321" width="290" height="23" rx="5" fill="#e4f2ff" stroke="#a9d0f0" />
+<text x="952" y="337" font-size="14" fill="#155f9e" font-weight="600" text-anchor="middle">token 1–8 × W₀</text>
+<rect x="807" y="356" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="807" y="356" width="290" height="23" rx="5" fill="#e4f5ee" stroke="#aed9c9" />
+<text x="952" y="372" font-size="14" fill="#21765f" font-weight="600" text-anchor="middle">token 1–8 × W₁</text>
+<text x="573" y="343" font-size="16" fill="#1076cb" font-weight="600" text-anchor="start">→ AllGather 收齐 token 行</text>
+<text x="573" y="371" font-size="16" fill="#b75928" font-weight="600" text-anchor="start">← ReduceScatter 求和并切回</text>
+<text x="1170" y="346" font-size="16" fill="#17273a" font-weight="600" text-anchor="start">W₀、W₁ 的切法不变</text>
+<text x="1170" y="373" font-size="16" fill="#516179" font-weight="400" text-anchor="start">只在左列把重复的激活切开保存</text>
+<text x="52" y="448" font-size="22" fill="#b75928" font-weight="700" text-anchor="start">TP=2 × CP=2</text>
+<text x="52" y="475" font-size="16" fill="#516179" font-weight="400" text-anchor="start">两组 TP · 共 4 卡</text>
+<text x="219" y="446" font-size="15" fill="#516179" font-weight="700" text-anchor="start">G0</text>
+<rect x="250" y="430" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="250" y="430" width="145" height="23" rx="5" fill="#e4f2ff" stroke="#a9d0f0" />
+<text x="322.5" y="446" font-size="15" fill="#155f9e" font-weight="600" text-anchor="middle">token 1–4</text>
+<rect x="807" y="430" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="807" y="430" width="145" height="23" rx="5" fill="#e4f2ff" stroke="#a9d0f0" />
+<text x="879.5" y="446" font-size="14" fill="#155f9e" font-weight="600" text-anchor="middle">token 1–4 × W₀</text>
+<text x="219" y="476" font-size="15" fill="#516179" font-weight="700" text-anchor="start">G1</text>
+<rect x="250" y="460" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="250" y="460" width="145" height="23" rx="5" fill="#e4f2ff" stroke="#a9d0f0" />
+<text x="322.5" y="476" font-size="15" fill="#155f9e" font-weight="600" text-anchor="middle">token 1–4</text>
+<rect x="807" y="460" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="807" y="460" width="145" height="23" rx="5" fill="#e4f2ff" stroke="#a9d0f0" />
+<text x="879.5" y="476" font-size="14" fill="#155f9e" font-weight="600" text-anchor="middle">token 1–4 × W₁</text>
+<text x="219" y="514" font-size="15" fill="#516179" font-weight="700" text-anchor="start">G2</text>
+<rect x="250" y="498" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="395" y="498" width="145" height="23" rx="5" fill="#fff0e7" stroke="#edc6ab" />
+<text x="467.5" y="514" font-size="15" fill="#aa5529" font-weight="600" text-anchor="middle">token 5–8</text>
+<rect x="807" y="498" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="952" y="498" width="145" height="23" rx="5" fill="#fff0e7" stroke="#edc6ab" />
+<text x="1024.5" y="514" font-size="14" fill="#aa5529" font-weight="600" text-anchor="middle">token 5–8 × W₀</text>
+<text x="219" y="544" font-size="15" fill="#516179" font-weight="700" text-anchor="start">G3</text>
+<rect x="250" y="528" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="395" y="528" width="145" height="23" rx="5" fill="#fff0e7" stroke="#edc6ab" />
+<text x="467.5" y="544" font-size="15" fill="#aa5529" font-weight="600" text-anchor="middle">token 5–8</text>
+<rect x="807" y="528" width="290" height="23" rx="5" fill="#f8fafc" stroke="#e2eaf3" stroke-dasharray="5 4"/>
+<rect x="952" y="528" width="145" height="23" rx="5" fill="#fff0e7" stroke="#edc6ab" />
+<text x="1024.5" y="544" font-size="14" fill="#aa5529" font-weight="600" text-anchor="middle">token 5–8 × W₁</text>
+<text x="573" y="457" font-size="16" fill="#516179" font-weight="400" text-anchor="start">X 不在两套 TP 组之间拼接；</text>
+<text x="573" y="484" font-size="16" fill="#516179" font-weight="400" text-anchor="start">矩阵乘只算本组的 token</text>
+<text x="573" y="525" font-size="15" fill="#1076cb" font-weight="600" text-anchor="start">TP 组 A：G0 / G1</text>
+<text x="573" y="550" font-size="15" fill="#b75928" font-weight="600" text-anchor="start">TP 组 B：G2 / G3</text>
+<text x="1170" y="446" font-size="17" fill="#b75928" font-weight="700" text-anchor="start">K/V：G0 ↔ G2，G1 ↔ G3</text>
+<text x="1170" y="473" font-size="16" fill="#516179" font-weight="400" text-anchor="start">同一位置的 TP 权重分片在两组各有一份</text>
+<text x="1170" y="500" font-size="16" fill="#516179" font-weight="400" text-anchor="start">MLP 不在两套 TP 组之间交换激活</text>
+<text x="1170" y="527" font-size="16" fill="#516179" font-weight="400" text-anchor="start">同一权重分片的梯度在 CP 组内同步</text>
+<text x="52" y="611" font-size="17" fill="#516179" font-weight="400" text-anchor="start">CP 行为连续分段示意，未叠加 SP；实际因果 Attention 可让各卡配对处理序列前后段，以平衡计算量。</text>
+<rect x="34" y="630" width="1492" height="160" rx="12" fill="#fbfcfe" stroke="#dce6ef" />
+<rect x="35" y="631" width="1490" height="33" rx="10" fill="#edf3f9" stroke="none" />
+<text x="246" y="653" font-size="17" fill="#187963" font-weight="700" text-anchor="start">SP 序列并行</text>
+<text x="889" y="653" font-size="17" fill="#b75928" font-weight="700" text-anchor="start">CP 上下文并行</text>
+<text x="52" y="685" font-size="16" fill="#17273a" font-weight="700" text-anchor="start">用哪些卡</text>
+<text x="246" y="685" font-size="16" fill="#516179" font-weight="400" text-anchor="start">复用 TP 组，不加卡</text>
+<text x="889" y="685" font-size="16" fill="#516179" font-weight="400" text-anchor="start">固定 TP 时，每个 CP 序列分片对应一套 TP 组</text>
+<rect x="50" y="693" width="1460" height="1" rx="0" fill="#e8eef4" stroke="none" />
+<text x="52" y="714" font-size="16" fill="#17273a" font-weight="700" text-anchor="start">序列切到哪</text>
+<text x="246" y="714" font-size="16" fill="#516179" font-weight="400" text-anchor="start">局部算子保留 token 分片，投影前收齐</text>
+<text x="889" y="714" font-size="16" fill="#516179" font-weight="400" text-anchor="start">QKV 投影和 MLP 也只算本组 token</text>
+<rect x="50" y="722" width="1460" height="1" rx="0" fill="#e8eef4" stroke="none" />
+<text x="52" y="743" font-size="16" fill="#17273a" font-weight="700" text-anchor="start">通信</text>
+<text x="246" y="743" font-size="16" fill="#516179" font-weight="400" text-anchor="start">典型路径把 AllReduce 的归约与收集分开</text>
+<text x="889" y="743" font-size="16" fill="#516179" font-weight="400" text-anchor="start">Attention 在 CP 组内交换所需 K/V</text>
+<rect x="50" y="751" width="1460" height="1" rx="0" fill="#e8eef4" stroke="none" />
+<text x="52" y="772" font-size="16" fill="#17273a" font-weight="700" text-anchor="start">省什么</text>
+<text x="246" y="772" font-size="16" fill="#516179" font-weight="400" text-anchor="start">被切的激活每卡约为原来的 1/TP</text>
+<text x="889" y="772" font-size="16" fill="#516179" font-weight="400" text-anchor="start">主要序列激活与逐 token 计算分摊；有 K/V 交换开销</text>
+</g></svg>
