@@ -83,7 +83,7 @@ GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留随上
 
 ## 4. 残差流沿模型深度传信息
 
-前面讨论的都是怎样沿序列访问历史。模型表里还列了另一组机制：残差流沿模型深度传递当前 token 的表示，不负责从历史位置读取信息。Block AttnRes 虽然带有 Attention 一词，聚合的对象是前面层块的表示。
+找到早前那条配置，只回答了「这一层从历史序列读到了什么」。读出的信息还得随当前 token 的表示传到下一层。模型表里的 mHC、Block AttnRes 和 GR 处理的是这条跨层路径，不是另一种 KV 检索。Block AttnRes 虽然带有 Attention 一词，聚合的也是前面层块的表示，不是历史 token。
 
 <table align="center">
 <thead>
@@ -115,6 +115,8 @@ GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留随上
 这条轴可以与不同序列注意力组合。DeepSeek-V4 与 GLM-5.3-Flash 同样采用 mHC，长历史的保存与访问仍有各自的设计。[mHC 论文](https://arxiv.org/abs/2512.24880) · [Attention Residuals 论文](https://arxiv.org/abs/2603.15031) · [Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [NeMo 实现说明](https://docs.nvidia.com/nemo/automodel/latest/model-coverage/large-language-models/qwen/Qwen3.8-Flash-Next)
 
 ## 5. 接到推理框架时要核对什么
+
+回到推理端，先沿着一个新 token 的请求状态，追到 Attention 真正读取的数据。再对照下面三项检查，才能看出省掉的缓存或读取有没有被索引和搬运开销抵消。
 
 - **状态怎么存。** GDN/KDA 要维护每请求的固定形状状态，按位置检索的层则要维护可索引的 KV 条目。做前缀复用或投机解码时，检查状态保存、恢复和提交边界。
 - **地址怎么算。** 索引流水可能需要同时维护压缩块编号、逻辑 token 位置和物理 KV 页地址。对照 IndexPool、QSA 与 CSA 分别跟到 attention kernel 真正读取的缓存。

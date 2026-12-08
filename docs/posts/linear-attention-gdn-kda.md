@@ -668,12 +668,14 @@ $$
 
 $$
 \begin{aligned}
-U&=AB,\quad R=U\odot g+b, \\
-Y&=RC,\quad P=DE,\quad S=FG.
+U &= AB,\\
+R &= U\odot g+b,\\
+Y &= RC,\\
+P &= DE,\qquad S = FG.
 \end{aligned}
 $$
 
- $U\rightarrow R\rightarrow Y$ 是依赖链， $P,S$ 只依赖各自输入，可以前移，为 Vector 处理期间提供其他 Cube 工作。这组变量用来说明调度关系，具体 KDA 实现还需要按自身中间量逐项映射。
+$U\rightarrow R\rightarrow Y$ 是依赖链，$P,S$ 只依赖各自输入，可以前移，为 Vector 处理期间提供其他 Cube 工作。这组变量用来说明调度关系，具体 KDA 实现还需要按自身中间量逐项映射。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 700px">

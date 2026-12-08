@@ -17,7 +17,7 @@ tags: [inference, training]
   <p class="asb-story-deck">将一个 Python 函数放到多台机器上执行，除了远程调用，还需要决定任务在哪里运行、结果在哪里保存、依赖如何传递，以及 Worker 失败以后怎样恢复。沿一组真实代码追踪 Ray 的分布式执行机制。</p>
 </div>
 
-Ray 的分布式执行模型以三个基础概念为核心：<strong>Task</strong> 负责一次性远程计算，<strong>Actor</strong> 提供持久状态，<strong>ObjectRef</strong> 表示结果引用与数据依赖。理解这三者之后，才能解释 Raylet、GCS、Object Store 和 Ray 在 vLLM 分布式推理中的作用。
+先把四个平方计算发给 Ray，再让另一个远程函数处理其中一个结果：提交计算用的是 <strong>Task</strong>，把结果交给下游用的是 <strong>ObjectRef</strong>。如果多次调用必须更新同一个远端计数器，就改用能在调用之间保留状态的 <strong>Actor</strong>。先在代码里看清这三件事，再追踪集群怎样放置任务、传递结果，以及 vLLM 为什么用 Actor 管理长驻的推理 Worker。
 
 ## 一、Ray Core：Task、Actor 与 ObjectRef
 
