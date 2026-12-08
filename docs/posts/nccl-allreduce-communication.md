@@ -111,7 +111,7 @@ $$
 
 Ring 和 Tree 比的是各 rank 如何协作；如果支持在互连上做部分归约，就不必让所有工作都由 rank 自己完成。跨节点时，**CollNet** 可通过支持集合语义的网络插件，在节点内先归约，再利用支持的网络继续归约和分发。节点内则有利用 NVLink SHARP 的 **NVLS / NVLSTree**，不要把它与 InfiniBand 网络的 SHARP 混为一谈。
 
-也有的优化并不针对完整 AllReduce。比如只做 AllGather 或 ReduceScatter 时，**PAT（Parallel Aggregated Trees）**是面向多 rank、小到中等消息的候选之一。它是否可用取决于 NCCL 版本、拓扑和操作。选好算法，也还没决定这次传输用什么协议。
+也有的优化并不针对完整 AllReduce。比如只做 AllGather 或 ReduceScatter 时，**PAT**（Parallel Aggregated Trees）是面向多 rank、小到中等消息的候选之一。它是否可用取决于 NCCL 版本、拓扑和操作。选好算法，也还没决定这次传输用什么协议。
 
 ## 3. LL、LL128 和 Simple 为什么不能固定选一个？
 
