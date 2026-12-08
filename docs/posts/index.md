@@ -43,6 +43,7 @@
 
 ## GPU 显存、并行与数值验证
 
+- <strong>[NVIDIA GPU 架构详解](./nvidia-gpu-architecture.md)</strong> — GPU 芯片、L2、SM 与 Warp 调度，以及 Tensor Core 指令和累加存储的演进。
 - <strong>[从一台 GPU 服务器到集群：数据到底走哪条路？](./gpu-server-interconnect.md)</strong> — NUMA、PCIe、NVLink、RDMA、网络拓扑与 TP8 通信算例。
 - <strong>[从 DRAM 到 HBM：为什么显存带宽跑不满？](./dram-hbm-roofline.md)</strong> — 行缓冲、内存交织、并发访存与 Roofline。
 
