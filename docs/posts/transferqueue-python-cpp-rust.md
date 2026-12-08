@@ -1,6 +1,6 @@
 ---
-title: 从 TransferQueue 重构理解 Python、C++ 与 Rust
-description: 以 TransferQueue 的 Rust Controller 和 PayloadTransfer 重构为线索，理解 Python、C++、Rust 在 RL 基础设施中的分工、瓶颈与工程权衡。
+title: TransferQueue 为什么用 Rust，而不是 C++？
+description: 从 TransferQueue 的 Rust Controller RFC 出发，拆解 Python 热路径、C++ 的等价方案、Rust 的工程取舍，以及后来优化过的 Python 基线。
 sidebar: false
 aside: right
 outline: [2, 2]
@@ -12,14 +12,13 @@ tags: [training]
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">从 TransferQueue 重构理解 Python、C++ 与 Rust</h1>
-  <p class="asb-story-subtitle"><strong>从 RL 数据管道的控制面、数据面到编程语言选型</strong></p>
-  <p class="asb-story-deck">为什么一个以 Python 为主的 RL 数据基础设施，会考虑用 Rust 重构高频控制路径，并为 SimpleStorage 引入可插拔的传输层？关键不只是语言运行速度，而是瓶颈位置、状态表示与模块边界。</p>
+  <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">TransferQueue 为什么用 Rust，而不是 C++？</h1>
+  <p class="asb-story-subtitle"><strong>从一个 Controller RFC，看 Python、C++ 和 Rust 的工程取舍</strong></p>
 </div>
 
-假设 Trainer 要取一批已经打完分的回答。系统先要找出符合条件的样本，再把对应的 Tensor 送到训练进程。前一步查索引与就绪状态，属于控制面；后一步搬实际数据，属于数据面。
+第一次看到 [TransferQueue 的 Rust Controller RFC](https://github.com/Ascend/TransferQueue/issues/220)，我先想到的是：**既然要把热点从 Python 挪出来，为什么不用 C++？** C++ 本来就能控制内存布局、调度原生线程，也能接 ZeroMQ 和 Python。对这个 Controller 来说，C++ 和 Rust 都能直接实现位图、索引和二进制编解码；没有理由仅凭语言认定 C++ 会慢。
 
-[TransferQueue](https://github.com/Ascend/TransferQueue) 的两项重构分别对应这两步：Rust Controller 处理高频元数据请求，PayloadTransfer 为 SimpleStorage 提供可替换的传输接口。下文先看控制面为什么受限，再讨论语言选型和数据面接口各自解决什么问题。
+要回答这个问题，先跟一条请求走。Trainer 想取一批已打分的回答，先发 `GET_META` 查哪些样本已就绪，再到存储后端取 Tensor。**这次重写的是查索引、更新状态和回 RPC 的 Controller，不是搬 Tensor 的存储引擎。** 下文把两件事分开：原 Python 路径为什么慢，以及如果做成同样的原生模块，Rust 和 C++ 的真正差别是什么。后来 Python Controller 本身也有优化，这让区分两类收益更重要。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
@@ -64,7 +63,7 @@ TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《T
 
 性能分析的起点是定位<strong>高频请求实际经过的执行路径</strong>，而非仅根据语言判断效率。
 
-顺着开头那批回答看，Trainer 发出 GET_META 时，Reward 可能还没写完。拿不到完整 Batch 的消费者会继续轮询，于是同一个等待期会产生多次请求。GET_META、NOTIFY_DATA_UPDATE 和 KV 相关 RPC 又共用 Python 的请求循环。事件循环能重叠 I/O 等待，却不会让这些 CPU 密集的处理并行；GIL 是其中一个约束。
+回到 RFC 对比的旧 Python 实现。Trainer 发出 `GET_META` 时，Reward 可能还没写完。拿不到完整 Batch 的消费者会继续轮询，于是同一个等待期会产生多次请求。GET_META、NOTIFY_DATA_UPDATE 和 KV 相关 RPC 又共用 Python 的请求循环。事件循环能重叠 I/O 等待，却不会让这些 CPU 密集的处理并行；GIL 是其中一个约束。
 
 请求进入处理逻辑后，Controller 还要在按索引跨度分配的稀疏 `torch.int8` Tensor 上查找就绪状态。某些检查先构造临时 Mask，再扫描较大的范围。选出样本不等于处理完：部分 `BatchMeta`、dtype 等元数据还要走 Python 侧的序列化路径才能回复 Trainer。这样一来，负担既可能是同一批数据被频繁查询，也可能是每次查询本身处理得太慢。
 
@@ -84,7 +83,7 @@ TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《T
 - <strong>Rust：</strong> 负责对 CPU 热路径更敏感的协议处理、状态数据结构与并发请求执行。
 - <strong>PyO3：</strong> 在两套运行时之间明确生命周期和数据调用边界；必要时调用 Python 侧能力。
 
-这种设计不是“完全摆脱 Python”，而是<strong>把最频繁的工作放在更合适的执行环境中</strong>。自定义 Python Sampler 等能力仍需要考虑 GIL 和回调开销。PR #223 合入方案使用内建的插入顺序 FIFO，额外 Sampler 配置会告警并回退到内建 FIFO，不能据此假设 RFC 中全部能力均已完成。
+这种设计不是“完全摆脱 Python”，而是<strong>把最频繁的工作放在更合适的执行环境中</strong>。自定义 Python Sampler 等能力仍需要考虑 GIL 和回调开销。截至 2026 年 12 月 8 日，主线的 Rust 路径仍用内建的插入顺序 FIFO；传入自定义 Sampler 配置会告警并使用内建实现。RFC 设想的 Python Sampler 回调不能当成当前已交付的能力。[当前配置与实现](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py#L182-L227)
 
 ### Dense Row、Bitset 与并发请求处理
 
@@ -121,7 +120,11 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 稀疏索引场景的吞吐差异更为明显。根据实现说明，Python 路径的某些扫描成本依赖索引跨度，而 Rust 的 Dense Row 与 Bitset 设计更接近按活跃分区规模处理。因而这里比较的不只是语言性能，也包括<strong>算法和状态结构的复杂度差异</strong>。
 
-如果后续要严谨分析，应补充单独消融：只换编码格式、只换状态结构、只换执行语言/并发模型时，吞吐与 P99 分别变化多少。当前公开的这些结果不足以精确拆分每一种改动的贡献。
+### Python 也在优化，旧跑分不能代表今天的差距
+
+后来合入的 [PR #245](https://github.com/Ascend/TransferQueue/pull/245) 让 Python 查询直接取所需的行和列，避免先复制大范围状态。该 PR 的本地 ZMQ 测试里，64 条高索引样本的生产状态查询从 **2.110 ms 降到 0.381 ms**；4,096 行的稠密查询则几乎没变。[PR #246](https://github.com/Ascend/TransferQueue/pull/246) 又移除了消费标记时重复的索引构造，并减少 `BatchMeta` 打包时的临时对象。
+
+这两项都没换语言。它们不能和上面的 34.3×、421.6× 直接相除：请求类型、负载和计时口径都不同。**旧表说明的是一版 Python 到一版 Rust 实现的整体收益，不能当成今天的差距。** 截至 2026 年 12 月 8 日，项目的[库默认配置](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml)仍是 Python；[跨节点压测脚本](https://github.com/Ascend/TransferQueue/pull/251)可选择后端，并默认选 Rust。压测脚本的默认值不是库的默认值。
 
 ## 五　Python、C++ 与 Rust 的系统选型
 
@@ -132,6 +135,12 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 <strong>Python 的长处是把系统接起来。</strong> Ray Actor 的部署和发现、训练侧的调用、配置和调试都能沿用现有生态。NumPy、PyTorch 等库的大块计算本来也可以在原生代码里执行，所以「用 Python」不等于「每一步都在解释器里算」。
 
 这里的问题是高频 RPC 一次只处理少量元数据，每次却都要经过 Python 请求循环、对象处理、状态检查和回复编码。在 PR 使用的普通 CPython 配置下，同一进程的 Python 线程不能靠加线程并行执行这些 Python 字节码；`asyncio` 能重叠 I/O 等待，不会替状态扫描并行计算。先改轮询、状态表示和编码仍然有价值；把整个高频路径放进原生模块，则能避免在每次 RPC 上反复跨回 Python。这个判断针对该实现，不适用于所有 Python 运行时。[CPython 的 Free-threading 说明](https://docs.python.org/3/howto/free-threading-python.html)
+
+### 为什么不改成 Python 多进程？
+
+[Python 多进程](./python-concurrency-runtime.md)可以让独立 CPU 任务并行，但 Controller 不只是一个计算函数。比如一个 worker 收到字段就绪通知，另一个 worker 正在判断同一 Partition 哪些样本可取，它们必须看到一致的状态，不能各自复制一份后随意更新。多进程方案仍可做，但要设计进程间通信、共享内存与同步，或把 Partition 按进程分片并处理跨分片请求。
+
+[Ray Actor](./ray-distributed-framework.md)解决的是进程的部署、发现和调用，不会自动把这个 Actor 内的元数据循环拆到多核。该 RFC 选择在原 Actor **进程内**替换请求引擎，让状态不额外跨进程；已有的客户端 ZMQ 通信仍然存在。C++ 也能做出同样的进程内设计。
 
 ### C++ 和 Rust 都能跑这条路径，差别在哪？
 
@@ -147,6 +156,8 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 </table>
 
 如果用 C++，同样能在 Ray Actor 里通过 [pybind11](https://pybind11.readthedocs.io/en/stable/advanced/misc.html#global-interpreter-lock-gil) 嵌入模块，让不碰 Python 对象的原生路径脱离 GIL；Dense Row、位图和 MessagePack 也都能照样实现。<strong>绕开 GIL、使用紧凑数据结构，都不是 Rust 独有的能力。</strong>
+
+即使只比较性能，C++ 也不是退而求其次。两者都编译为机器码，都能用连续内存、位操作和 SIMD。比如每次用一个 64 位机器字筛 64 个候选位，C++ 的 `uint64_t` 和 Rust 的 `u64` 都能表达同样的操作。这个请求最终跑多快，更值得看实际扫描了多少内存、分配和复制了几次、线程等锁多久，而不是仅看语言。已有 C++、CUDA 或通信库需要复用时，C++ 的集成成本也可能更低。
 
 更具体地说，假设一边在编码 `GET_META` 的回复，另一边要清理 Partition。回复如果还借着 Partition 里的内存，清理时就不能先把它回收。C++ 可以用 RAII、`shared_ptr` 或复制出独立缓冲，把这条规则落实下来；Rust 则可以让借用的生命周期受编译器约束，或把要跨线程共享的不可变字节放进 `Arc<[u8]>`。PR 确实用后者表示了一部分 MessagePack 元数据。这个例子说明的是所有权怎么表达，不是说 Rust 自动保证清理和读取的业务顺序正确。锁竞争、死锁、请求顺序、FFI 与 `unsafe` 边界仍须验证。[Rust 的 Send 与 Sync](https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html)
 

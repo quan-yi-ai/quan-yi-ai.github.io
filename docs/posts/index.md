@@ -25,7 +25,7 @@
 - <strong>[Agentic RL Infrastructure：从单轮 Rollout 到多轮环境交互](./agentic-rl-infrastructure.md)</strong> — 工具调用、轨迹长尾、异步采样和 Staleness。
 - <strong>[大模型 RL 后训练框架：算法数据流与系统架构](./rl-posttraining-frameworks.md)</strong> — PPO/GRPO、Rollout、Advantage、同步与异步权重更新。
 - <strong>[TransferQueue：RL 训推分离中的样本读写](./transferqueue.md)</strong> — RL 训推分离、样本字段状态、DataFlow 与存储后端。
-- <strong>[从 TransferQueue 重构理解 Python、C++ 与 Rust](./transferqueue-python-cpp-rust.md)</strong> — Rust Controller、PyO3 与传输层重构。
+- <strong>[TransferQueue 为什么用 Rust，而不是 C++？](./transferqueue-python-cpp-rust.md)</strong> — 对照 Python、C++、Rust 的 Controller 方案，区分语言、数据结构与协议带来的收益。
 
 ## 推理服务与性能评测
 

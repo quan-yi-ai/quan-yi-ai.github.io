@@ -393,7 +393,7 @@ TransferQueue 的核心价值可以归结为三件事：用全局样本索引和
 
 ### Controller 与传输层的后续演进
 
-Python Controller 的高并发 Metadata 处理、Rust/PyO3 重构和可插拔传输层的实现分析，参见 [《从 TransferQueue 重构理解 Python、C++ 与 Rust》](./transferqueue-python-cpp-rust.md)。
+Python Controller 的高并发 Metadata 处理、Rust/PyO3 重构和可插拔传输层的实现分析，参见 [《TransferQueue 为什么用 Rust，而不是 C++？》](./transferqueue-python-cpp-rust.md)。
 
 ## 参考资料
 
