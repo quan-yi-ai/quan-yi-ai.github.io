@@ -61,6 +61,11 @@ html { scroll-behavior:smooth; }
   margin-inline: auto;
   overflow-x: auto;
 }
+.VPDoc .vp-doc table :is(th, td) {
+  /* Keep whole terms when sizing columns; break long strings only as a fallback. */
+  overflow-wrap: break-word;
+  word-break: normal;
+}
 .VPDoc .vp-doc table :is(th, td) > p { margin: 0; }
 .VPDoc .vp-doc .asb-figure-wrap { display: flow-root; }
 .VPDoc div[class*="language-"] { border-radius:12px; }

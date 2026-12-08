@@ -80,7 +80,7 @@ tags: [training]
 这里的分工是：
 
 - <strong>Python / Ray：</strong> 与现有 RL 框架集成，保留成熟的调度和应用 API。
-- <strong>Rust：</strong> 负责对 CPU 热路径更敏感的协议处理、状态数据结构与并发请求执行。
+- <strong>Rust：</strong> 负责对 CPU 热路径更敏感的原生请求循环、协议处理与状态索引。
 - <strong>PyO3：</strong> 在两套运行时之间明确生命周期和数据调用边界；必要时调用 Python 侧能力。
 
 这种设计不是“完全摆脱 Python”，而是<strong>把最频繁的工作放在更合适的执行环境中</strong>。自定义 Python Sampler 等能力仍需要考虑 GIL 和回调开销。截至 2026 年 12 月 8 日，主线的 Rust 路径仍用内建的插入顺序 FIFO；传入自定义 Sampler 配置会告警并使用内建实现。RFC 设想的 Python Sampler 回调不能当成当前已交付的能力。[当前配置与实现](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py#L182-L227)
@@ -221,4 +221,4 @@ TransferQueue 的这两条路线形成了一个有用的对照：
 - [RFC #208：PayloadTransfer 接口](https://github.com/Ascend/TransferQueue/issues/208)
 - [PR #214：SimpleStorage 传输层抽象](https://github.com/Ascend/TransferQueue/pull/214)
 
-上述 RFC / PR 的实现范围和状态以对应链接为准；文中的性能数字均为其报告结果，未经独立复测。
+Controller RPC 的数字来自项目报告；本文独立运行的是上面的三语言扫描小实验，没有复测完整 Controller。

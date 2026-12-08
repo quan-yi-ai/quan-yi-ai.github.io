@@ -13,11 +13,11 @@ tags: [agentic, training]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="agentic-rl-infrastructure" tabindex="-1">Agentic RL Infrastructure：从单轮 Rollout 到多轮环境交互</h1>
-  <p class="asb-story-subtitle"><strong>动态轨迹、长尾等待与策略版本滞后如何改变后训练系统</strong></p>
-  <p class="asb-story-deck">在多轮 Agent 强化学习中，模型需要反复选择动作、调用工具、读取环境反馈并继续生成。一次 Rollout 的长度不再固定，这改变了 Batch 组织、GPU 利用率、样本就绪条件和模型版本同步的工程权衡。</p>
 </div>
 
-以一个需要查资料的任务为例：模型发出搜索请求，读到结果后再决定下一步动作，最后给出答案。训练时，动作、工具反馈和终止状态共同构成一条轨迹（Trajectory）。即使这些任务同时发出，也会因工具响应和生成长度不同而先后结束。
+两组搜索任务同时发出去。第一组有一条轨迹还在等搜索工具，第二组已经全部结束。要是 Trainer 规定整批到齐才更新，第二组也只能等；允许就绪的组先走，就还得判断这些回答是不是用太旧的策略采出来的。
+
+为什么工具慢一次能拖住训练？先沿一条搜索轨迹看：模型决定搜什么，读取工具结果，再决定继续搜还是给出答案。训练要还原模型实际看到了什么、做了哪个动作，才知道哪些 token 应该进入损失。
 
 <div id="一、从-rlhf-rlvr-过渡到-agentic-rl" aria-hidden="true"></div>
 

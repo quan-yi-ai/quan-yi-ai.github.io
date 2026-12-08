@@ -104,7 +104,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 [20:51:35] Memory pool end. avail mem=3.36 GB
 ```
 
-也就是说，日志记录的 K 与 V Cache 各约 <strong>12.82 GB</strong>，合计约 <strong>25.64 GB</strong>；与权重的 1.18 GB 相比，KV Cache 占了明显更大的显存比例。用[模型配置](https://huggingface.co/Qwen/Qwen3-0.6B/blob/167b8104f88905a951069f5f95f9776908da5f68/config.json)也能核对这个量级：28 层、每层 8 个 KV 头、每头 128 个元素、BF16 每元素 2 字节。每个 token 的 K 或 V 都约占 56 KiB，乘上 240,120 个槽位，K、V 各约 12.82 GiB，吻合日志中标成 `GB` 的数值。这只是 KV 数据的估算，不包括显存池外的临时缓冲。
+日志把 K 与 V 各记作 `12.82 GB`，权重一栏记作 `1.18 GB`。用[模型配置](https://huggingface.co/Qwen/Qwen3-0.6B/blob/167b8104f88905a951069f5f95f9776908da5f68/config.json)核对 KV 的单位：28 层、每层 8 个 KV 头、每头 128 个元素、BF16 每元素 2 字节，算下来每个 token 的 K 或 V 占 56 KiB。乘上 240,120 个槽位，K、V 各约 **12.82 GiB**，合计约 **25.65 GiB**。这里 KV 日志虽然写 `GB`，数值用的是二进制口径。这个计算只覆盖 KV 数据，不含显存池外的临时缓冲。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 630px">

@@ -13,35 +13,11 @@ tags: [inference, model-architecture]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="minicpmo-architecture" tabindex="-1">MiniCPM-o 4.5：多模态语音推理的三阶段架构与性能边界</h1>
-  <p class="asb-story-subtitle"><strong>从模型分阶段执行到 NPU 后端和流式数据交付</strong></p>
-  <p class="asb-story-deck">多模态语音生成不再是一次 LLM Decode。理解 vLLM-Omni 的 Thinker、Talker 与 Code2Wav，需要同时看模型语义、不同 Stage 的执行方式、跨 Stage 数据路由，以及 Ascend NPU 的硬件适配边界。</p>
 </div>
 
-同一条语音请求中，语言模型负责理解输入并生成中间表示，语音模块据此产生音频编码，最后由解码模块还原波形。首段声音什么时候能播出，取决于中间表示和音频编码何时可以交给下游。先看 MiniCPM-o 4.5 怎样组织多模态输入和语音输出，再看 vLLM-Omni 如何部署这条管线。
 
-下文对照 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) 的公开代码，区分模型内部结构与服务阶段，并用首段音频延迟和完整响应耗时定位瓶颈。
 
-## Omni-Flow：在同一时间轴上看、听和说
-
-MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和语音输出放在共享时间轴上。多模态 Encoder 持续处理输入，语言主干结合视听表示和历史状态产生文本及控制信息，再由交错式语音解码与流式 Flow Matching Decoder 恢复音频。这一模型层面的全双工结构，需要与下文的服务阶段拆分分别理解。
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 680px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构"><img width="680" height="495" src="../public/images/figures/minicpmo-45-omni-inference-01.png" alt="MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构" loading="lazy" /></button></div>
-  <figcaption><div align="center">Omni-Flow 的编码器、全双工语言主干、交错语音解码与流式波形恢复。来源：<a href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB / MiniCPM-o 4.5</a>。</div></figcaption>
-</figure>
-</div>
-
-TDM（时分复用）把并行到达的音频、视频等输入按时间分组，组织成语言主干可以处理的序列。官方说明中的 1 Hz 指主动交互判断的频率。视频和音频的输入切片，以及波形输出分片，各自有单独的时间粒度。
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 680px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o TDM 输入主动发言判断和流式输出"><img width="680" height="425" src="../public/diagrams/minicpm-tdm.svg" alt="MiniCPM-o TDM 输入主动发言判断和流式输出" loading="lazy" /></button></div>
-  <figcaption><div align="center">共享时间轴允许模型一边说话一边继续接收输入。依据 <a href="https://openbmb.cn/en/model/minicpm-o-4-5">官方模型说明</a>。</div></figcaption>
-</figure>
-</div>
-
-<div id="二、thinker-→-talker-→-code2wav-一次语音输出的真实阶段" aria-hidden="true"></div>
+第一段声音什么时候能播？Thinker 先产生可供后续使用的文本侧表示，Talker 再生成音频 Codec Token。等 Talker 凑出第一段可消费的 Codec Chunk，Code2Wav 才能把它变成波形。弄清这里在等什么，才能判断一个优化省的是首包等待，还是后续音频生成的时间。
 
 ## 一、Thinker → Talker → Code2Wav：一次语音输出的真实阶段
 
@@ -65,6 +41,28 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 源码和公开 Recipe 可参见 [当前三阶段配置](https://github.com/vllm-project/vllm-omni/blob/main/recipes/OpenBMB/MiniCPM-o-4_5.md)。
 
 <div id="一、三个代码库在解决不同问题" aria-hidden="true"></div>
+
+## Omni-Flow：在同一时间轴上看、听和说
+
+MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和语音输出放在共享时间轴上。多模态 Encoder 持续处理输入，语言主干结合视听表示和历史状态产生文本及控制信息，再由交错式语音解码与流式 Flow Matching Decoder 恢复音频。这一模型层面的全双工结构，需要与下文的服务阶段拆分分别理解。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构"><img width="680" height="495" src="../public/images/figures/minicpmo-45-omni-inference-01.png" alt="MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构" loading="lazy" /></button></div>
+  <figcaption><div align="center">Omni-Flow 的编码器、全双工语言主干、交错语音解码与流式波形恢复。来源：<a href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB / MiniCPM-o 4.5</a>。</div></figcaption>
+</figure>
+</div>
+
+TDM（时分复用）把并行到达的音频、视频等输入按时间分组，组织成语言主干可以处理的序列。官方说明中的 1 Hz 指主动交互判断的频率。视频和音频的输入切片，以及波形输出分片，各自有单独的时间粒度。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o TDM 输入主动发言判断和流式输出"><img width="680" height="425" src="../public/diagrams/minicpm-tdm.svg" alt="MiniCPM-o TDM 输入主动发言判断和流式输出" loading="lazy" /></button></div>
+  <figcaption><div align="center">共享时间轴允许模型一边说话一边继续接收输入。依据 <a href="https://openbmb.cn/en/model/minicpm-o-4-5">官方模型说明</a>。</div></figcaption>
+</figure>
+</div>
+
+<div id="二、thinker-→-talker-→-code2wav-一次语音输出的真实阶段" aria-hidden="true"></div>
 
 ## 二、三个代码库在解决不同问题
 

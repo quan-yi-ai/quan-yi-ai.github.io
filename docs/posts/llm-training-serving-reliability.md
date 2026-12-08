@@ -63,7 +63,7 @@ Checkpoint 要分清保存、恢复和异步写入这三个问题：
 | 调度与并发 | 静态或连续批处理、Chunked Prefill、PD 分离 | 吞吐对 TTFT／尾延迟的影响；阶段分离还要交接 KV。 |
 | 基础设施 | TP／PP／DP／CP／SP／EP 放置、NUMA／链路、NCCL、容器与观测 | 用 trace、队列长度、延迟分位和通信基准定位，容器封装本身不是加速。 |
 
-实现细节分别见 [KV Cache 与 PD 分离](./prefill-decode-kv-cache.md)、[投机解码](./speculative-decoding-guide.md)和[GPU 互联拓扑](./gpu-server-interconnect.md)。上一节是在副本健康时做优化；如果一个副本突然离线，要分别处理新流量和正在执行的请求。
+实现细节分别见 [KV Cache 与 PD 分离](./prefill-decode-kv-cache.md)、[投机解码](./speculative-decoding-guide.md)和[GPU 互联拓扑](./gpu-server-interconnect.md)。前面这些优化针对还能正常产出的副本；如果一个副本突然离线，要分别处理新流量和正在执行的请求。
 
 ## 四、推理容错：新请求能迁走，不代表生成到一半也能接上
 
