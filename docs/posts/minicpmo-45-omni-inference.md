@@ -21,7 +21,6 @@ tags: [inference, model-architecture]
 
 下文对照 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) 的公开代码，区分模型内部结构与服务阶段，并用首段音频延迟和完整响应耗时定位瓶颈。
 
-
 ## Omni-Flow：在同一时间轴上看、听和说
 
 MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和语音输出放在共享时间轴上。多模态 Encoder 持续处理输入，语言主干结合视听表示和历史状态产生文本及控制信息，再由交错式语音解码与流式 Flow Matching Decoder 恢复音频。这一模型层面的全双工结构，需要与下文的服务阶段拆分分别理解。
@@ -42,7 +41,7 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 </figure>
 </div>
 
-<span id="二、thinker-→-talker-→-code2wav-一次语音输出的真实阶段" aria-hidden="true"></span>
+<div id="二、thinker-→-talker-→-code2wav-一次语音输出的真实阶段" aria-hidden="true"></div>
 
 ## 一、Thinker → Talker → Code2Wav：一次语音输出的真实阶段
 
@@ -65,7 +64,7 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 源码和公开 Recipe 可参见 [当前三阶段配置](https://github.com/vllm-project/vllm-omni/blob/main/recipes/OpenBMB/MiniCPM-o-4_5.md)。
 
-<span id="一、三个代码库在解决不同问题" aria-hidden="true"></span>
+<div id="一、三个代码库在解决不同问题" aria-hidden="true"></div>
 
 ## 二、三个代码库在解决不同问题
 

@@ -264,7 +264,7 @@ if __name__ == "__main__":
 </tbody>
 </table>
 
-<span id="七、实践中的选择准则" aria-hidden="true"></span>
+<div id="七、实践中的选择准则" aria-hidden="true"></div>
 
 ## 六、实践中的选择准则
 
@@ -278,7 +278,7 @@ if __name__ == "__main__":
 
 回到开头的百请求服务：网络调用可以交给事件循环；只有同步 API 的客户端可移到线程池；纯 Python 计算如果成了瓶颈，再测清序列化和进程间通信的成本，判断是否值得拆到进程池。真实服务可以同时用这几种方法，而不是只选一种。
 
-<span id="六、cpython-为什么能执行我们写的-python-文件" aria-hidden="true"></span>
+<div id="六、cpython-为什么能执行我们写的-python-文件" aria-hidden="true"></div>
 
 ## 附录：CPython 的执行过程
 

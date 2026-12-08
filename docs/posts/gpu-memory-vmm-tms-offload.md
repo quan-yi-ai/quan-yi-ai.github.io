@@ -21,7 +21,7 @@ tags: [hardware-communication, training]
 
 本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)。
 
-<span id="三、训推共置为什么需要-sleep-wake" aria-hidden="true"></span>
+<div id="三、训推共置为什么需要-sleep-wake" aria-hidden="true"></div>
 
 ## 一、训推共置为什么需要 Sleep / Wake？
 
@@ -35,7 +35,7 @@ tags: [hardware-communication, training]
 
 先判断一份数据是否必须保留旧值，再处理持有它的引用；缓存清理属于释放手段，不等同于备份策略。下面分别比较 TMS 和训练框架如何做这两个决定。
 
-<span id="一、先确定卸载需要保留什么" aria-hidden="true"></span>
+<div id="一、先确定卸载需要保留什么" aria-hidden="true"></div>
 
 ## 二、先确定卸载需要保留什么
 
@@ -73,7 +73,7 @@ tags: [hardware-communication, training]
 
 TMS 是第三方库，CUDA VMM 是底层接口。两者提供的地址管理能力，不会自动判断一个梯度是否已被消费，也不会替训练循环选择正确的暂停时刻。
 
-<span id="二、sleep-wake-必须位于安全边界" aria-hidden="true"></span>
+<div id="二、sleep-wake-必须位于安全边界" aria-hidden="true"></div>
 
 ## 三、Sleep/Wake 必须位于安全边界
 

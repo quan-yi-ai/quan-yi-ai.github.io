@@ -14,7 +14,7 @@ tags: [hardware-communication, inference, training]
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
 </div>
 
-<span id="rl-训推共卡的显存复用机制" aria-hidden="true"></span>
+<div id="rl-训推共卡的显存复用机制" aria-hidden="true"></div>
 
 # GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡
 
@@ -22,7 +22,7 @@ tags: [hardware-communication, inference, training]
 
 RL 训推共卡把问题再往前推一步：**能不能保留一个仍在使用的 Tensor 的虚拟地址，同时暂时把背后的物理显存让给训练？** 这正是 CUDA VMM 和 TMS 要解决的问题。地址能保留，数据却不一定会保留；这个区别决定了推理恢复时，哪些内容要拷回、哪些要重写或重建。
 
-<span id="零、核心结论" aria-hidden="true"></span>
+<div id="零、核心结论" aria-hidden="true"></div>
 
 - **删引用**：`del tensor` 只删除一个 Python 引用；另一个 Tensor 还在引用同一份 Storage，就不能释放。
 - **清空闲缓存**：`torch.cuda.empty_cache()` 只归还分配器里可释放的空闲部分，不碰活跃 Tensor。
@@ -30,7 +30,7 @@ RL 训推共卡把问题再往前推一步：**能不能保留一个仍在使用
 
 下文从 PyTorch 分配器讲到 CUDA VMM，再看 SGLang、vLLM 如何管理权重和 KV Cache，最后沿一轮 RL 训练看显存怎么交接。训练侧选择保存哪些参数、优化器状态和梯度，属于[训练状态卸载专题](./gpu-memory-vmm-tms-offload.md)。
 
-<span id="一、整体调用链" aria-hidden="true"></span>
+<div id="一、整体调用链" aria-hidden="true"></div>
 
 ## 一、四层各管什么
 
@@ -43,7 +43,7 @@ RL 训推共卡把问题再往前推一步：**能不能保留一个仍在使用
 
 ---
 
-<span id="二、pytorch-显存底层" aria-hidden="true"></span>
+<div id="二、pytorch-显存底层" aria-hidden="true"></div>
 
 ## 二、PyTorch 怎样分配和回收显存
 
@@ -192,7 +192,7 @@ torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到�
 
 缓存分配器能回收空闲块，但前述交接要求暂时让出仍绑定着 Tensor 的显存，还不能丢掉 Graph 引用的地址。TMS 用 CUDA VMM 解除并恢复这些映射。
 
-<span id="_3-0-为什么采用-cuda-vmm-而非-del-重新-alloc" aria-hidden="true"></span>
+<div id="_3-0-为什么采用-cuda-vmm-而非-del-重新-alloc" aria-hidden="true"></div>
 
 ### 3.0 为什么不删除后重新分配
 
@@ -339,7 +339,7 @@ metadata.allocHandle = newAllocHandle;  // 句柄换了，但 ptr 没换
 不要求是 pause 前的同一组物理页；映射回原虚拟地址后，Tensor 的地址可以保持不变，但数据与通信注册等资源仍需单独处理。
 在本文讨论的 CUDA 路径中，无备份缓冲即使映射回原地址，也不保证保留旧值或被清零。下一次读取前，要先写入有效权重或重建缓存。
 
-<span id="_3-5-pause-前为何必须先-synchronize" aria-hidden="true"></span>
+<div id="_3-5-pause-前为何必须先-synchronize" aria-hidden="true"></div>
 
 ### 3.5 解除映射前怎样保证没有访问
 文件：`torch_memory_saver/torch_memory_saver/entrypoint.py` · `pause()`
@@ -618,7 +618,7 @@ verl on_step_end → resume(tags=["weights"]) → update_weights → resume(tags
 
 ---
 
-<span id="八、怎样验证显存轮换有效" aria-hidden="true"></span>
+<div id="八、怎样验证显存轮换有效" aria-hidden="true"></div>
 
 ## 七、用哪些指标验证显存轮换
 
@@ -659,7 +659,7 @@ verl on_step_end → resume(tags=["weights"]) → update_weights → resume(tags
 
 回到同一批 GPU 的显存交接：先在安全边界停掉对旧映射的访问，备份必须保留的数据，再解除物理映射；恢复时先建立映射，再装载有效权重、按需重建 KV，最后恢复执行。
 
-<span id="七、分层锚点-仓库内相对路径" aria-hidden="true"></span>
+<div id="七、分层锚点-仓库内相对路径" aria-hidden="true"></div>
 
 ## 附录：源码索引
 

@@ -21,7 +21,6 @@ tags: [training, hardware-communication]
 
 下文先看字段就绪状态怎样被记录，再跟一遍生产者写入和训练端读取，最后比较存储后端并解释如何定位交付瓶颈。
 
-
 ## 一、训推分离与 RL 数据管理需求
 
 在一次 RL 后训练迭代中，Rollout 生成 Response，Reward 计算反馈，Trainer 消费相应字段并更新模型。它们可以部署在同一组 GPU 上分时运行，也可以由独立进程甚至独立集群运行。
@@ -198,7 +197,6 @@ SimpleStorage 是 TransferQueue 常用的基础存储后端，经典路径以 CP
 
 在基础实现里，`StorageUnitData.put_data` 以 Global Index 为 Key 写入每个字段，`get_data` 根据字段名与索引读回结果。多个 StorageUnit 分担存储与网络请求，并不等于每个 Unit 都保存一份完整的 Global Batch。
 
-
 #### 适用场景与瓶颈
 
 - 优点：依赖相对少、部署与调试成本低；很适合本地调试、功能验证和初期分布式训练。
@@ -210,7 +208,6 @@ SimpleStorage 是 TransferQueue 常用的基础存储后端，经典路径以 CP
 MooncakeStore 是 TransferQueue 的高性能 KV 型存储 Backend，支持层次化存储及可配置的 TCP/RDMA 数据传输。它通常需要额外的 Mooncake 软件组件、元数据协调服务、内存段配置以及网络能力。文档将其标为 beta，具体接口和配置应以所用版本为准。
 
 MooncakeStore 更像一个可远程访问的共享数据层：写入方以 Key 标识数据，读取方使用对应 Key/元信息找到数据。和 SimpleStorage 一样，训练框架可以通过上层统一接口访问它，但底层的数据放置、迁移和传输路径不同。
-
 
 #### 配置示意与必要条件
 
@@ -273,7 +270,6 @@ backend:
 </tr>
 </tbody>
 </table>
-
 
 选择后端不能仅看“是否支持 RDMA”。需要结合真实的字段类型、单次 Payload 大小、并发量、网络资源、部署维护成本和训练端的等待时间。
 

@@ -813,12 +813,6 @@ GDN/KDA 的理解路径可以沿着同一组对象展开：门控作用于旧状
 
 固定大小的循环状态适用于 GDN/KDA 单层单请求的增量推理。两者把历史写进同一个状态，无法按原 token 位置逐项读取。表中的压缩倍率描述全局主 KV 在序列维度的条目数，滑窗与索引缓存另算。
 
-
-
-
-
-
-
 [GLM-5.3-Flash 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [IndexPool 位置展开](https://naatyu.github.io/atlas/training/frontier-recipes/) · [DeepSeek-V3.2](https://arxiv.org/abs/2512.02556) · [Kimi K3 模型卡](https://huggingface.co/moonshotai/Kimi-K3) · [Qwen3.8-Flash-Next 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [QSA 位置展开](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/attention/qsa/kernel.py) · [DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
 
 ### 两种循环层与全局层的组合

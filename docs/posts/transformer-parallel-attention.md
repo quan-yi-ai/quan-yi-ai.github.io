@@ -317,7 +317,6 @@ $$
 
 这只是<strong>一个 Microbatch 的单个 Stage 边界激活</strong>，不包括反向梯度、额外通信或流水调度开销。PP 的关键工程问题是 Microbatch 数量、Stage 负载均衡与 Pipeline Bubble。
 
-
 ### Sequence Parallel：让部分激活不必在整个 TP 组复制
 
 在 Megatron 风格的 TP+SP 中，常将 Norm / 残差等位置的激活沿序列维保留为 $[B, S/T, H]$。进入需要完整 Token 的 Column Parallel GEMM 前，先在 TP 组 AllGather；Row Parallel GEMM 后使用 ReduceScatter，直接把输出恢复成 Token 分片。
@@ -696,16 +695,6 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 </tr>
 </tbody>
 </table>
-
-
-
-
-
-
-
-
-
-
 
 ### MHA、GQA、MQA、MLA 如何影响并行布局与 KV 体积
 

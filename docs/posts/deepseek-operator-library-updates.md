@@ -25,7 +25,6 @@ DeepSeek 在 2026 年 11 月 26—27 日集中更新了几套算子库。理解�
 拿到专家 ID 后，为什么新的 Mega MoE 要在合并结果写回时顺便做可选 RMSNorm？因为另起一个算子，就可能把同一份结果从 HBM 再读一遍。同一条路径上，DeepEP 扩展了通信缓冲区、冗余专家映射和 FP32 combine，影响的是专家贡献怎样回来，而不是专家 GEMM 本身。
 注意力链路上的取舍也相似。索引打分、Top-K 选择和稀疏注意力是三步不同工作。FlashMLA 的 Ascend 950 路径把 Query 预处理、稀疏 Attention 和输出量化合在一起，但历史 KV 仍要读，DeepSelect 也仍是从现成分数里做选择。下文沿输入与输出核对这些边界。
 
-
 ## 二、六个库的更新范围
 
 下表日期按 GitHub 的 UTC 合入时间记录。阅读以固定提交为基线，避免后续主分支变化混入本次讨论。
@@ -47,17 +46,6 @@ DeepSeek 在 2026 年 11 月 26—27 日集中更新了几套算子库。理解�
 ### DeepGEMM：融合范围与执行调度都在变化
 
 先跟着刚进 MoE 层的 token，看路由的中间 logits 为什么不必整块写回。
-
-
-
-
-
-
-
-
-
-
-
 
 #### MegaGate：从激活得到专家 ID 和权重 {#mega-gate}
 
@@ -155,13 +143,6 @@ $$
 
 CUDA 路径讲清了数据会经过哪些步骤；到了 Ascend，优化目标接近，但能融到何处、如何捕获图和何时同步需要按各自后端看。
 
-
-
-
-
-
-
-
 Ascend 的 **MQA logits** 读索引器的 Query 和历史 Key，算的是候选打分，输出可交给 DeepSelect 选 Top-K；它不等同于 FlashMLA 后续对 Value 做加权求和。此次优化的是打分路径的流水。MegaGate 的 batch-invariant deterministic mode、Mega mHC 的 NPU Graph replay 与 CUDA 的能力也应按各自接口核对。
 
 <details>
@@ -180,13 +161,6 @@ Ascend 的 **MQA logits** 读索引器的 Query 和历史 Key，算的是候选�
 ### DeepEP：通信对象与执行模式扩展
 
 回到发往另一张卡的 token：前面谈的是把几段工作排进一个融合入口，接着单看通信要负责什么。
-
-
-
-
-
-
-
 
 核心问题是：通信缓冲区何时能变，映射如何影响专家负载，精度要求如何进入 combine，以及计算与通信怎样同步。
 
@@ -221,12 +195,6 @@ Dispatch 接收激活和路由信息，把 token 数据及元数据交给专家�
 
 同样的 dispatch 和 combine 到 Ascend 上，需要自己的建连、队列和故障恢复路径。
 
-
-
-
-
-
-
 这里“移除 HCCL runtime 依赖”有明确组件范围，不能直接扩写成整个系统完全不用 HCCL。
 
 #### Ascend 路径：同名原语，设备结论分开 {#deepep-ascend-dataflow}
@@ -248,11 +216,6 @@ Dispatch 接收激活和路由信息，把 token 数据及元数据交给专家�
 ### FlashMLA：一次需要单独展开的注意力融合
 
 沿另一个例子看：一个 Decode Query 拿到历史位置之后，真正的 KV 读取和输出量化怎样接上？
-
-
-
-
-
 
 `h_q = 128` 指 query heads 数量，不能写成 head dimension 为 128。重大融合主要属于这里明确标注的 Ascend 路径，也不能概括成 CUDA 注意力实现全部重写。
 
@@ -326,7 +289,7 @@ DeepSelect 读的是已经算好的逐行分数，例如稀疏索引器给出的
 </figure>
 </div>
 
-<span id="三、接下来怎么读源码" aria-hidden="true"></span>
+<div id="三、接下来怎么读源码" aria-hidden="true"></div>
 
 ## 四、接下来怎么读源码
 

@@ -19,7 +19,7 @@ tags: [agentic, training]
 
 以一个需要查资料的任务为例：模型发出搜索请求，读到结果后再决定下一步动作，最后给出答案。训练时，动作、工具反馈和终止状态共同构成一条轨迹（Trajectory）。即使这些任务同时发出，也会因工具响应和生成长度不同而先后结束。
 
-<span id="一、从-rlhf-rlvr-过渡到-agentic-rl" aria-hidden="true"></span>
+<div id="一、从-rlhf-rlvr-过渡到-agentic-rl" aria-hidden="true"></div>
 
 ## 一、交互过程与奖励来源
 
