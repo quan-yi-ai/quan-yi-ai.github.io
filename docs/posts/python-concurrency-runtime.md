@@ -14,12 +14,11 @@ tags: []
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="python并发模型" tabindex="-1">Python 并发模型：从 asyncio、GIL 到多进程</h1>
   <p class="asb-story-subtitle"><strong>协程、线程和进程，究竟分别在解决什么瓶颈？</strong></p>
-  <p class="asb-story-deck">并发不是把所有任务都变快。一次 await 为什么能让其他任务继续运行？GIL 限制了什么？线程池与进程池在 CPU 计算和 I/O 等待上有什么本质差异？从执行权、状态与资源所有权三个角度理解 Python 的并发模型。</p>
 </div>
 
 设一个服务同时处理一百个请求。大部分请求若在等网络，事件循环可以趁等待推进其他请求；如果请求主要在执行纯 Python 计算，瓶颈就变成了 CPU。选协程、线程还是进程时，先判断任务在哪里等待、在哪里执行，以及是否共享状态。
 
-本文围绕 CPython 的常见执行环境，依次讨论事件循环、协程和 Task、结构化并发、GIL 与线程，以及多进程的独立地址空间。文中的代码以现代 Python 3 为背景；特别注明 Python 3.13+ 可选的 free-threaded 构建与传统启用 GIL 的解释器存在差异。
+这篇以通常启用 GIL 的 CPython 为背景。Python 3.13 起也有可选的 free-threaded 构建，后面会单独说明哪些线程结论不能照搬。
 
 ## 一、并发与并行首先是两种不同的概念
 

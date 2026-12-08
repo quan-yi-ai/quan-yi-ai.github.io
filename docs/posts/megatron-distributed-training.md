@@ -15,7 +15,9 @@ tags: [training]
   <h1 id="megatron-distributed-training" tabindex="-1">Megatron 模型接入与分布式训练</h1>
 </div>
 
-训练一个大模型时，Megatron 要解决三个问题：怎么把已有模型接入训练框架，怎么让多张 GPU 分工，以及怎么把多个微批的计算合成一次参数更新。这里以 Qwen3-32B 的两机 16 卡配置为主线：先看 Bridge 如何接入 Hugging Face 模型，再看各张卡持有什么、何时通信，最后跟着一轮训练走完数据准备、前后向、参数更新和断点恢复。训练流程以 Megatron Bridge v0.7.0 为例。
+两台机器各有 8 张卡，怎么合起来训一份 Qwen3-32B？第一台存第 0–31 层，第二台存第 32–63 层，同机的 8 张卡再分每层的权重。例如第二台的一张卡只拿第 40 层 QKV 权重的一片，算对应的输出分片。前向越过第 31 层时，机器间交接的是激活；反向交回的是激活梯度，不会临时把下一层权重搬过去。
+
+下面先看这片 QKV 怎么从 Hugging Face Checkpoint 装到卡上，再跟一个微批走前向、反向和参数更新。训练入口以 Megatron Bridge v0.7.0 为例。
 
 ## 1. 模型接入：从 Hugging Face 到各个 rank
 
@@ -49,7 +51,7 @@ Transformer Engine 是 Core 可调用的算子库；NeMo AutoModel 则是另一�
 
 ## 2. Megatron 的并行方式
 
-两机 16 卡配置采用 TP=8、PP=2，数据并行（DP）和上下文并行（CP）都设为 1。每台机器的 8 张卡合算一个流水阶段：第一台处理 embedding 和第 0–31 层，第二台处理第 32–63 层和输出头。两台机器合起来是一份模型副本。频繁的 TP 集合通信留在节点内；训练时，PP 边界前向传激活，反向传对应的激活梯度。
+把开头的分工写成配置：每层矩阵由同一台机器的 8 张卡分担，TP=8；两台机器各跑一段，PP=2。两段加起来才是一份模型，所以 DP=1；没有沿序列拆 token，所以 CP=1。读图 1 时先找两件事：同一层各卡的输出是相加还是拼接？这一批激活何时从第一台交到第二台？
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
@@ -172,7 +174,7 @@ PP 通常使用 NCCL 点对点收发，TP 则在层内频繁做集合通信。�
 
 ## 3. 训练流程
 
-第二章讲了各张卡怎么分工。这一章把视角拉回一次训练任务：Bridge 先把配方、命令行参数和运行环境变成最终配置，再据此建立分布式模型、数据迭代器和优化器。进入训练循环后，Megatron Core 调度每个微批的前后向；Bridge 按配置驱动参数更新、评估和保存。
+卡上的层和权重都定好了，接下来是谁送入第一批数据、谁等微批梯度都齐了才更新？图 8 从启动到训练循环画出这条调用链：Bridge 管配置与训练循环，Core 调度每个微批的前后向，评估和 Checkpoint 则按外层配置触发。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">

@@ -13,10 +13,11 @@ tags: [operators, hardware-communication]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="deepseek-operator-library-updates" tabindex="-1">DeepSeek 算子库更新总览：DeepGEMM、FlashMLA 与 DeepEP</h1>
-  <p class="asb-story-subtitle"><strong>从输入到输出看算子融合、通信与运行边界。</strong></p>
 </div>
 
-DeepSeek 在 2026 年 11 月 26—27 日集中更新了几套算子库。理解这些变化，可以先跟一个 token 走完 MoE：MegaGate 决定它发给哪些专家，DeepEP 这类通信组件负责派发和回传，Mega MoE 则把派发、专家计算和合并排进一条执行流水。再换成一个 Decode Query：索引器先打分，Top-K 给出历史位置，FlashMLA 才读取对应的 KV 做注意力。沿这两条路径看，就知道每次融合省的是哪次张量读写，又有哪些通信和计算不能省。以下区分 CUDA 与 Ascend，以及源码改动与实测收益。
+一个 token 要送给两个专家。**专家分数需要整块写回显存吗？两份专家结果合并后，还要再读一遍才能做归一化吗？** DeepSeek 在 2026 年 11 月 26—27 日更新的算子库，分别动了这两个位置：MegaGate 省的是路由中间量的读写，Mega MoE 的部分推理路径把可选 RMSNorm 接到 Combine 尾部。专家所在的卡还是得拿到激活，专家计算和最终写回也没有消失。
+
+再用一个 Decode Query 看另一个边界：先是索引器打分，接着选出 Top-K 历史位置，FlashMLA 才读取对应的 KV。发版记录和源码只说明哪些步骤改了；下面区分 CUDA 与 Ascend 的实现，也不把少读一次中间量直接当成实测提速。
 
 按数据流跳读：[MegaGate](#mega-gate) · [Mega MoE](#mega-moe) · [mHC](#mhc-mega-mhc) · [解码投影](#v41-projection) · [GEMM 尾处理](#gemm-epilogues) · [DeepEP](#deepep-dataflow) · [FlashMLA](#flashmla-flow) · [DeepSelect](#deepselect-topk)
 
@@ -27,7 +28,10 @@ DeepSeek 在 2026 年 11 月 26—27 日集中更新了几套算子库。理解�
 
 ## 二、六个库的更新范围
 
-下表日期按 GitHub 的 UTC 合入时间记录。阅读以固定提交为基线，避免后续主分支变化混入本次讨论。
+下文按这次发布的固定提交分析。要核对 PR 或复现某一条路径，再展开版本表。
+
+<details>
+<summary>六个库的 PR、固定提交与 UTC 合入时间</summary>
 
 <table align="center">
 <thead><tr><th scope="col">库 / PR</th><th scope="col">更新标题与合入记录</th></tr></thead>
@@ -40,6 +44,8 @@ DeepSeek 在 2026 年 11 月 26—27 日集中更新了几套算子库。理解�
 <tr><td><a href="https://github.com/deepseek-ai/DeepSelect/pull/37">DeepSelect</a></td><td>Add FP32 TopK Kernel for Ascend<br />2026-11-26 · <code>e90f113014a2</code></td></tr>
 </tbody>
 </table>
+
+</details>
 
 ## 三、逐库拆解：融合、通信与 Top-K
 
@@ -62,9 +68,9 @@ MegaGate 从归一化后的 token 激活读取 $T\times d$ 张量，乘路由权
 
 #### Mega MoE：从分发、专家计算到合并 {#mega-moe}
 
-输入是 **token 激活、路由算出的专家 ID 与权重，以及专家参数**。Dispatch 把 token 激活送往承载选中专家的 rank。专家做 up/gate 投影、SwiGLU 和 down 投影；Combine 将各专家结果按原 token 对齐并合并。比如两个专家输出分别为 $y_1,y_2$，权重为 0.25、0.75，路由专家的合并结果就是 $0.25y_1+0.75y_2$。有的实现会提前乘权重，不能从公式断定它一定在 Combine 算子里乘。
+接着看刚才那个 token：MegaGate 选中了第三个和第一个专家，权重分别是 $1/3$ 和 $2/3$。Dispatch 把激活送到持有这两个专家的 rank；各专家用自己的参数做 up/gate 投影、SwiGLU 和 down 投影。如果第一个专家算出 $y_1$、第三个专家算出 $y_3$，Combine 要按原 token 对齐两份结果，得到 $(2/3)y_1+(1/3)y_3$。这个式子描述合并的数学结果，不规定权重一定由 Combine kernel 乘上。
 
-MegaGate 交出 ID 和权重后，才轮到派发与专家计算。参考路径分开调用 EP dispatch、专家计算与 EP combine，启用 Norm 时再读合并结果做归一化。融合入口组织分块拉取、专家计算与合并写回；本次调整了低延迟调度、批量拉取、原子访问和 streaming store。在支持该功能的低精度路径上，Combine 尾部可选 RMSNorm，最后写 BF16 或 FP32，不要把这个能力套到所有输入精度。仍需读权重、跨卡传输和写回最终输出；fence 和尾任务排空保证数据可见及正确收尾，不是新增数学算子。
+参考路径分别执行 EP dispatch、专家计算和 EP combine。若启用 Norm，还会从显存读回合并结果，再做归一化；这一步才是下面的融合要省掉的中间读写。融合入口组织分块拉取、专家计算与合并写回；本次调整了低延迟调度、批量拉取、原子访问和 streaming store。在支持该功能的低精度路径上，Combine 尾部可选 RMSNorm，最后写 BF16 或 FP32，不要把这个能力套到所有输入精度。仍需读权重、跨卡传输和写回最终输出；fence 和尾任务排空保证数据可见及正确收尾，不是新增数学算子。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">

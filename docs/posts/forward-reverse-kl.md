@@ -48,30 +48,9 @@ $$
 
 单项的对数比可以为负，但**整体 KL 非负**；等于零当且仅当两个分布相同（连续时几乎处处相同）。若左边给某些事件正概率，右边却完全不给概率，KL 可以是无穷。KL 通常不对称，也不是几何距离。
 
-如果要用 KL 比较的不是一枚硬币，而是多个变量（比如后文 VAE 里的多个潜变量），还要知道什么时候能把每一维的代价分别计算。若两边都能分解成独立分量的乘积，就可以直接把各维的 KL 相加：
-
-$$
-\begin{aligned}
-&D_{\mathrm{KL}}(P_1P_2\Vert Q_1Q_2) \\
-&=D_{\mathrm{KL}}(P_1\Vert Q_1) \\
-&\quad+D_{\mathrm{KL}}(P_2\Vert Q_2).
-\end{aligned}
-$$
-
-如果变量有关联，要用**条件**分布做链式分解，而不是把边缘分布逐维相加：
-
-$$
-\begin{aligned}
-&D_{\mathrm{KL}}(P_{XY}\Vert Q_{XY}) \\
-&=D_{\mathrm{KL}}(P_X\Vert Q_X) \\
-&\quad+\mathbb E_{x\sim P_X}
-\big[D_{\mathrm{KL}}(P_{Y\mid x}\Vert Q_{Y\mid x})\big].
-\end{aligned}
-$$
-
 ## 2. Forward 和 Reverse：一个更怕漏，一个更怕乱放
 
-能不能按维相加，和按哪个分布取平均，是两件事。回到开头那个问题：把目标放在左边还是右边，分别会让模型更怕哪一类错误？固定命名：$P$ 是目标，$Q$ 是要优化的模型。Forward KL 指 $D_{\mathrm{KL}}(P\Vert Q)$；Reverse KL 指 $D_{\mathrm{KL}}(Q\Vert P)$。两个名字取决于先约定谁是目标，与前向和反向传播无关。
+回到开头那个问题：把目标放在左边还是右边，分别会让模型更怕哪一类错误？固定命名：$P$ 是目标，$Q$ 是要优化的模型。Forward KL 指 $D_{\mathrm{KL}}(P\Vert Q)$；Reverse KL 指 $D_{\mathrm{KL}}(Q\Vert P)$。两个名字取决于先约定谁是目标，与前向和反向传播无关。
 
 | 方向 | 按谁加权 | 对模型最直接的压力 |
 | --- | --- | --- |
@@ -131,6 +110,27 @@ $$
 
 第一项负责重构，第二项约束编码器分布不要任意偏离先验。它确实是损失里直接计算的 KL，但**不要把它标成 Forward KL**：如果把先验当参照，模型在左、先验在右，按前面的约定仍是 Reverse 方向。更清楚的叫法是「先验正则项」；和上段的「后验差距」分开记。两条公式可以同时成立，不是两个相反的 KL 在同时优化。
 
+实现里常把各个潜变量的 KL 加起来。为什么能直接加？固定观测 $x$，当近似后验和先验都能各自写成独立分量的乘积，联合 KL 就能按下面的方式逐维相加。这里 $P,Q$ 只是要对比的两个分布：
+
+$$
+\begin{aligned}
+&D_{\mathrm{KL}}(P_1P_2\Vert Q_1Q_2) \\
+&=D_{\mathrm{KL}}(P_1\Vert Q_1) \\
+&\quad+D_{\mathrm{KL}}(P_2\Vert Q_2).
+\end{aligned}
+$$
+
+如果变量有关联，要用**条件**分布做链式分解，而不是把边缘分布逐维相加：
+
+$$
+\begin{aligned}
+&D_{\mathrm{KL}}(P_{XY}\Vert Q_{XY}) \\
+&=D_{\mathrm{KL}}(P_X\Vert Q_X) \\
+&\quad+\mathbb E_{x\sim P_X}
+\big[D_{\mathrm{KL}}(P_{Y\mid x}\Vert Q_{Y\mid x})\big].
+\end{aligned}
+$$
+
 例如编码器用对角高斯，$\sigma_i$ 是第 $i$ 维标准差，先验为标准正态，则可以直接算：
 
 $$
@@ -139,6 +139,8 @@ $$
 &=\tfrac12\sum_i\big(\mu_i^2+\sigma_i^2-1-\log\sigma_i^2\big).
 \end{aligned}
 $$
+
+只看一维：若编码器给出的均值从 0 移到 1，标准差仍为 1，先验项就从 0 增到 0.5 nat。变大的是偏离先验的代价，不是这个样本的重构误差。
 
 还有一个不同层面的说法：如果直接在数据空间做最大似然，目标对应从真实数据到生成边缘分布的 Forward KL，即 $D_{\mathrm{KL}}(p_{\mathrm{data}}(x)\Vert p_\theta(x))$（在相应期望与熵存在时）。VAE 优化的是 ELBO：对每个样本，它都是该样本对数似然 $\log p_\theta(x)$ 的下界。**数据空间的 $x$ 和后验推断中的 $z$ 不是同一个比较对象。** [VAE 原论文，第 2.2 节](https://arxiv.org/pdf/1312.6114#page=3)
 
