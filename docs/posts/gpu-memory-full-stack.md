@@ -270,9 +270,9 @@ struct AllocationMetadata {
 对一块尚未释放的受管分配，`ACTIVE` 表示目前有物理映射，`PAUSED` 表示映射已解除。该版本在状态不符合操作要求时会直接报错退出。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 520px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：TMS 状态机：ACTIVE 与 PAUSED 之间切换"><img width="520" height="205" src="../public/images/gpu-memory-full-stack/tms-state-machine.svg" alt="TMS 状态机：ACTIVE 与 PAUSED 之间切换" loading="lazy" /></button>
-  <figcaption><div align="center">图 5：暂停期间不访问这段显存；恢复后才重新建立虚拟地址到物理显存的映射。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 600px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：TMS 状态机：ACTIVE 与 PAUSED 之间切换"><img width="600" height="205" src="../public/images/gpu-memory-full-stack/tms-state-machine.svg" alt="TMS 状态机：ACTIVE 与 PAUSED 之间切换" loading="lazy" /></button>
+  <figcaption><div align="center">图 5：暂停先解除映射；没有其他映射与句柄引用时，物理分配才会回收。恢复时重新把物理显存映射到原地址。</div></figcaption>
 </figure>
 </div>
 
@@ -435,7 +435,7 @@ SGLang 通过 `release/resume_memory_occupation` 管理交接，vLLM 用 `sleep/
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 640px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：SGLang 与 vLLM 两条路线汇流到 CUDA VMM"><img width="640" height="330" src="../public/images/gpu-memory-full-stack/engine-two-routes.svg" alt="SGLang 与 vLLM 两条路线汇流到 CUDA VMM" loading="lazy" /></button>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：SGLang 与 vLLM 两条路线汇流到 CUDA VMM"><img width="640" height="234" src="../public/images/gpu-memory-full-stack/engine-two-routes.svg" alt="SGLang 与 vLLM 两条路线汇流到 CUDA VMM" loading="lazy" /></button>
   <figcaption><div align="center">图 7：SGLang 和 vLLM 的分配器接入路径不同，底层都使用 CUDA VMM 管理映射。</div></figcaption>
 </figure>
 </div>
