@@ -137,7 +137,74 @@ Triton 允许开发者以 Block 为粒度描述索引和张量运算，编译器
 
 `mode="max-autotune"` 会在适用路径上搜索并测量候选实现，例如矩阵乘模板配置，以增加编译成本换取稳态性能的机会。缓存可减少重复搜索，但具体收益仍由形状和硬件决定。
 
-## 七、CUDA Graphs 与编译器的关系
+## 七、模式重写：为什么先改哪一处会影响结果？
+
+Inductor 识别出一串算子后，可以把它们换成另一个等价实现。但**一条改写让局部更简单，也可能让下一条规则认不出原来的结构**。先用两个整数运算看清楚这件事。
+
+### 同样的规则，为什么会走到两个结果？
+
+```mlir
+%c2 = arith.constant 2 : i32
+%m = arith.muli %x, %c2 overflow<nsw> : i32
+%q = arith.divsi %m, %c2 : i32
+return %q : i32
+```
+
+`nsw` 是 **No Signed Wrap**：这里讨论乘法不发生有符号溢出的输入。没有这个前提，整数乘 2 后再除 2 不一定能还原 `x`。
+
+- **先看除法。** `divsi` 的 fold 认出上游是带 `nsw` 的乘法，而且乘数与除数都是 2，直接把结果替换为 `%x`。没有使用者的乘法和常量随后删除。
+- **先看乘法。** 示例额外注册的强度削减规则把 `muli` 换成 `shli`（左移一位）。轮到除法时，上游是移位，原来的 fold 不匹配，因此停在 `shli → divsi`。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：同一段整数 IR 先处理除法与先处理乘法的两种结果"><img width="740" height="319" src="../public/diagrams/rewrite-order.svg" alt="同一段整数 IR 先处理除法与先处理乘法的两种结果" loading="lazy" /></button></div>
+  <figcaption>同一输入、同一规则集。分叉发生在 divsi 检查上游时：一边仍是 muli，另一边已经变成 shli。</figcaption>
+</figure>
+</div>
+
+这个差异来自 **MLIR 20.1.8 的折叠实现与额外加入的演示规则**，不是说 MLIR 自带规范化或 PyTorch 一定会产生右边的结果。[MLIR 20.1.8 的 ArithOps.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/mlir/lib/Dialect/Arith/IR/ArithOps.cpp)
+
+### 为什么改过的节点还会被再看一次？
+
+一条规则分 **匹配**和**替换**：匹配看当前节点及其上下游是否符合条件；替换建立新节点，把旧值的使用者接到新值上。MLIR 的 `matchAndRewrite` 要求匹配失败时不改 IR，成功时通过 `PatternRewriter` 修改。驱动器借它收到新建、修改和删除通知。多个模式都能试时，`PatternBenefit` 是规则的优先级，不是运行整个图比较谁更快。规则还可用 DRR（基于 TableGen）、PDL，或可编译为 PDL 的 PDLL 来表达。[MLIR Pattern Rewriting](https://mlir.llvm.org/docs/PatternRewriter/)
+
+用 `A=x+0`、`B=2×3`、`C=A+B`、`D=C+3` 看工作列表（worklist）。驱动器处理一个 op 时，会尝试清理死代码、做 fold，再尝试模式。在这个例子中，`C` 第一次被检查时，`B` 还不是常量，合并两次常量加法的规则没命中；`B` 折叠为 6 后，`C` 的操作数变了，它就被放回工作列表。第二次检查把 `C` 化成 `x+6`，随后 `D` 化成 `x+9`。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：B 折叠为常量 6 后将使用者 C 放回工作列表，改写传播到 D"><img width="740" height="256" src="../public/diagrams/rewrite-worklist.svg" alt="B 折叠为常量 6 后将使用者 C 放回工作列表，改写传播到 D" loading="lazy" /></button></div>
+  <figcaption>决定要不要再看 C 的，不是它排在第几行，而是它用到的值有没有被替换。</figcaption>
+</figure>
+</div>
+
+在这组演示日志中，第一轮处理 17 次把图化成「常量 9、加法、返回」三个 op，第二轮处理 3 次没有改动，合计 20 次。**不动点**是再应用这套规则也没有变化，不等于找到成本最低的 IR。像“某节点依赖其上游的上游”这样的匹配，也未必只靠直接使用者的通知覆盖，所以区域驱动器可以重建 worklist 再检查一轮。若同时允许 `muli → shli` 和 `shli → muli`，同一轮内就可能一直来回改；限制迭代轮数和限制单轮改写次数是两道不同的保险。[MLIR 工作列表驱动器](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/mlir/lib/Transforms/Utils/GreedyPatternRewriteDriver.cpp) · [MLIR Canonicalization](https://mlir.llvm.org/docs/Canonicalization/)
+
+### Inductor 一次 apply 为什么不一定改到底？
+
+Inductor 的部分替换规则用两个 PyTorch 函数写：`search` 描述要找的计算，`replace` 描述替换结果。`search` 通过示例输入追踪为图，再转成匹配模式。比如注意力融合找的是矩阵乘、缩放、Softmax 再乘 V 这一类分解后的结构，而不是源码中的某一行字符串。[Inductor Pattern Matcher](https://github.com/pytorch/pytorch/blob/main/torch/_inductor/pattern_matcher.py)
+
+`PatternMatcherPass.apply` **先收集候选节点，再逆序处理这批候选**，本轮新建的节点不会因为刚创建就自动进入同一批候选。演示对同一张图连调三次：第一遍把 `a-b` 改成 `a+(-b)`；当 `b=-x` 时，这一步新建了双重取负。第二遍才匹配 `-(-x) → x`；第三遍没有改动，命中数依次是 **1、1、0**。这说的是单个 `apply`，不是说 Inductor 的整个编译流程只扫图一次。
+
+TVM 的历史 Relay `DFPattern` 重写示例则按轮重新遍历表达式，用结构是否变化来判断是否继续；Relax 也提供数据流模式和替换回调。关键差异是**谁会被再查、何时再查**，不是三家都用同一种 worklist。[TVM Relay 实现（v0.14）](https://github.com/apache/tvm/blob/v0.14.0/src/relay/ir/dataflow_matcher.cc) · [TVM Relax Dataflow Pattern Language](https://tvm.apache.org/docs/deep_dive/relax/dpl.html)
+
+### 保留旧写法，能绕开顺序问题吗？
+
+开头那两条路径各自都停了，却不能再改到同一结果，说明这套规则不是**汇合的（confluent）**。汇合是指从同一表达式走出的不同改写路径仍能在后面会合；若规则既会终止又汇合，最终规范形才与改写顺序无关。盲目补回一条反向规则则可能引入循环。
+
+一种做法是保留**一批候选图**。TASO 自动枚举和验证图替换规则，用代价模型搜索，把略差于当前最优、但仍在阈值内的候选留在队列，因而可以先走一步看似更贵的改写。另一种是用 **e-graph** 把等价写法放进同一个等价类（e-class），父节点引用等价类而不是某个固定写法。以开头的整数语义为例，原乘法还在时，除法的化简不会因先过一遍移位规则而失去匹配对象；最后由抽取器按代价选一个结果。这里保留 `nsw` 等语义条件，不把整数移位当成实数运算。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：e-graph 保留 muli 与 shli 两种等价写法，然后把 divsi 的结果与 x 合并"><img width="740" height="346" src="../public/diagrams/rewrite-egraph.svg" alt="e-graph 保留 muli 与 shli 两种等价写法，然后把 divsi 的结果与 x 合并" loading="lazy" /></button></div>
+  <figcaption>e-graph 添加等价写法而不删原写法；除法仍能匹配原乘法，再把结果的等价类与 x 合并。</figcaption>
+</figure>
+</div>
+
+**等式饱和（Equality Saturation）**不断加入可证明等价的表达式，直到没有新增，或达到资源上限，再抽取结果。`egg` 是这类优化的库；TENSAT 把它用在张量图上。融合与拆分一类规则会快速扩大搜索空间，抽取也得考虑共享子图只应计一次成本。TENSAT 为此比较了贪心抽取与整数线性规划（ILP）。论文报告相对 TASO，优化后图在其基准中**最多快 16%**，优化过程**平均用时约为 TASO 的 1/48**；这不是 PyTorch 或 MLIR 的加速数字。[TASO](https://doi.org/10.1145/3341301.3359630) · [egg](https://arxiv.org/abs/2004.03082) · [TENSAT](https://proceedings.mlsys.org/paper_files/paper/2021/hash/cc427d934a7f6c0663e5923f49eba531-Abstract.html)
+
+碰到一条规则没生效，先看**它要找的结构是不是已被前一条改掉**，再看**新节点有没有机会在本轮或下轮被重新访问**。这两个问题比单看有没有写这条规则更有用。
+
+## 八、CUDA Graphs 与编译器的关系
 
 CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dynamo 捕获的 FX Graph 是<strong>两个不同层次的 Graph</strong>：
 
@@ -148,7 +215,7 @@ CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dyn
 
 像 vLLM 这类请求长度和批量大小持续变化的系统，会通过 Bucket、形状专门化或特定的 Graph 管理策略减少 Overhead，而不是假定任意请求都能复用同一张 Graph。
 
-## 八、什么时候值得使用 torch.compile？
+## 九、什么时候值得使用 torch.compile？
 
 评估一个编译优化时，应分别记录：
 
@@ -191,7 +258,7 @@ CUDA Graph 可以降低重复 Kernel Launch 的 CPU 调度成本，但它和 Dyn
 
 简单说，<strong>编译器的目标不是让一个模型“被编译过”，而是让相同工作负载在满足正确性约束下更高效地执行</strong>。
 
-## 九、总结
+## 十、总结
 
 理解 `torch.compile` 可以沿一条主线展开：<strong>Dynamo 捕获图 → Guard 决定复用条件 → AOTAutograd 处理训练图 → Inductor 决定融合与调度，生成 Triton 或 C++ 等目标代码，或调用已有算子实现 → 运行时在目标设备执行</strong>。
 
