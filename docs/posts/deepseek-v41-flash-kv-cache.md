@@ -20,6 +20,13 @@ tags: [inference, model-architecture]
 
 DeepSeek-V4.1-Flash 从这三个位置分别下手。Causal Encoder–Decoder（CED）改变谁负责计算全局 KV。Compressed Sparse Attention 2（CSA2）改变哪些层持有 KV、哪些层重新查索引。SWA Bounded Replay 则改变前缀缓存缺少局部状态时的恢复方式。可以用一个贯穿全文的问题来理解它们：**一个已经处理过的 token，下一次请求还需要为它保留什么、重新算什么？**
 
+<div align="center" class="asb-figure-wrap" id="kv-cache-figure">
+<figure class="asb-figure" style="--asb-figure-width: 640px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大插图：V4.1 Flash 的 Prefill 分工、跨层 KV 与索引复用、局部状态回放"><img width="640" height="465" src="../public/diagrams/deepseek-v41-kv-cache-three-paths.svg" alt="V4.1 Flash 的 Prefill 分工、跨层 KV 与索引复用、局部状态回放" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1：三种机制解决的是不同问题。上半图是 CED 的 Prefill 分工；中间用一组层示意 CSA2 的复用；底部画的是全局 KV 命中但 Encoder 局部状态缺失时的回放。</div></figcaption>
+</figure>
+</div>
+
 ## 1. CED 让 Decoder 在 prefill 时只处理末尾窗口
 
 普通 decoder-only Transformer 的每层从该层的输入隐藏状态投影出自己的注意力 KV。为了得到较深层的 KV，输入 token 必须依次通过此前各层。若输入远长于输出，这笔计算主要发生在 prefill。

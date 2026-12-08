@@ -61,42 +61,12 @@ DeepSeek-V4.1-Flash 的技术报告 §5.2 给出了一套共卡方案。Rollout 
 
 继续跟踪尚未结束的 A4。假设它已经用策略版本 12 生成了 100 个 token，而其他已完成的组已经凑够本轮训练数据。训练现在可以开始，A4 暂停并保留当前进度。
 
-<table align="center">
-<thead>
-<tr>
-<th>时刻</th>
-<th>训练或调度侧</th>
-<th>A4 的状态</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Rollout 阶段</td>
-<td>其他完成事件补出新的生成组</td>
-<td>用版本 12 生成 token 1–100</td>
-</tr>
-<tr>
-<td>训练抢占</td>
-<td>在 token 边界暂停在途样本</td>
-<td>保留已产出 token、相应 KV 和专家路由</td>
-</tr>
-<tr>
-<td>权重切换</td>
-<td>训练完成，Rollout 侧获得版本 13</td>
-<td>携带原进度等待恢复</td>
-</tr>
-<tr>
-<td>生成恢复</td>
-<td>重新进入调度，继续补足并发</td>
-<td>token 101 起用版本 13，复用保留的旧前缀状态</td>
-</tr>
-<tr>
-<td>轨迹完成</td>
-<td>产物进入后续处理，回收生成状态</td>
-<td>按轨迹释放 KV 等在途资源</td>
-</tr>
-</tbody>
-</table>
+<div align="center" class="asb-figure-wrap" id="rollout-resume-figure">
+<figure class="asb-figure" style="--asb-figure-width: 640px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大插图：A4 在策略 12 生成到 token 100，训练后用策略 13 从 token 101 续跑"><img width="640" height="354" src="../public/diagrams/deepseek-v41-async-rollout-resume.svg" alt="A4 在策略 12 生成到 token 100，训练后用策略 13 从 token 101 续跑" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1：A4 在 token 边界暂停。Trainer 用其他已收齐的样本更新权重；Rollout 拿到版本 13 后复用旧状态继续生成，轨迹完成后再释放生成资源。</div></figcaption>
+</figure>
+</div>
 
 这里的两个收益来自不同层面。token 边界抢占让训练无需等 A4 自然终止。保留生成状态让 A4 恢复时可以跳过重新 prefill。已生成的 token 不变；被复用的是版本 12 计算出的前缀 KV。换成版本 13 重新计算同样 token 的 KV，既多一轮 prefill，也可能得到不同状态。因此，续跑会衔接两版模型的计算状态。
 

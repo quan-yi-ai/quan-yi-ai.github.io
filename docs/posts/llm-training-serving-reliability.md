@@ -44,6 +44,13 @@ Checkpoint 要分清保存、恢复和异步写入这三个问题：
 
 频繁保存减少故障后重做的步数，但消耗 CPU 内存、I/O 和网络。评估异步保存时要分开量**主线程停顿**、**写入完成时间**和**恢复回退量**。
 
+<div align="center" class="asb-figure-wrap" id="checkpoint-recovery-figure">
+<figure class="asb-figure" style="--asb-figure-width: 640px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大插图：异步 Checkpoint 尚未提交时，故障后回退到上一份完整版本"><img width="640" height="290" src="../public/diagrams/training-checkpoint-commit-recovery.svg" alt="异步 Checkpoint 尚未提交时，故障后回退到上一份完整版本" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1：示例中训练已越过 step 120，但该步的 Checkpoint 尚未提交。恢复点取决于最近一次完整提交，而不是最新生成或仍在写入的快照。</div></figcaption>
+</figure>
+</div>
+
 ## 三、推理：用端到端指标定位，再选择优化层
 
 换到在线服务，先看变慢的副本能否正常产出。如果它还能继续生成，沿一条请求就能把等待分开：首 token 慢，先拆排队和 Prefill；开始输出后才变慢，再看 Decode 与同步。若单请求还快但总吞吐低，则看批次有多满、KV 是否成了并发上限。TTFT、TPOT、系统输出 tokens/s 各回答不同问题，别用峰值 GPU 利用率替用户体验作结论。

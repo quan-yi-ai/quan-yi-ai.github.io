@@ -46,7 +46,7 @@ $$
 
 这是示例，不是某款 GPU 的实测结果。分子按整个训练作业在这一步处理的数据计算，不能把被 TP 或 PP 切开执行的同一份模型工作重复计入。分母要注明精度和峰值口径，例如「BF16 稠密峰值」（不计结构化稀疏加速）；不能因为模型用了 MoE，就拿 GPU 的结构化稀疏峰值当分母。
 
-**模型 FLOPs 不等于硬件实际执行的 FLOPs。** 以 PaLM 的口径为例，MFU 按模型前向和反向所需的计算估算，不把激活重算加到分子；重算花的时间仍算在步耗时里。PaLM 同时报告了计入重算的 HFU（Hardware FLOPs Utilization）。后者更高，不代表重算让训练更快。比较报告时还要对齐计时窗口，比如是否包含优化器更新、是否排除启动与保存 Checkpoint的步骤。
+**模型 FLOPs 不等于硬件实际执行的 FLOPs。** 以 PaLM 的口径为例，MFU 按模型前向和反向所需的计算估算，不把激活重算加到分子；重算花的时间仍算在步耗时里。PaLM 同时报告了计入重算的 HFU（Hardware FLOPs Utilization）。后者更高，不代表重算让训练更快。比较报告时还要对齐计时窗口，比如是否包含优化器更新、是否排除启动与保存 Checkpoint 的步骤。
 
 ### Dense 和 MoE 可以用固定目标区间吗？
 
@@ -72,6 +72,13 @@ $$
 $T_{\mathrm{end}}$ 是从同一起点计到最后一次有效输出的客户端耗时（取决于压测工具口径），$N_{\mathrm{out}}$ 是输出 token 数。不要把客户端清理连接的时间混进最后一个输出间隔。
 
 假如在 **0.4 秒**时收到首 token，第 **11 个**输出 token 在 **1.2 秒**时收到，且请求此时结束，那么 TTFT 是 **400 ms**，TPOT 是 **80 ms/token**：首 token 之后的 **10 个间隔**合计 **800 ms**。只输出一个 token 时，没有这个区间，不应把它当作一条 TPOT 为零的样本参与平均。
+
+<div align="center" class="asb-figure-wrap" id="request-timing-figure">
+<figure class="asb-figure" style="--asb-figure-width: 640px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大插图：客户端请求、首 token 与第 11 个 token 的计时区间"><img width="640" height="306" src="../public/diagrams/llm-metrics-request-timeline.svg" alt="客户端请求、首 token 与第 11 个 token 的计时区间" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1：首 token 在 400 ms 处到达，第 11 个 token 在 1,200 ms 处到达。TPOT 的分母是首个输出之后的 10 个间隔；中间各点仅示意，不是实测。</div></figcaption>
+</figure>
+</div>
 
 TPOT 是一条请求的平均值，可能掩盖流式输出中间的一次长停顿。要查卡顿，看相邻流式输出的时间间隔；一次输出若包含多个 token，这个间隔不能当成逐 token 到达时间。要看服务总产出，另报所有请求合计的输出 tokens/s。比较两次压测时，至少对齐输入与输出长度分布、到达率或并发、硬件以及缓存冷热，并注明报的是均值还是 P95。想看这些时间具体花在哪，见[从 Prefill、Decode 到 KV Cache](./prefill-decode-kv-cache.md)。
 
