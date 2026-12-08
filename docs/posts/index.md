@@ -29,7 +29,7 @@
 
 ## 推理服务与性能评测
 
-- <strong>[大模型性能指标：MFU、TTFT 与 TPOT 怎么看？](./llm-performance-metrics.md)</strong> — 训练算力利用率与推理延迟的定义、算例和对比条件。
+- <strong>[大模型性能指标](./llm-performance-metrics.md)</strong> — 训练与推理指标的定义、计算方法和影响因素。
 - <strong>[vLLM V1 架构：一条请求怎样从进队到流式输出？](./vllm-v1-request-lifecycle.md)</strong> — 沿请求解释前端、连续批处理、缓存、GPU Worker 和流式输出。
 - <strong>[AR 与 DiT 的推理有什么不同？从生成依赖到 Qwen3-Omni](./ar-dit-omni-inference.md)</strong> — 对照生成、掩码、瓶颈与并行，再看 Qwen3-Omni 的流式语音优化。
 - <strong>[从 Prefill、Decode 到 KV Cache：vLLM 和 SGLang 怎么复用前缀？](./prefill-decode-kv-cache.md)</strong> — 从 PD 分离和延迟指标，到块表、前缀哈希与 Radix Tree。
