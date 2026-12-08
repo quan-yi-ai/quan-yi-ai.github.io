@@ -103,8 +103,8 @@
     },
     "migrated_articles_all_ok": true
   },
-  "run_id": "48050075340",
-  "source_sha": "ddbfabfefcd9029b8b3e8650816b9ffc67f87725",
+  "run_id": "48051238293",
+  "source_sha": "24cbaa0fdeb9d1c3af9ca4ecc044a0916dd030c4",
   "build": "success",
   "deploy": "success",
   "result": "success"
