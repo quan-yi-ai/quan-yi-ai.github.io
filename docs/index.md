@@ -92,7 +92,7 @@ async function changePage(target) {
 <div class="asb-container">
   <section id="all-articles" aria-labelledby="asb-articles-title">
     <div class="asb-section-head">
-      <div><h1 id="asb-articles-title" ref="articleHeading" tabindex="-1">技术文章</h1><p class="asb-description" role="status">共 {{ filteredArticles.length }} 篇</p></div>
+      <div><h1 id="asb-articles-title" ref="articleHeading" tabindex="-1">技术文章</h1><p class="asb-description">目前主要收录我在学习大模型训练、推理和 AI 系统时整理的笔记。</p><p class="asb-description" role="status">共 {{ filteredArticles.length }} 篇</p></div>
       <div class="asb-catalog-options"><a class="asb-more" href="/posts/">查看完整目录</a><a class="asb-more" href="/posts/tags">按标签浏览</a></div>
     </div>
     <img class="asb-home-visual" src="/images/home-systems-strip.svg" alt="" width="1080" height="128" decoding="async">
