@@ -655,7 +655,7 @@ html { scroll-behavior:smooth; }
 .asb-tag-directory section { scroll-margin-top: calc(var(--vp-nav-height) + 1rem); }
 .asb-tag-directory li span { color: var(--vp-c-text-2); }
 
-/* Reading pages: the left rail browses topics; the right outline navigates this article. */
+/* Reading pages: the left outline navigates this article; the right rail browses topics. */
 .asb-reading-topics { display: none; }
 
 .VPDoc:has(.asb-reading-topics) .vp-doc {
@@ -719,7 +719,7 @@ html { scroll-behavior:smooth; }
     --asb-reading-shell: 1400px;
     --asb-reading-padding: 32px;
     --asb-topic-width: 144px;
-    --asb-outline-width: 205px;
+    --asb-outline-width: clamp(232px, 18.5vw, 266px);
     padding-inline: var(--asb-reading-padding);
   }
   .VPDoc:has(.asb-reading-topics) > .container {
@@ -728,13 +728,13 @@ html { scroll-behavior:smooth; }
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
     max-width: var(--asb-reading-shell) !important;
-    padding-left: calc(var(--asb-topic-width) + 28px);
+    padding-right: calc(var(--asb-topic-width) + 28px);
   }
   .VPDoc:has(.asb-reading-topics).has-aside > .container {
-    grid-template-columns: minmax(0, 1fr) var(--asb-outline-width);
+    grid-template-columns: var(--asb-outline-width) minmax(0, 1fr);
   }
   .VPDoc:has(.asb-reading-topics):not(.has-sidebar) .content {
-    order: 1;
+    order: 2;
     min-width: 0;
     max-width: none;
     padding: 0 0 90px;
@@ -744,32 +744,61 @@ html { scroll-behavior:smooth; }
     margin-inline: auto;
   }
   .VPDoc:has(.asb-reading-topics) .aside {
-    order: 2;
+    order: 1;
     width: var(--asb-outline-width);
     max-width: var(--asb-outline-width);
-    padding-left: 0;
+    padding-inline: 0;
   }
   .VPDoc:has(.asb-reading-topics) :is(.aside-container, .aside-curtain) {
     width: var(--asb-outline-width);
   }
+  .VPDoc:has(.asb-reading-topics) .aside-container {
+    scrollbar-width: thin;
+    scrollbar-color: var(--vp-c-divider) transparent;
+    padding-right: 10px;
+  }
+  .VPDoc:has(.asb-reading-topics) .aside-container::-webkit-scrollbar {
+    display: block;
+    width: 5px;
+  }
+  .VPDoc:has(.asb-reading-topics) .aside-container::-webkit-scrollbar-thumb {
+    border-radius: 5px;
+    background: var(--vp-c-divider);
+  }
   .VPDoc:has(.asb-reading-topics) .VPDocAsideOutline .outline-title {
-    font-size: 13px;
+    font-size: 14px;
     letter-spacing: normal;
+    margin-bottom: 8px;
   }
   .VPDoc:has(.asb-reading-topics) .VPDocAsideOutline .outline-link {
     font-size: 13px;
-    line-height: 1.5;
+    line-height: 1.6;
+    padding-block: 5px;
+    padding-right: 3px;
+  }
+  .VPDoc:has(.asb-reading-topics) .VPDocAsideOutline .root > li > .outline-link {
+    font-size: 14px;
+    color: var(--vp-c-text-1);
+    font-weight: 550;
+    padding-top: 9px;
+  }
+  .VPDoc:has(.asb-reading-topics) .VPDocAsideOutline .root > li > .outline-link.active {
+    color: var(--vp-c-brand-1);
+    font-weight: 700;
+  }
+  .VPDoc:has(.asb-reading-topics) .VPDocAsideOutline .nested {
+    padding-left: 13px;
   }
   .asb-reading-topics {
     display: block;
     position: fixed;
-    left: max(var(--asb-reading-padding), calc((100% - var(--asb-reading-shell)) / 2));
+    right: max(var(--asb-reading-padding), calc((100% - var(--asb-reading-shell)) / 2));
     top: calc(var(--vp-nav-height) + var(--vp-layout-top-height, 0px) + 45px);
     width: var(--asb-topic-width);
     max-height: calc(100dvh - var(--vp-nav-height) - 65px);
-    padding-right: 15px;
+    padding-left: 15px;
     overflow: auto;
-    border-right: 1px solid var(--vp-c-divider);
+    border-left: 1px solid var(--vp-c-divider);
     color: var(--vp-c-text-2);
     font-size: 14px;
     line-height: 1.5;
