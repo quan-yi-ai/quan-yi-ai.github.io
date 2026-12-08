@@ -13,27 +13,19 @@ tags: [training]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="gpu-memory-management" tabindex="-1">RL 训练状态卸载：从 TMS 到 Selective CPU Offload</h1>
-  <p class="asb-story-subtitle"><strong>参数要保存，梯度可重建：训练状态如何安全地离开 GPU？</strong></p>
-  <p class="asb-story-deck">从一次共置训练的 Sleep/Wake 出发，沿 Megatron 共享存储、优化器状态和权重同步路径，理解为什么显存卸载既需要底层机制，也需要训练语义。</p>
 </div>
 
-在训推共用 GPU 的 RL 训练中，采样结束后，训练进程要取回参数和优化器状态。更新完成后，它又要腾出显存，供下一轮采样使用。卸载时需要分别判断哪些数据要原样恢复，哪些可以在下一阶段重新生成。
+Actor 刚做完一次优化器更新，下一轮 Rollout 要用同一批 GPU。眼下有三样东西占着显存：更新后的模型参数、Adam 记下的动量和二阶矩，以及刚用过的梯度。前两样还要用，第三样在确认更新已消费完、没有在途读写后，可以不搬到 CPU，等下次训练再分配。**同样是腾显存，为什么这三样东西不能一起扔、也不必一起搬？**
 
-本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)。
+下面看 Relax 的 Megatron 实现：Actor 睡着时，新权重仍要能同步给推理；醒来时，训练要能从原来的优化器状态接着走。至于推理侧怎么省出显存，另见[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)。
 
 <div id="三、训推共置为什么需要-sleep-wake" aria-hidden="true"></div>
 
 ## 一、训推共置为什么需要 Sleep / Wake？
 
-训练侧需要为模型参数、优化器状态与梯度缓冲留出空间；采样侧则需要 KV Cache 和推理工作区。Sleep/Wake 让两侧轮流使用同一组 GPU，省去每轮销毁和重建训练进程的开销。
+Rollout 需要推理权重、KV Cache 和工作区，训练又要放激活、梯度与优化器状态。显存不够两边同时驻留时，让 Actor 在安全的迭代边界睡下，比每轮销毁训练进程再启动更直接。但睡下不等于什么都不用了：Rollout 要接收刚更新的参数，下一次训练要恢复 FP32 Master Weights（如果配置中有）和 Adam 的历史状态。
 
-这里需要区分：
-
-1. <strong>跨训推切换必须保留的状态</strong>：模型参数、FP32 Master Weights、Adam 的动量和二阶矩等。
-2. <strong>适当训练边界可丢弃的状态</strong>：已经完成消费的 Gradient Buffer 与可重新计算的部分临时工作区。
-3. <strong>必须清除引用才能释放的状态</strong>：某些持有 Autograd Graph 引用的 Cache、Dispatcher Buffer 或延迟释放对象。
-
-先判断一份数据是否必须保留旧值，再处理持有它的引用；缓存清理属于释放手段，不等同于备份策略。下面分别比较 TMS 和训练框架如何做这两个决定。
+梯度的要求不同。只要本轮梯度已经被优化器消费，累积窗口已经结束，并且后面没有仍依赖它的读写，旧值就不用跨阶段保留。反过来，有些 Dispatcher Cache 不值得备份，仍需要主动清除引用：否则它会把已经不用的计算图和激活继续留在显存里。**旧值要不要保存，与现在能不能释放，是两个判断。**
 
 <div id="一、先确定卸载需要保留什么" aria-hidden="true"></div>
 
@@ -159,7 +151,7 @@ Pinned Host Memory 可在适用的设备和数据路径上改善 H2D/D2H 传输�
 
 ### CPU View 如何参与权重同步
 
-拷贝完成不等于参数已经能从 GPU 读取。如果训练 Actor 仍处于 Sleep，权重同步要读 CPU 备份。下面的 `storage().size() == 0` 是这条 Relax 实现路径的分支条件，不是判断任意 Tensor 是否卸载的通用方法。
+回到刚才的更新：Actor 已把新参数备份到 CPU，GPU 上的参数 Storage 已缩为零，但 Rollout 还要接收新权重。权重同步不能读空的 GPU Storage，也不必为此先把 Actor 的整套训练状态搬回 GPU。这个 Relax 路径改为读取 CPU 备份的 View；下面的 `storage().size() == 0` 只是该实现的分支条件，不适用于任意 Tensor。
 
 ```python
 param._relax_cpu_offload_data = cpu_data[start:end].view(param.shape)
@@ -229,42 +221,7 @@ else:
 
 ## 五、TMS 与 Selective Offload 各有什么限制？
 
-<table align="center">
-<thead>
-<tr>
-<th>维度</th>
-<th>TMS 类方案</th>
-<th>Selective Training-State Offload</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>控制粒度</td>
-<td>按受管分配与 Hook/Region 跟踪</td>
-<td>按训练状态和 Buffer 语义选择</td>
-</tr>
-<tr>
-<td>核心机制</td>
-<td>分配拦截、VMM、Pause/Resume</td>
-<td>CPU Backup、Storage 生命周期、训练状态恢复</td>
-</tr>
-<tr>
-<td>保留地址</td>
-<td>可以作为设计目标</td>
-<td>不一定保留底层相同 VA</td>
-</tr>
-<tr>
-<td>旧值恢复</td>
-<td>需对应备份/重建配置</td>
-<td>显式选择和拷回必须保留的状态</td>
-</tr>
-<tr>
-<td>风险</td>
-<td>Allocator 兼容性、映射状态、Hook 覆盖</td>
-<td>Flat Buffer 假设、优化器完整性、CPU RAM 峰值</td>
-</tr>
-</tbody>
-</table>
+恢复顺序做对了，还要看上游和下游各依赖什么。**TMS 保得住受管地址，但没有备份就保不住旧值**；分配没经过它的 Hook，也不会自动纳入暂停。**Selective 可以把状态的值拷回，但不承诺设备地址没变**；若 CUDA Graph 或通信注册仍拿着旧地址，就得单独核验。另一方面，按共享 Flat Buffer 恢复需要核对各参数的 View；长期留着 CPU 备份也要为 RAM 峰值留余量。
 
 特别需要注意 `expandable_segments`：它可能使用 CUDA 虚拟内存相关机制缓解动态形状下的碎片问题；某些 TMS 预加载 Hook 与这种分配路径的组合存在兼容限制。<strong>这不是“VMM 与 expandable_segments 在原理上不兼容”</strong>，而是特定实现对分配路径追踪与资源所有权的支持问题。
 
@@ -328,9 +285,7 @@ Pinned backup 的持久复用可减少反复分配和锁页成本，也会长期
 
 ## 七、把机制与训练语义接起来
 
-PyTorch Caching Allocator 主要解决分配效率和缓存复用；CUDA VMM 使虚拟地址与物理资源的映射能够被更细粒度地控制；TMS 用这一能力实现受管分配的暂停和恢复，同时维持虚拟地址；Selective Offload 则在应用层明确哪些训练状态值得备份、哪些可以重建。
-
-回到开头的问题：参数和优化器历史需要保留；已经消费的梯度可以重建，但要等本轮更新结束、没有在途读写并核对共享存储之后，才可以释放。需要回看底层映射与引擎接口时，可参阅[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)。
+检验一次 Sleep/Wake 有没有做对，可以盯三件事：Rollout 同步到的是不是这轮刚更新的参数；Actor 醒来之后，能不能用上原来的优化器历史；新一轮梯度从清零的缓冲开始之前，上一轮的梯度是否真的用完。三件事都满足，少搬梯度才是优化。
 
 ## 参考资料
 

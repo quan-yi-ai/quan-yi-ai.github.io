@@ -51,11 +51,11 @@ NUMA 是非一致内存访问：CPU 访问本地 DRAM 和访问另一插槽管�
 </figure>
 </div>
 
-按 [NVIDIA 参考架构的规格](https://docs.nvidia.com/reference-architectures/hgx-ai-factory-h100-h200-b200/components)，H100 SXM 的 NVLink 总带宽标称 **900 GB/s**，B200 为 **1,800 GB/s**；这是产品的双向聚合口径，不能直接跟 PCIe 单向或某根 NVLink 比。HCCS、A800 之类的跨型号对照同样要注明方向、链路数和型号。DGX B300 规格列的是 **14.5 kW 整机功耗**，不是任意八卡机器的满载实测，也不是液冷要求。往一台机箱加更多卡，要权衡供电、散热、布线和单节点故障影响；八卡不是硬上限。
+上图两种机器都装八张卡，但 TP 组跨过桥接对时走哪条路，完全取决于互联拓扑。看产品规格也得看这条路的统计口径：按 [NVIDIA 参考架构](https://docs.nvidia.com/reference-architectures/hgx-ai-factory-h100-h200-b200/components)，H100 SXM 的 NVLink 标称 **900 GB/s**，B200 为 **1,800 GB/s**，都是双向聚合值。要估 AllReduce 的单向发送时间，不能把这个值直接和 PCIe 单向带宽放在一个分母里。
 
 ### 先读拓扑，再测带宽
 
-运行 `nvidia-smi topo -m`。**PIX** 表示至多经过一个 PCIe Bridge，**PXB** 经多个 PCIe bridge／switch 而不经 Host Bridge，**PHB** 经 Host Bridge，**NODE** 经同一 NUMA 域中多个 Host Bridge 之间的连接，**SYS** 还经 NUMA 域间的互联，**NV#** 表示聚合了相应数目的 NVLink。它只分类路径，不能代替 CUDA P2P 能力检查或实际带宽测试；集体通信则另用 nccl-tests。
+先找你想测的 GPU 对，再看 `nvidia-smi topo -m` 的那一格。**NV#** 表示路径聚合了相应数目的 NVLink；**PIX / PXB** 都不经过 Host Bridge，前者至多经过一个 PCIe Bridge，后者经过多个桥或交换芯片。若显示 **PHB、NODE、SYS**，则分别涉及 Host Bridge、同一 NUMA 域内多个 Host Bridge 之间的连接、跨 NUMA 互联。拓扑只说明路怎么走，能不能做 CUDA P2P、带宽跑出多少要另测。集体通信还要用 nccl-tests 按实际 rank 放置验证。
 
 ### TP8 算例：64 MiB 为什么变成 112 MiB？
 

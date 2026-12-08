@@ -13,12 +13,11 @@ tags: [inference, model-architecture]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="deepseek-v41-flash-kv-cache" tabindex="-1">DeepSeek-V4.1-Flash 把 KV Cache 压到了哪里？</h1>
-  <p class="asb-story-subtitle"><strong>拆解 CED、CSA2 与滑窗状态恢复各自解决的问题。</strong></p>
 </div>
 
-一个代码 Agent 每次调用工具，都会把工具结果加回对话。某些回合只生成很短的调用指令，却要读入很长的日志或文件内容。到了下一轮，只有能命中前缀缓存的部分才可能跳过一部分计算。于是，同一个 Agent 会同时给推理系统带来三种压力：新输入的 prefill、活跃上下文的 HBM 占用，以及跨请求保留前缀的存储和传输。
+代码 Agent 只生成了一行查询，工具却回了一大段日志。下一轮请求带着旧对话和新日志一起进来：新日志得做 Prefill，旧前缀如果命中就有机会少算。不过，命中全局缓存不等于每层滑窗所需的局部状态也还在。要接着生成，究竟得保留什么，又得重算什么？
 
-DeepSeek-V4.1-Flash 从这三个位置分别下手。Causal Encoder–Decoder（CED）改变谁负责计算全局 KV。Compressed Sparse Attention 2（CSA2）改变哪些层持有 KV、哪些层重新查索引。SWA Bounded Replay 则改变前缀缓存缺少局部状态时的恢复方式。可以用一个贯穿全文的问题来理解它们：**一个已经处理过的 token，下一次请求还需要为它保留什么、重新算什么？**
+DeepSeek-V4.1-Flash 在三处省开销。处理长输入时，大部分位置只跑前半部分，后半部分仍能拿到全局 KV（CED）；生成时，让多层共用压缩后的全局 KV，有的层连选中的索引也沿用（CSA2）；下次前缀命中、局部状态却缺失时，只回放最近一段补齐，不把滑窗状态全留在持久化缓存里（SWA Bounded Replay）。这三步分别改的是计算路径、缓存体积和恢复方式。
 
 <div align="center" class="asb-figure-wrap" id="kv-cache-figure">
 <figure class="asb-figure" style="--asb-figure-width: 640px">

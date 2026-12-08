@@ -14,7 +14,6 @@ tags: [operators, training]
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="pytorch-compiler" tabindex="-1">图解 PyTorch 编译器：从 Dynamo 到 Inductor 与 Triton</h1>
   <p class="asb-story-subtitle"><strong>torch.compile 如何从 Python 程序生成更少、更高效的 GPU Kernel？</strong></p>
-  <p class="asb-story-deck">在 Eager Mode 下，模型里的逐元素操作往往变成很多独立 Kernel。torch.compile 尝试捕获可编译区域，把算子关系转成图，再针对具体 Shape 与硬件生成代码。它既可能减少内存访问和 Launch 开销，也可能引入冷启动、Guard 和重新编译成本。</p>
 </div>
 
 以连续的乘法、加法和 ReLU 为例。Eager 模式可能分别提交三次 GPU 任务，并将中间张量写回显存。`torch.compile()` 会尝试先捕获这段计算，再让后端判断能否合并执行。沿着这条路径，还可以看到训练的前向和反向怎样交给编译器处理。
@@ -82,9 +81,9 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 
 ## 四、Guards 与 Recompilation：同一个函数为何编译多次？
 
-一个编译版本通常依赖某些假设：输入 Tensor 的 Shape / Dtype、设备、模块属性或相关 Python 状态。<strong>Guard</strong> 会检查当前调用是否还满足这些假设。
+还是开头的 `ReLU(2X+1)`。第一次传入 `[32, 128]` 的 Tensor，第二次只换元素值，Shape、Dtype、设备和其他相关条件都没变。Guard 检查通过时，第二次会用新数据重新算，但可以复用第一次的编译结果。
 
-假设一个函数第一次接收 `[32, 128]`，后续接收 `[64, 128]`。如果当前编译图是针对固定尺寸生成的，而动态 Shape 处理不能覆盖新输入，就可能触发另一轮捕获和编译。
+如果第二次把输入变成 `[64, 128]`，就要看已有的编译版本是否覆盖这个形状。只支持固定形状的版本会不匹配；已经覆盖这类尺寸的动态版本则可能直接复用。**Guard 查的是代码能不能继续用，不是算过这个结果没有。**
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
@@ -93,14 +92,7 @@ Graph Break 会打断融合范围，并使多个编译图之间存在 Python 调
 </figure>
 </div>
 
-这意味着动态请求较多的推理服务，需要同时关心：
-
-- Guard 检查本身的开销。
-- 因 Shape / Dtype / Python 状态变化导致的 Recompilation。
-- 动态 Shape 支持范围与生成代码的泛化程度。
-- 缓存是否被正确复用，以及是否触及编译结果数量或资源限制。
-
-排查时可使用 `TORCH_LOGS=recompiles`、相关 Guard 日志和官方建议的分析工具，而不是只统计第一次调用的运行时间。
+在服务里可以用同一段函数对照两种请求：重复传入相同形状，再交替传不同形状。先看 `TORCH_LOGS=recompiles` 记录了哪个 Guard 失效，再分别量第一次调用和稳定后的运行时间。前者可能在付编译成本，后者才用于比较热路径；请求多变时还要留意能复用的版本是否碰到缓存限制。
 
 ## 五、AOTAutograd：为什么训练图比推理图复杂？
 

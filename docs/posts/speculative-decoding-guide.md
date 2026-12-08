@@ -295,11 +295,13 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 ## 六、推理引擎怎样减少额外开销？
 
-仍以一轮验证为例。草稿器先根据前缀提出候选，目标模型再验证。两者不一定用同种注意力，因此首先要确认哪些 KV 由谁保留；若 Prefill 和 Decode 分开，还要确认验证前哪些状态已经交到下游。都准备好之后，调度器才能决定这轮送多少候选去验。
+给 Kimi K3.1 Pro 加一个仅五层的草稿器，旧版 vLLM 却会把目标单独运行时的 4 个 KV 缓存组重新规划成总共 20 组。为什么加了草稿，连目标模型的缓存都要重分？先把分组讲明白，再看 Prefill 和 Decode 分开时，它们怎样把这两份缓存交过去。
 
 ### 草稿和目标的 KV Cache 如何共存？ {#draft-target-kv}
 
-草稿器的 Attention 不必与目标模型相同。vLLM 的 Block Pool 管可分配的块；Block Table 记录某个请求的逻辑块对应哪些物理块；KV Cache Group 把能共用一套块表的层放在一起。**每组有几层、每块有几个 token、物理页有多少字节，是三个不同问题。**
+目标模型混用 69 层 KDA 和 24 层 MLA，草稿器却是 5 层滑窗 GQA。旧规划把两者放在一起分组，目标的分组会受草稿层数影响，草稿的物理页也得适应目标 MLA 的页尺寸。改成独立规划后，目标保留原先 4 组，草稿单用第 5 组，按自己的块大小保存滑窗范围内的 KV。
+
+这里的「组」是共用一套块表的层，不是把请求的 token 分成五份。块表（Block Table）把某条请求的逻辑块指到物理块；Block Pool 管有哪些块可以分配。**每组有几层、一个逻辑块装几个 token、一个物理页占多少字节，是三件事。** 独立规划后，草稿的块大小不再反过来决定目标怎么分组。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
@@ -308,7 +310,7 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 </figure>
 </div>
 
-一个上线案例能看出区别。Kimi K3.1 Pro 的目标模型混用 69 层 KDA 和 24 层 MLA，草稿是 5 层滑窗 GQA。旧的统一规划让草稿的层数左右目标的分组，合计由目标单独运行时的 4 组变成 20 组。新规划保留目标的 4 组，草稿用自己的第 5 组和块大小，只保留窗口内需要的 KV。官方的新旧草稿对照中，同一 PD 部署可容纳的 KV token 数在 Prefill 多 15%、Decode 多 19%，这不是纯分组开关的消融，也不是生成吞吐增幅。[vLLM 工程案例](https://vllm-project.github.io/2026/12/01/inferact-redhat-speculative-decoding.html)
+在同一个 Prefill/Decode 部署下，官方比较新版的滑窗 GQA 草稿和旧版的 MLA 草稿：可容纳的 KV token 数在 Prefill 侧多 15%，Decode 侧多 19%。这是整套新旧草稿方案的容量对比，不能只归给分组，也不是生成吞吐增幅。[vLLM 工程案例](https://vllm-project.github.io/2026/12/01/inferact-redhat-speculative-decoding.html)
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
@@ -317,7 +319,7 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 </figure>
 </div>
 
-在 PD 分离里，支持的 vLLM/NIXL 路径可以把草稿组一同交给 Decode。某些基于目标特征生成上下文 KV 的草稿器，还可以在 Prefill 只投影并填好草稿上下文 KV，不额外跑一轮完整的起草；真正的起草和验证仍在 Decode。不要把「Prefill 不起草」误解成「草稿器没有自己的 KV」。[NIXL 兼容性](https://github.com/vllm-project/vllm/blob/main/docs/features/nixl_connector_compatibility.md)
+现在把这条请求交给 Decode。Prefill 已经处理输入，Decode 除了要目标缓存，还可能需要草稿器的那一组。支持的 vLLM/NIXL 路径会把草稿组一起交过去。对某些用目标模型特征构建上下文 KV 的草稿器，Prefill 可以只做投影并填好上下文缓存，不必先提出候选；到了 Decode，再真正起草和验证。[NIXL 兼容性](https://github.com/vllm-project/vllm/blob/main/docs/features/nixl_connector_compatibility.md)
 
 把草稿 KV 的需求接入调度器时，还会遇到一个实现问题：不同草稿器所需的缓存和目标模型特征不一定相同。为此，vLLM Model Runner V2 的实验性接口把「是否读取目标模型的隐藏状态」等要求放进声明式配置，避免在调度器、缓存规划和模型执行里分别硬编码算法名。这省的是适配成本，不是单次推理耗时。[Speculator 插件接口](https://github.com/vllm-project/vllm/pull/63205)
 

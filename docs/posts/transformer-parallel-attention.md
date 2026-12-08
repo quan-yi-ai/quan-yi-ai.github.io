@@ -13,9 +13,9 @@ tags: [hardware-communication, training]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="并行方式" tabindex="-1">Transformer 的多维并行与跨卡通信</h1>
-  <p class="asb-story-subtitle"><strong>Transformer 并行方式与 Attention 实现</strong></p>
-  <p class="asb-story-deck">如何把一个 Transformer 拆到多张 GPU 上？沿着每个张量的切分轴，理解 TP、DP、PP、SP、CP、EP 的计算分工、跨卡依赖和通信代价。</p>
 </div>
+
+拿 8 张 GPU 训练一个 24 层 Transformer。先把卡分成两个四卡队伍，每队接不同样本（DP=2）。跟着其中一个 microbatch 看：它先跑前 12 层，再跑后 12 层（PP=2）；每段各用两张卡，两张卡一起算同一层（TP=2）。**同一个 microbatch，为什么有时候要给另一张卡整份激活，有时候只要把两份部分和相加？** 前者是换一段模型继续算，后者是共同算完同一个输出。这就是本文要区分的两种跨卡依赖。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
@@ -24,15 +24,11 @@ tags: [hardware-communication, training]
 </figure>
 </div>
 
-假如单卡放不下整个 Transformer，可以把不同层放到不同 GPU；如果单层也太大，就得进一步沿张量维度切开。每次切分都要回答三个问题：每张卡存什么、算什么、什么时候要交换数据。
-
-全文使用同一组记号和一个 8 GPU 示例，从单卡公式开始推导切分、通信和进程组；再讨论长上下文 Attention 为何需要跨设备交换 K/V 或归约 Softmax 状态。FlashAttention 演进及 KV Cache 分层管理属于相关但不同的问题，放在文末延伸部分。
+按这个例子走到反向：流水两段之间传回激活梯度；另一支四卡队伍处理不同样本，等算出对应参数的梯度，再在两个副本间同步。接着再换一个条件：如果瓶颈不是模型层数，而是一条样本的上下文太长，就会出现与前面不同的跨卡依赖，后面用一个 Query 看为什么需要交换 K/V 或归约 Softmax 状态。
 
 ## 一　Transformer 并行的目标与切分维度
 
-单卡运行 Transformer，至少要容纳模型权重、激活、KV Cache；训练还涉及梯度与优化器状态。即使显存足够，单卡算力、内存带宽或上下文长度也可能成为瓶颈。
-
-不同并行技术分担的对象并不相同：
+开始选分工前，先找是什么放不下或跑不动。在八卡例子里，PP 分的是层，TP 分的是层内矩阵，DP 则用额外的模型副本提高吞吐。如果压力来自长序列或路由专家，继续加 DP 副本未必能解决。下表把几种切法放回各自的瓶颈：
 
 <table align="center">
 <thead>
@@ -115,7 +111,7 @@ ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stag
 
 ### 八 GPU 组合并行示例
 
-假设一个用于<strong>讲解张量形状</strong>的稠密 Transformer：
+把开头那组八卡的参数写下来，后面的投影、传输量和进程组都沿用这一例：
 
 <table align="center">
 <thead>
@@ -544,7 +540,7 @@ $$
 
 ### TP AllReduce 的通信量示例
 
-在示例中，单个 Microbatch 的输出激活形状是 $[2, 4096, 4096]$，BF16 大小约为 <strong>64 MiB</strong>。使用 TP=2、且不启用 SP 的 Row Parallel 输出投影时，每个 Rank 各持有这个形状的部分和，因此需要归约后才能让两个 Rank 都获得完整结果。
+回到开头负责同一层的那两张卡。每一张卡在 Row Parallel 投影里只处理自己那部分输入特征，但两张卡都对同一个形状 $[2, 4096, 4096]$ 的输出贡献部分和。此处不启用 SP，且下游两张卡都需要完整的结果，因此用 AllReduce 相加。每卡的 BF16 部分和约为 <strong>64 MiB</strong>，和前面算出的 PP 边界激活同形，但这里传数据是为求和，不是把同一批数据交给下一段模型。
 
 对于理想化 Ring AllReduce、组大小 $R=2$、每 Rank 完整张量大小 $U=64\enspace \mathrm{MiB}$，单 Rank 发送量为：
 

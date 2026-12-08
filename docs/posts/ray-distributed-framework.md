@@ -14,7 +14,6 @@ tags: [inference, training]
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="ray分布式计算框架" tabindex="-1">Ray 分布式执行：任务调度、对象管理与 vLLM 推理</h1>
   <p class="asb-story-subtitle"><strong>从 Task、Actor、ObjectRef 到分布式推理资源编排</strong></p>
-  <p class="asb-story-deck">将一个 Python 函数放到多台机器上执行，除了远程调用，还需要决定任务在哪里运行、结果在哪里保存、依赖如何传递，以及 Worker 失败以后怎样恢复。沿一组真实代码追踪 Ray 的分布式执行机制。</p>
 </div>
 
 先把四个平方计算发给 Ray，再让另一个远程函数处理其中一个结果：提交计算用的是 <strong>Task</strong>，把结果交给下游用的是 <strong>ObjectRef</strong>。如果多次调用必须更新同一个远端计数器，就改用能在调用之间保留状态的 <strong>Actor</strong>。先在代码里看清这三件事，再追踪集群怎样放置任务、传递结果，以及 vLLM 为什么用 Actor 管理长驻的推理 Worker。
@@ -280,17 +279,15 @@ Ray Actor 启动成功，不等于 NCCL 一定可用。vLLM 也存在不使用 R
 
 ## 六、Ray 在 RL 基础设施中的职责边界
 
-在 RL 后训练中，Rollout、Reward 和 Trainer 可以由 Ray Task 或 Actor 运行，但它们之间的样本何时就绪、Microbatch 如何组织、哪个版本的策略允许消费哪些数据，并不会仅靠 Ray 的远程调用自动解决。
-
-类似地，Ray 的 Object Store 与专门的样本数据管理、KV/模型权重传输也不是可以互相替代的工具。
-
-沿着一批样本看这条链路：生成任务先获得 GPU，产出的样本再传给后续任务，训练端最后判断是否可以消费。三个阶段即使都通过 Ray 提交，资源放置、数据传递和样本消费仍是不同的责任。
+回到开头 `produce → consume` 的写法，把两个远程函数换成 Rollout 和 Reward：前者占一张 GPU，产出一批回答；后者收到结果引用，就能在数据就绪后打分。换成真实训练，还有个问题 Ray 不知道：哪几条回答属于同一组、是否来自 Trainer 允许的策略版本。这要用训练框架的规则来判。
 
 ### 用一批 rollout 样本看三条边界
 
-- **资源放置。** 上层先声明训练和生成分别需要哪些资源。Ray 的 Placement Group 可以成组预留资源，并按配置尽量或严格共置、分散。GPU 资源声明解决的是能在哪运行，不会自动为你创建 NCCL 通信组、决定 TP 大小或限制显存占用。
-- **数据依赖。** 一个生成任务返回 ObjectRef，后续 Ray 任务可以直接接收这个引用作为参数，不必让 Driver 先把结果取到本地再传。数据不在本节点时，仍可能发生传输；ObjectRef 也不等于 KV Cache、分布式张量或模型权重的传输协议。
-- **状态与顺序。** Actor 能把引擎或配置留在进程内，但不会自动保证多个 Actor 的权重版本一致。何时发布权重、样本属于哪个策略版本、训练端什么时候可以消费，仍由上层框架定义。一个远程调用完成，不等于所有角色都已经就绪。
+Rollout 要先拿到 GPU 才能启动。Ray 可以按框架的 Placement Group 成组预留资源；它不会替你决定 TP 大小、建立 NCCL 通信组，或者限制一个 Actor 的显存用量。
+
+Rollout 实际生成后，可以把 ObjectRef 直接交给 Reward，不必由 Driver 把回答取到本地再转发。引用连接了数据依赖，实际数据跨节点时仍可能需要搬运。这个机制也不是模型权重、KV Cache 或专用样本存储的传输协议。
+
+Reward 完成后，Trainer 是否能用它，取决于组内其他回答、所需字段和策略版本。Ray Actor 可以保存模型状态，但何时发布新权重、哪些旧版本样本还能训练，仍由上层框架决定。
 
 在 [verl 的例子](./rl-posttraining-frameworks.md#verl-batch-flow)里，Ray 主要回答「角色放在哪、调用怎么发」，Trainer 则决定「下一步该生成、打分，还是更新策略」。资源成组预留的细节可查 [Ray Placement Groups](https://docs.ray.io/en/latest/ray-core/scheduling/placement-group.html)。
 
