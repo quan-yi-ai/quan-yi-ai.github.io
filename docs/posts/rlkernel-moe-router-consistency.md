@@ -13,12 +13,11 @@ tags: [operators, training, inference]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rlkernel-consistency" tabindex="-1">RL-Kernel：MoE Router 的训推数值一致性如何验证？</h1>
-  <p class="asb-story-subtitle"><strong>从 Token 路由差异到逐层可定位的跨引擎验证</strong></p>
 </div>
 
-用同一份权重和同一组 token 对照训练引擎与推理引擎。如果第 K 名和第 K+1 名的专家得分接近，微小的数值差异就可能让选中的专家换一个，随后影响模型输出和 logprob。等差异传到策略损失，再反查是哪一个 token 开始走错路由，就难得多。
+两次 MoE 路由中，专家分数的最大绝对差只有 0.0002，按数值容差可能都能过；但只要刚好交换了第 K 名和第 K+1 名，同一个 token 就会去不同的专家。等到下游 logprob 不一致再回查，已经很难知道究竟从哪个 token、哪一层开始错了。
 
-[RL-Kernel](https://github.com/RL-Align/RL-Kernel) 关注算子在训推两端的一致性。本文先明确要比较的路由分数、选中专家与组合权重，再用重跑、批次布局变更、参考实现和跨引擎对照逐层定位差异。以 [PR #481](https://github.com/RL-Align/RL-Kernel/pull/481) 为例，验证工具和跨引擎记录的比较能力已合入；该 PR 的验证记录明确标注正式 L3b 证据待补，不能把工具合入等同于生产训推对拍已经通过。
+所以这套验证先问最容易漏掉的问题：**到底选了谁？** 再分别对照分数和组合权重。下面从这个排序边界出发，看重跑、更换 batch 布局、做 CPU 对照和跨引擎比较，各能排除什么。[PR #481](https://github.com/RL-Align/RL-Kernel/pull/481) 合入的是验证框架和比较工具；PR 记录中的正式 L3b 证据仍待补，不能据此说生产训推已完整对拍通过。
 
 ## 一、MoE Router 为什么是敏感节点？
 
@@ -161,9 +160,7 @@ L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果
 
 ## 七、总结
 
-MoE Router 一致性问题的核心是<strong>把模糊的训练/推理漂移变成可复现的最小差异</strong>。从同配置重放、Batch 布局不变性、参考数值实现到跨引擎对照，测试逐层增加约束，直到能够定位首个错误算子或 Token。
-
-这类基础设施的价值不只是多一份单元测试，而是帮助不同计算引擎明确共享的路由语义及其可验证边界。
+回到开头的 Top-K 边界：如果只有分数微差，先看是否在数值容差内；如果选中的 ID 已经不同，就该先回查该 token 的候选分数、排序规则和执行布局。把第一处差异留下来，比事后盯着整批 logprob 的均值更能定位问题。
 
 ## 参考资料
 
