@@ -1,6 +1,6 @@
 ---
-title: RL 训推共卡的显存复用机制
-description: 从 PyTorch 显存分配器和 CUDA VMM 出发，追踪 SGLang、vLLM 如何释放和恢复显存，以及 slime、verl 如何编排训练与 rollout 共卡。
+title: GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡
+description: 从删掉 Tensor 后显存占用不降讲起，区分 PyTorch 缓存、CUDA VMM 映射和数据内容，再看 SGLang、vLLM 与 RL 框架如何交接显存。
 sidebar: false
 aside: right
 outline: [2, 3]
@@ -14,42 +14,40 @@ tags: [hardware-communication, inference, training]
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
 </div>
 
-# RL 训推共卡的显存复用机制
+<span id="rl-训推共卡的显存复用机制" aria-hidden="true"></span>
 
-RL 训练和 rollout 共用一批 GPU 时，显存要在两个阶段之间交接。生成样本时，rollout 需要用 KV Cache 存下已经处理过的 token。轮到训练时，同一批 GPU 又要容纳激活、梯度和优化器状态。切换阶段时，哪些数据要保留，哪些显存可以释放，恢复时怎样让存储回到原来的地址？
+# GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡
 
-跟着一轮训练看：rollout 结束后先停掉对当前显存映射的访问，再把受管显存让给训练。训练更新完，推理侧先恢复权重的存储，写入新版本，再为下一轮重建已经失效的 KV Cache。这个顺序解释了两个看似分开的要求：既要能在原地址上恢复映射，又要知道该恢复的是权重还是缓存。下文从 PyTorch 分配器区分 Tensor、缓存与物理显存，再看 CUDA VMM 怎样解除和恢复映射。再沿 SGLang、vLLM、slime 和 verl 的接口走完一次显存交接。训练侧如何选择要保留的参数、优化器状态和梯度，见[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](./gpu-memory-vmm-tms-offload.md)。
+删掉一个 CUDA Tensor，为什么 `nvidia-smi` 的显存占用没降？可能还有另一个 Tensor 引用同一份 Storage，也可能是 PyTorch 已把这块内存收回缓存池，但没归还给驱动。这两种情况看起来一样，处理办法却不同。
 
-> 代码是便于阅读的简化摘录。文中的路径以仓库名开头，采用仓库内相对路径。CUDA 实现以 2026 年 11 月的源码为准，TMS、vLLM 和 verl 的核对快照见文末。
+RL 训推共卡把问题再往前推一步：**能不能保留一个仍在使用的 Tensor 的虚拟地址，同时暂时把背后的物理显存让给训练？** 这正是 CUDA VMM 和 TMS 要解决的问题。地址能保留，数据却不一定会保留；这个区别决定了推理恢复时，哪些内容要拷回、哪些要重写或重建。
 
----
+<span id="零、核心结论" aria-hidden="true"></span>
 
-## 零、核心结论
+- **删引用**：`del tensor` 只删除一个 Python 引用；另一个 Tensor 还在引用同一份 Storage，就不能释放。
+- **清空闲缓存**：`torch.cuda.empty_cache()` 只归还分配器里可释放的空闲部分，不碰活跃 Tensor。
+- **暂停映射**：`torch_memory_saver.pause()` 可以解除受管分配的物理映射，保留虚拟地址；旧数据是否保留取决于备份策略。
 
-比如 rollout 刚结束，一块显存还是某个存活 Tensor 的存储，而引擎下一轮还想复用原来的 CUDA Graph。删引用、清缓存和暂停映射，看起来都叫释放显存，实际解决的不是同一道题。
+下文从 PyTorch 分配器讲到 CUDA VMM，再看 SGLang、vLLM 如何管理权重和 KV Cache，最后沿一轮 RL 训练看显存怎么交接。训练侧选择保存哪些参数、优化器状态和梯度，属于[训练状态卸载专题](./gpu-memory-vmm-tms-offload.md)。
 
-- `del tensor`：删除一个 Python 引用；只有最后的存储引用释放、且相关异步使用完成后，block 才能回到可复用状态。缓存池通常仍保留这块显存。
-- `torch.cuda.empty_cache()`：把内存池中可释放的<strong>空闲缓存段</strong>归还驱动；不影响任何仍存活的 Tensor。
-- `torch_memory_saver.pause()`：对纳入 TMS 管理的、<strong>仍存活</strong>的 Tensor 解除物理显存映射、但<strong>保留虚拟地址</strong>；`resume()` 后 `data_ptr()` 不变。
+<span id="一、整体调用链" aria-hidden="true"></span>
 
-关键机制：CUDA VMM（虚拟内存管理）将「虚拟地址」与「物理显存」解耦。
-地址保持不变，是复用已捕获 CUDA Graph 的关键条件；恢复映射与访问权限、准备好有效数据，并满足形状、布局和执行依赖约束之后，才能安全 replay。地址稳定本身并不保存旧值。
-
----
-
-## 一、整体调用链
+## 一、四层各管什么
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 740px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：整体调用链：从 RL 框架到 CUDA VMM"><img width="740" height="534" src="../public/images/gpu-memory-full-stack/overall-stack.svg" alt="整体调用链：从 RL 框架到 CUDA VMM" loading="lazy" /></button>
-  <figcaption><div align="center">训练框架负责何时交接显存；推理引擎和分配器负责具体回收与恢复。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 680px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：显存管理的四层职责"><img width="680" height="430" src="../public/images/gpu-memory-full-stack/overall-stack.svg" alt="显存管理的四层职责" loading="lazy" /></button>
+  <figcaption><div align="center">图 1：PyTorch 分配器回答空闲块怎样复用，CUDA VMM 回答虚拟地址怎样映射物理显存。推理引擎决定释放哪些缓冲，RL 框架决定何时交接。</div></figcaption>
 </figure>
 </div>
 
 ---
 
-## 二、PyTorch 显存底层
-> 这一层是整条链路的基础。核心是 <strong>Caching Allocator</strong>：PyTorch 在 `cudaMalloc/cudaFree` 之上实现的一层显存缓存池。
+<span id="二、pytorch-显存底层" aria-hidden="true"></span>
+
+## 二、PyTorch 怎样分配和回收显存
+
+先看 PyTorch 的原生缓存分配器（Caching Allocator）。本节用默认的 CUDA 分配路径举例，`cudaMallocAsync` 等后端不一定有相同的计数和回收行为。
 
 ### 2.0 从一个 Tensor 开始
 
@@ -64,8 +62,8 @@ y = x.view(-1)
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 650px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor Storage 虚拟地址和物理显存的对应关系"><img width="650" height="379" src="../public/diagrams/gpu-tensor-storage.svg" alt="Tensor 元数据、共享 Storage、虚拟地址和物理显存的关系" loading="lazy" /></button></div>
-  <figcaption><div align="center">对象、存储、地址、物理资源与数值内容，应分别讨论。</div></figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor Storage 虚拟地址和物理显存的对应关系"><img width="650" height="360" src="../public/diagrams/gpu-tensor-storage.svg" alt="Tensor 元数据、共享 Storage、虚拟地址和物理显存的关系" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 2：x 和 y 是两个 Tensor，但可以共享一份 Storage。删除 x 后，只要 y 还在，这份 Storage 就不能释放。</div></figcaption>
 </figure>
 </div>
 
@@ -113,12 +111,12 @@ y = x.view(-1)
 而是退回内存池等待下次复用。由此引出贯穿全文的一点——<strong>显存的「分配」与「占用驱动」是两件事</strong>。
 
 ### 2.1 三层对象：Tensor → Storage → Block/Segment
-文件：`pytorch/c10/cuda/CUDACachingAllocator.cpp`（`:100` 顶部的设计注释最具参考价值）
+实现：`pytorch/c10/cuda/CUDACachingAllocator.cpp`
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 580px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor / Storage / Block 与 Segment 结构"><img width="580" height="229" src="../public/images/gpu-memory-full-stack/block-segment.svg" alt="Tensor / Storage / Block 与 Segment 结构" loading="lazy" /></button>
-  <figcaption><div align="center">Tensor 引用 Storage；缓存分配器则用 Block 和 Segment 记录显存的占用与复用。</div></figcaption>
+  <figcaption><div align="center">图 3：Tensor 引用 Storage；缓存分配器则用 Block 和 Segment 记录显存的占用与复用。</div></figcaption>
 </figure>
 </div>
 
@@ -134,16 +132,16 @@ allocate → DeviceCachingAllocator::malloc
    → alloc_block → cudaMallocMaybeCapturing → cudaMalloc  (真正向驱动申请)
    → 仍失败 → 释放缓存 block + 同步 event + 重试 → 再失败则 OOM
 ```
-关键点：<strong>绝大多数「分配」并不涉及驱动调用</strong>，只是从内存池中取用一个 block。这解释了为什么
+关键点：<strong>命中缓存池时不需要向驱动重新分配</strong>，只是从内存池中取用一个 block。这解释了为什么
 `memory_reserved`（内存池持有的总量）可能明显大于 `memory_allocated`（Tensor 实占）；两者差距取决于负载和缓存状态，并非总会很大。
 
 ### 2.3 释放与 empty_cache：两种「释放」
-文件：`pytorch/torch/cuda/memory.py` · `pytorch/torch/csrc/cuda/Module.cpp`
+实现：`torch.cuda.empty_cache()` → `THCPModule_emptyCache` → `CUDACachingAllocator::emptyCache`
 
 ```python
 def empty_cache():                 # memory.py
     if is_initialized():
-        torch._C._cuda_emptyCache()   # → THCPModule_emptyCache (Module.cpp:569)
+        torch._C._cuda_emptyCache()   # → THCPModule_emptyCache
                                       # → CUDACachingAllocator::emptyCache
 ```
 
@@ -152,11 +150,13 @@ def empty_cache():                 # memory.py
   调用链：`emptyCache → release_cached_blocks → release_blocks → cudaFree`。
 - 它<strong>不会</strong>回收仍被 Tensor 引用的 block，其他 stream 仍在使用的 block 也必须先满足同步条件。
 
-四个常用指标（`memory_stats` / `THCPModule_memoryStats`，Module.cpp:578）：
-```text
-allocated = 当前被 Tensor 占用        reserved = 内存池向驱动申请的总量
-active    = 使用中及待释放的 block     inactive_split = split 出来的空闲碎片
-```
+回到前面的 `x` 和它的视图 `y`。假设没有其他存储引用，也没有尚未完成的异步访问：
+
+1. `del x` 后 `y` 还在，Storage 没有释放。
+2. `del y` 后，`memory_allocated()` 可以下降，因为这块存储不再被 Tensor 使用；`memory_reserved()` 不一定下降，因为分配器可能仍持有它。
+3. 调用 `empty_cache()` 后，只有可归还的空闲部分才会退出缓存池。被存活块占住的 Segment 不能整段退还。
+
+`allocated`、`reserved` 是 **PyTorch 分配器**的两本账；`nvidia-smi` 显示的设备级占用还可能包含 CUDA 上下文、NCCL 等其他分配。不要把 `reserved - allocated` 当成一定能释放的显存。进一步排查时，`active_bytes` 可帮助识别仍在使用或等待安全回收的块，`inactive_split_bytes` 则记录切分后暂不可整段归还的空闲块。
 
 ### 2.4 stream 语义：地址复用为何需要同步
 Block 记录创建它的 `stream`，默认只能在<strong>同一 stream</strong> 上复用。若要在其他 stream 上使用某 tensor，
@@ -167,7 +167,7 @@ Block 记录创建它的 `stream`，默认只能在<strong>同一 stream</strong
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：跨 Stream 数据等待与 Tensor 存储生命周期的两条约束"><img width="760" height="394" src="../public/diagrams/gpu-stream-lifetime.svg" alt="跨 Stream 数据等待与 Tensor 存储生命周期的两条约束" loading="lazy" /></button></div>
-  <figcaption><div align="center">等待生产者保证读到正确数据；登记消费 Stream 或显式管理生命周期，避免仍被使用的数据遭到不安全复用。</div></figcaption>
+  <figcaption><div align="center">图 4：等待生产者保证读到正确数据；登记消费 Stream 或显式管理生命周期，避免仍被使用的数据遭到不安全复用。</div></figcaption>
 </figure>
 </div>
 
@@ -181,7 +181,7 @@ PyTorch 自身支持 CUDA Graph：捕获期间会使用 graph-private memory poo
 ```text
 CUDAPluggableAllocator  以外部 malloc/free 函数指针替换分配实现
 MemPool                 一个独立的 block 池，可绑定自定义分配器
-use_mem_pool(pool)      上下文作用域内的分配都走这个 pool
+use_mem_pool(pool)      当前线程中走相应 PyTorch 分配路径的请求进入这个 pool
 ```
 `use_mem_pool` 让第三方能接管当前线程作用域内经过相应 PyTorch 分配路径的请求，而非全局替换所有 CUDA 分配。
 torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到这组机制；TMS 的 preload 模式还会在进程启动时接入 CUDA 分配符号，覆盖范围见 3.10。
@@ -192,12 +192,14 @@ torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到�
 
 缓存分配器能回收空闲块，但前述交接要求暂时让出仍绑定着 Tensor 的显存，还不能丢掉 Graph 引用的地址。TMS 用 CUDA VMM 解除并恢复这些映射。
 
-### 3.0 为什么采用 CUDA VMM，而非 del + 重新 alloc
+<span id="_3-0-为什么采用-cuda-vmm-而非-del-重新-alloc" aria-hidden="true"></span>
+
+### 3.0 为什么不删除后重新分配
 
 一种朴素做法是「pause 时 `del tensor`、resume 时重新 `torch.empty`」，但它存在一个致命问题：
 <strong>重新分配不能保证拿回原虚拟地址</strong>。而启用 <strong>CUDA Graph</strong> 的推理引擎在 decode 阶段会复用捕获的执行图，
 graph 捕获时会把 kernel 参数中的<strong>显存地址固化</strong>到 graph node 中，replay 时不再重新读取指针。
-一旦地址变化，graph replay 便会访问到错误或非法地址。
+Graph replay 仍会访问捕获时记录的地址。如果想让它使用一块新 Tensor，仅重新绑定 Python 变量不够；旧地址若已失效，重放可能访问错误或非法的地址。
 
 CUDA VMM 的价值就在这里：它把一次分配拆成两种相互独立的资源——
 
@@ -214,19 +216,11 @@ CUDA VMM 的价值就在这里：它把一次分配拆成两种相互独立的�
 </thead>
 <tbody>
 <tr>
-<td>
-
-`cuMemAddressReserve`
-
-</td>
+<td><code>cuMemAddressReserve</code></td>
 <td>保留一段虚拟地址，此时不代表已有物理 backing</td>
 </tr>
 <tr>
-<td>
-
-`cuMemCreate`
-
-</td>
+<td><code>cuMemCreate</code></td>
 <td>按设备与粒度要求创建物理资源句柄</td>
 </tr>
 <tr>
@@ -246,11 +240,7 @@ CUDA VMM 的价值就在这里：它把一次分配拆成两种相互独立的�
 <td>解除映射并释放句柄引用；实际回收还取决于其他映射与引用</td>
 </tr>
 <tr>
-<td>
-
-`cuMemAddressFree`
-
-</td>
+<td><code>cuMemAddressFree</code></td>
 <td>在地址不再需要时释放预留范围</td>
 </tr>
 </tbody>
@@ -277,21 +267,21 @@ struct AllocationMetadata {
 };
 ```
 
-状态只有两个，转换由 pause/resume 驱动，非法转换直接 `exit(1)`（fail-fast，见 pause/resume 里的 state 检查）：
+对一块尚未释放的受管分配，`ACTIVE` 表示目前有物理映射，`PAUSED` 表示映射已解除。该版本在状态不符合操作要求时会直接报错退出。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 520px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：TMS 状态机：ACTIVE 与 PAUSED 之间切换"><img width="520" height="178" src="../public/images/gpu-memory-full-stack/tms-state-machine.svg" alt="TMS 状态机：ACTIVE 与 PAUSED 之间切换" loading="lazy" /></button>
-  <figcaption><div align="center">暂停期间不访问这段显存；恢复后才重新建立虚拟地址到物理显存的映射。</div></figcaption>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：TMS 状态机：ACTIVE 与 PAUSED 之间切换"><img width="520" height="205" src="../public/images/gpu-memory-full-stack/tms-state-machine.svg" alt="TMS 状态机：ACTIVE 与 PAUSED 之间切换" loading="lazy" /></button>
+  <figcaption><div align="center">图 5：暂停期间不访问这段显存；恢复后才重新建立虚拟地址到物理显存的映射。</div></figcaption>
 </figure>
 </div>
 
-pause / resume 的时序如下（ptr 全程不变，物理句柄被整体替换）：
+接下来沿一次暂停和恢复，看映射、地址和内容分别在什么时候改变。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：pause / resume 时序"><img width="720" height="540" src="../public/images/gpu-memory-full-stack/pause-resume-sequence.svg" alt="pause / resume 时序" loading="lazy" /></button>
-  <figcaption><div align="center">暂停时释放物理显存并保留虚拟地址；恢复时把新的物理显存映射到原地址。</div></figcaption>
+  <figcaption><div align="center">图 6：暂停时解除映射并保留虚拟地址，恢复时把新的物理显存映射回同一地址；数据是否需要回填取决于备份策略。</div></figcaption>
 </figure>
 </div>
 
@@ -325,7 +315,7 @@ metadata.state = PAUSED;
 
 关键点：
 - <strong>只 Unmap + Release 物理句柄，没动虚拟地址</strong>。那段 VA 仍被本进程保留着，别的分配不会占用它——这正是 resume 能映射回原地址的前提。
-- 物理显存<strong>真的还给了驱动</strong>，`nvidia-smi` 能看到下降（区别在于：`empty_cache()` 也能向驱动归还显存，但只能释放已经空闲且可回收的缓存；TMS 可暂时解除受管存活存储的物理映射）。
+- 解除映射并释放句柄后，物理分配要等最后一处映射和句柄引用都消失才会回收。对 TMS 独占的受管分配，设备级占用通常会下降，但它不是 PyTorch 的 `allocated` 或 `reserved`，也不能靠单个计数器判断回收了多少。
 - 未启用 CPU 或磁盘备份时，pause <strong>直接丢弃数据</strong>。对本轮已结束且缓存索引同时失效的 KV cache，可以丢弃并在后续请求中重建；仍在继续的请求若依赖这些历史 KV，则不能直接丢弃；对权重则需开启 CPU backup，或在 resume 后通过 `update_weights` 重新写入。
 
 ### 3.4 resume：物理是全新的，地址是旧的
@@ -347,15 +337,16 @@ metadata.allocHandle = newAllocHandle;  // 句柄换了，但 ptr 没换
 
 这里有一个容易忽略的细节：**`allocHandle` 变了，`ptr` 没变**。物理页是重新申请的，
 不要求是 pause 前的同一组物理页；映射回原虚拟地址后，Tensor 的地址可以保持不变，但数据与通信注册等资源仍需单独处理。
-在没有 backup 的情况下，resume 后得到的是<strong>未定义内容</strong>（MUSA 平台会额外清零一次，CUDA 不会）。
+在本文讨论的 CUDA 路径中，无备份缓冲即使映射回原地址，也不保证保留旧值或被清零。下一次读取前，要先写入有效权重或重建缓存。
 
-### 3.5 pause 前为何必须先 synchronize
+<span id="_3-5-pause-前为何必须先-synchronize" aria-hidden="true"></span>
+
+### 3.5 解除映射前怎样保证没有访问
 文件：`torch_memory_saver/torch_memory_saver/entrypoint.py` · `pause()`
 
-Python 层在调 C++ `tms_pause` <strong>之前</strong>先 `synchronize` 受影响设备。原因：
-`cuMemUnmap` 会立刻让那段地址失效，如果此时还有 kernel 在异步队列里排队、即将访问这块显存，
-unmap 后 kernel 一跑就是<strong>非法内存访问</strong>。所以必须先把设备上 outstanding 的工作排空。
-这条「先同步再 unmap」是 pause 正确性的硬约束，不是性能优化。
+解除映射前，调用方要先停止提交会访问这块内存的新工作，再确认在途访问已经完成。否则，排队的 Kernel 可能在映射解除后才开始访问旧地址。
+
+本文核对的 TMS 实现会先按 tag 找到受影响设备，再逐设备同步，之后才调用 C++ `tms_pause`。逐设备同步是这条实现路径的选择；不可省略的是访问安全条件，而不是某一个同步 API。
 
 恢复时则有相反方向的依赖：先建立映射与访问权限，再恢复备份或写入新权重，最后才允许计算读取。对于无备份的 KV cache，应由引擎同时清除旧缓存索引和有效性元数据，避免把新物理页误当成已有 token 的缓存。
 
@@ -412,7 +403,6 @@ self.allocator = CUDAPluggableAllocator(
 region 外的 tensor 仍走 PyTorch 默认分配器。这也解释了为何需要 MemPool 这一层：
 本场景选择作用域接管，以免把不希望暂停的分配纳入管理；全局替换是另一种覆盖范围不同的设计。
 
-
 ### 3.10 Preload 与 torch 模式：接入范围不同
 
 TMS 是第三方库，CUDA VMM 才是 NVIDIA 提供的底层接口。`LD_PRELOAD` 是动态链接器的符号拦截机制，不是一种 GPU 内存类型。
@@ -445,8 +435,8 @@ SGLang 通过 `release/resume_memory_occupation` 管理交接，vLLM 用 `sleep/
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 640px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：SGLang 与 vLLM 两条路线汇流到 CUDA VMM"><img width="640" height="234" src="../public/images/gpu-memory-full-stack/engine-two-routes.svg" alt="SGLang 与 vLLM 两条路线汇流到 CUDA VMM" loading="lazy" /></button>
-  <figcaption><div align="center">SGLang 和 vLLM 的分配器接入路径不同，底层都使用 CUDA VMM 管理映射。</div></figcaption>
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：SGLang 与 vLLM 两条路线汇流到 CUDA VMM"><img width="640" height="330" src="../public/images/gpu-memory-full-stack/engine-two-routes.svg" alt="SGLang 与 vLLM 两条路线汇流到 CUDA VMM" loading="lazy" /></button>
+  <figcaption><div align="center">图 7：SGLang 和 vLLM 的分配器接入路径不同，底层都使用 CUDA VMM 管理映射。</div></figcaption>
 </figure>
 </div>
 
@@ -465,12 +455,7 @@ class _TorchMemorySaverAdapterReal(TorchMemorySaverAdapter):
     def resume(self, tag):  return _memory_saver.resume(tag=tag)
 ```
 
-这个 adapter 也解释了调用侧为何不用各写一条启用和禁用的路径。没启用 TMS 时用空实现；启用时，RL 框架发来的 HTTP `release_memory_occupation` 或 `resume_memory_occupation`（`entrypoints/http_server.py`）最终落到针对相应标签的 `pause` 或 `resume`。
-
-
-
-
-
+这个 adapter 也解释了调用侧为何不用各写一条启用和禁用的路径。没启用时用空实现；启用时，HTTP `release_memory_occupation` 和 `resume_memory_occupation` 请求最终按标签进入 `pause` 或 `resume`。
 
 ### 4.2 vLLM：CuMemAllocator 如何休眠和恢复
 文件：`vllm/vllm/device_allocator/cumem.py`
@@ -498,7 +483,7 @@ def wake_up(self, tags=None):                        # 相当于 resume
 - `_python_free_callback` 在 `cuMemUnmap` 前调用 `torch.accelerator.synchronize(...)`——
   与 pause 前必须先同步是<strong>同一个硬约束</strong>，其注释写明否则会 `CUDA_ERROR_ILLEGAL_ADDRESS`。
 - `use_memory_pool` 会临时关闭 `expandable_segments`（pytorch#147851）——
-  与前述 expandable_segments 冲突完全同源。
+  在该版本中，仅当配置开启时临时关闭。这里和 TMS 一样需要把自定义分配路径的接管范围说明清楚，不能据此认定所有后端都会冲突。
 - `sleep` 分为 <strong>offload（CPU 备份）</strong> 与 <strong>discard（直接丢弃）</strong>，对应 TMS 的 `enable_cpu_backup` 开关。
 
 ### 4.3 TMS vs vLLM cumem 对照
@@ -519,21 +504,19 @@ def wake_up(self, tags=None):                        # 相当于 resume
 推理引擎知道怎样释放，但什么时候停采样、什么时候恢复，需要训练框架在一轮迭代的边界决定。以同一批 GPU 从 rollout 交回训练为例，slime 和 verl 的调用点各有不同，但都要等前一阶段的使用结束。
 
 ### 5.0 为什么 RL 需要 pause/resume：colocate 共享 GPU
-在 RLHF / colocate 架构中，<strong>训练</strong>（actor 的 fwd/bwd/optim）与<strong>推理</strong>（rollout 生成样本）
-运行在<strong>同一批 GPU</strong> 上。两者显存需求都很大，在显存紧张的共置配置中，需要按阶段让出部分资源：
+
+训练和 rollout 轮用同一批 GPU 时，不同阶段要给不同对象留空间：
 - rollout 阶段：推理引擎使用权重、KV cache 与工作区；训练侧是否仍驻留参数和优化器状态，取决于卸载策略。
 - train 阶段：需要将显存让给训练的激活、梯度与优化器状态。
 
-若采用「关闭推理引擎再重启」，开销过大（需重建 CUDA Graph、重新加载权重），
-因此改用 pause/resume：rollout 结束 → 暂停推理显存 → 训练 → 恢复 → 更新权重 → 再次 rollout。
-保留地址有助于复用已有 CUDA Graph，减少重建成本。TMS 是一种实现；vLLM 的 CuMemAllocator 则提供了另一条同类路线。 下一张时序图把这个交接拆到权重、KV Cache 和训练状态三个对象，对照它再看两套框架的调用。
+显存不足以让两边同时驻留时，可以按阶段释放受管显存，而不是每轮销毁再重启引擎。下图用同时释放推理权重与 KV Cache 的配置举例；不代表每种配置都会释放这两类数据。
 
 ### 5.1 colocate 一轮的时序
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：colocate 一轮的显存轮换时序"><img width="720" height="440" src="../public/images/gpu-memory-full-stack/colocate-loop.svg" alt="colocate 一轮的显存轮换时序" loading="lazy" /></button>
-  <figcaption><div align="center">共卡轮换涉及训练状态、推理权重和 KV Cache；恢复时按下一阶段的依赖顺序分配。</div></figcaption>
+  <figcaption><div align="center">图 8：共卡轮换涉及训练状态、推理权重和 KV Cache；恢复时按下一阶段的依赖顺序分配。</div></figcaption>
 </figure>
 </div>
 
@@ -568,6 +551,8 @@ NCCL 2.29.7 已提供另一条路径：用 `ncclCommMemStats` 区分可暂停与
 ```python
 # verl/verl/workers/rollout/sglang_rollout/sglang_rollout.py
 async def release(self):
+    if not (self._is_server_tp_leader() and self.config.free_cache_engine):
+        return
     tags = ["kv_cache"] if self.sleep_level == 1 else ["kv_cache", "weights"]
     await self._engine.release_memory_occupation(tags=tags)
 
@@ -577,12 +562,12 @@ def on_step_end(self):    self.checkpoint_manager.update_weights(...); resume_ge
 ```
 
 `engine_workers.py` 中有一处<strong>必须知道的跨引擎差异</strong>（直接影响 resume 逻辑）：
-- <strong>SGLang</strong> 的 `sleep_level=1`：在本文 verl 的 LoRA adapter 保留 base weights 路径中，并未释放 weights（仅释放 KV cache），resume 时<strong>不应</strong>再 resume weights。
+- <strong>SGLang</strong> 的 `sleep_level=1`：在本文 verl 的 LoRA adapter 保留 base weights 路径中，启用 `free_cache_engine` 后，TP 组 leader 只释放 KV Cache，不释放权重。恢复时<strong>不应</strong>再 resume weights。
 - <strong>vLLM</strong> 的 level-1 sleep：经由 `CuMemAllocator.sleep(offload_tags=("weights",))`，weights 已被 unmap，<strong>必须</strong> resume。
 
 ### 5.4 tag 相似，sleep level 不应跨引擎套用
 
-`weights` 与 `kv_cache` 的生命周期不同：权重需要恢复旧值或接收训练后的新值；KV cache 在本轮生成结束并失效后通常可以重建。tag 让引擎按语义选择释放与恢复的对象，level 则是各引擎或适配器自己的策略约定。
+`weights` 与 `kv_cache` 的生命周期不同：权重需要恢复旧值或接收训练后的新值；KV cache 在本轮生成结束并失效后通常可以重建。tag 让引擎按语义选择释放与恢复的对象，level 则是各引擎或适配器自己的策略约定。下表两条 verl / SGLang 路径都以启用 `free_cache_engine`、由 TP 组 leader 发起释放为前提；level 本身不是开关。
 
 <table align="center" class="memory-compare">
 <thead><tr><th scope="col">路径与级别</th><th scope="col">释放与恢复</th></tr></thead>
@@ -610,7 +595,7 @@ TMS 提供受管分配的暂停能力，Selective Offload 则在训练层选择�
 
 ## 六、端到端：一次 release / resume 走完全程
 
-以 verl + SGLang、`sleep_level=2` 为例。训练开始前停止采样并释放显存；训练结束后先恢复权重区、写入新权重，再恢复 KV Cache 区。下面分别追踪两条调用链。
+以 verl + SGLang、`sleep_level=2` 为例，假设启用 `free_cache_engine`，由对应 TP 组 leader 发起释放。训练开始前停止采样并释放显存；训练结束后先恢复权重区、写入新权重，再恢复 KV Cache 区。下面分别追踪两条调用链。
 
 释放（训练开始前）：
 ```text
@@ -618,7 +603,7 @@ verl on_sample_end → abort + release(tags=["kv_cache","weights"])
   → SGLang HTTP release_memory_occupation
     → adapter.pause("kv_cache") / adapter.pause("weights")
       → torch_memory_saver.pause → TorchMemorySaver::pause
-        → 每块 ACTIVE 分配：cuMemUnmap + cuMemRelease（nvidia-smi 显存下降）
+        → 每块匹配的 ACTIVE 分配：cuMemUnmap + cuMemRelease（映射与引用释放后才可回收）
 ```
 恢复（训练结束后）：
 ```text
@@ -633,34 +618,9 @@ verl on_step_end → resume(tags=["weights"]) → update_weights → resume(tags
 
 ---
 
-## 七、分层锚点（仓库内相对路径）
+<span id="八、怎样验证显存轮换有效" aria-hidden="true"></span>
 
-PyTorch
-- `pytorch/torch/cuda/memory.py` — empty_cache / memory_stats / memory_snapshot
-- `pytorch/c10/cuda/CUDACachingAllocator.h` — CUDAAllocator 接口
-- `pytorch/c10/cuda/CUDACachingAllocator.cpp` — Block / alloc_block / emptyCache / release_blocks
-- `pytorch/torch/csrc/cuda/Module.cpp` — Python↔C++ 绑定
-
-torch_memory_saver
-- `torch_memory_saver/torch_memory_saver/entrypoint.py` — region / pause / resume / disable
-- `torch_memory_saver/torch_memory_saver/hooks/mode_torch.py` — 绑定 pluggable allocator
-- `torch_memory_saver/csrc/core.cpp` — malloc / pause / resume / free
-- `torch_memory_saver/csrc/core.h` — AllocationMetadata
-
-推理框架
-- `sglang/python/sglang/srt/utils/torch_memory_saver_adapter.py`
-- `vllm/vllm/device_allocator/cumem.py`
-
-RL 训练框架
-- `slime/slime/ray/rollout.py` · `slime/slime/ray/actor_group.py` · `slime/slime/backends/sglang_utils/sglang_engine.py`
-- `verl/verl/trainer/ppo/v1/trainer_base.py` · `verl/verl/trainer/ppo/v1/trainer_colocate_async.py`
-- `verl/verl/workers/engine_workers.py` · `verl/verl/workers/rollout/sglang_rollout/sglang_rollout.py`
-
-> 注：文中行号仅供参考，可能随版本变化，建议以函数名定位。
-
-
-
-## 八、怎样验证显存轮换有效
+## 七、用哪些指标验证显存轮换
 
 先确认正确性，再比较性能。固定模型、并行配置、batch/序列长度、Graph 设置与权重同步方式，对比不卸载和目标卸载策略。
 
@@ -698,6 +658,33 @@ RL 训练框架
 尤其应观察<strong>权重更新期间</strong>的瞬时峰值。先唤醒权重、完成更新，再申请 KV cache，可以避免过早恢复全部推理资源；但收益仍要由具体负载验证。
 
 回到同一批 GPU 的显存交接：先在安全边界停掉对旧映射的访问，备份必须保留的数据，再解除物理映射；恢复时先建立映射，再装载有效权重、按需重建 KV，最后恢复执行。
+
+<span id="七、分层锚点-仓库内相对路径" aria-hidden="true"></span>
+
+## 附录：源码索引
+
+PyTorch
+- `pytorch/torch/cuda/memory.py` — empty_cache / memory_stats / memory_snapshot
+- `pytorch/c10/cuda/CUDACachingAllocator.h` — CUDAAllocator 接口
+- `pytorch/c10/cuda/CUDACachingAllocator.cpp` — Block / alloc_block / emptyCache / release_blocks
+- `pytorch/torch/csrc/cuda/Module.cpp` — Python↔C++ 绑定
+
+torch_memory_saver
+- `torch_memory_saver/torch_memory_saver/entrypoint.py` — region / pause / resume / disable
+- `torch_memory_saver/torch_memory_saver/hooks/mode_torch.py` — 绑定 pluggable allocator
+- `torch_memory_saver/csrc/core.cpp` — malloc / pause / resume / free
+- `torch_memory_saver/csrc/core.h` — AllocationMetadata
+
+推理框架
+- `sglang/python/sglang/srt/utils/torch_memory_saver_adapter.py`
+- `vllm/vllm/device_allocator/cumem.py`
+
+RL 训练框架
+- `slime/slime/ray/rollout.py` · `slime/slime/ray/actor_group.py` · `slime/slime/backends/sglang_utils/sglang_engine.py`
+- `verl/verl/trainer/ppo/v1/trainer_base.py` · `verl/verl/trainer/ppo/v1/trainer_colocate_async.py`
+- `verl/verl/workers/engine_workers.py` · `verl/verl/workers/rollout/sglang_rollout/sglang_rollout.py`
+
+> 调用片段为简化示意。带版本的实现见下方链接；未固定版本的路径以函数名定位，不应当作稳定 API。
 
 ## 参考资料
 

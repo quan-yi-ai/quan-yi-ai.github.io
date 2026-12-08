@@ -19,7 +19,7 @@ tags: [hardware-communication, training]
 
 在训推共用 GPU 的 RL 训练中，采样结束后，训练进程要取回参数和优化器状态。更新完成后，它又要腾出显存，供下一轮采样使用。卸载时需要分别判断哪些数据要原样恢复，哪些可以在下一阶段重新生成。
 
-本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[RL 训推共卡的显存复用机制](./gpu-memory-full-stack.md)。
+本文聚焦<strong>训练 Actor 的状态管理</strong>。Allocator、CUDA VMM、TMS 和 SGLang/vLLM 的完整调用链见[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)。
 
 <span id="三、训推共置为什么需要-sleep-wake" aria-hidden="true"></span>
 
@@ -330,7 +330,7 @@ Pinned backup 的持久复用可减少反复分配和锁页成本，也会长期
 
 PyTorch Caching Allocator 主要解决分配效率和缓存复用；CUDA VMM 使虚拟地址与物理资源的映射能够被更细粒度地控制；TMS 用这一能力实现受管分配的暂停和恢复，同时维持虚拟地址；Selective Offload 则在应用层明确哪些训练状态值得备份、哪些可以重建。
 
-回到开头的问题：参数和优化器历史需要保留；已经消费的梯度可以重建，但要等本轮更新结束、没有在途读写并核对共享存储之后，才可以释放。需要回看底层映射与引擎接口时，可参阅[RL 训推共卡的显存复用机制](./gpu-memory-full-stack.md)。
+回到开头的问题：参数和优化器历史需要保留；已经消费的梯度可以重建，但要等本轮更新结束、没有在途读写并核对共享存储之后，才可以释放。需要回看底层映射与引擎接口时，可参阅[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)。
 
 ## 参考资料
 
