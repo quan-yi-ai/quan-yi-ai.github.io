@@ -103,9 +103,9 @@
     },
     "migrated_articles_all_ok": true
   },
-  "run_id": "48051894754",
-  "source_sha": "c03dd9ef8eed6ba02abb72abe7d5c7a5eb2d815e",
-  "build": "cancelled",
-  "deploy": "cancelled",
-  "result": "failure"
+  "run_id": "48051917359",
+  "source_sha": "b95566cdfb13cf919583d052b5f56b9ed49d54b6",
+  "build": "success",
+  "deploy": "success",
+  "result": "success"
 }
