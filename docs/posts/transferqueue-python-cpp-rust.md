@@ -128,6 +128,22 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 这两项都没换语言。它们不能和上面的 34.3×、421.6× 直接相除：请求类型、负载和计时口径都不同。**发布表列的是那一组旧基线与 Rust 实现的整体差距，不能当作升级后的 Python 对 Rust 的新对照。** [v0.2.0 库默认配置](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml)仍是 Python；[跨节点压测脚本](https://github.com/Ascend/TransferQueue/pull/251)可选择后端，并默认选 Rust。压测脚本的默认值不是库的默认值。
 
+### 小实验：固定查询逻辑，只换语言或布局
+
+官方的 421.6× 同时换了请求循环、状态结构和编解码。为了拆开看，我在同一颗 CPU 的一个逻辑核上，写了三个等价的**单线程查找循环**：从给定起点按顺序找前 32 条就绪记录。固定 4,096 条样本、相同的就绪状态和查询起点；只改变实现语言，或把状态表从「每 64 个槽才有一条有效样本」压紧为连续 4,096 个槽。压紧前后都返回相同的逻辑行，六种组合的校验和一致。
+
+每格为 7 轮中位数，单位 **µs/查询，越小越好**。AMD EPYC 9V74，CPython 3.12.16、GCC 14.2.0 `-O3`、rustc 1.86.0 `-C opt-level=3`。计时不含进程启动、建表或编译。[三个版本的源码与逐轮结果](https://github.com/quan-yi-ai/quan-yi-ai.github.io/tree/main/examples/transferqueue-metadata-scan)
+
+| 实现 | 紧凑表：4,096 槽 | 稀疏表：262,144 槽 |
+| --- | ---: | ---: |
+| 纯 Python | 4.32 | 178.12 |
+| C++ | 0.0294 | 1.46 |
+| Rust | 0.0374 | 2.39 |
+
+横着读，是**布局**：三种语言都能靠压紧状态表减少空槽扫描。竖着读，是**执行方式**：同布局下，两个原生循环都明显快于纯 CPython 逐项执行；而且在这个小实验里 **C++ 两列都比 Rust 快**。这是这两份编译实现的结果，不是所有场景的语言排名。
+
+这个实验没有多线程、ZMQ、MessagePack、Ray 或 Tensor 传输，也没有复现项目实际的位图、并发采样和元数据编码。因此它不测 GIL 竞争、不比较两种原生 Controller 的吞吐，更不能和官方 421.6× 直接相乘或相除。如果把扫描交给 NumPy 或 PyTorch 的原生算子，那也不是此处的纯 Python 循环。
+
 ## 五　Python、C++ 与 Rust 的系统选型
 
 回到开头的 `GET_META`：Trainer 只想知道一批样本是否就绪，这次请求不需要把 Tensor 搬进 Controller。选型要分成两步：**先判断这段逻辑要不要移出 Python，再判断原生模块用 Rust 还是 C++。** 后一个问题不能用前一个问题的跑分来回答。
@@ -167,7 +183,7 @@ RFC 中恰好有人提出「一个 Partition 配一个 Python 进程」。[作�
 
 ### 放回 TransferQueue：为什么这个模块适合 Rust？
 
-<strong>公开材料能确认的是实现取舍，不是团队淘汰 C++ 的全部理由。</strong> [RFC #220](https://github.com/Ascend/TransferQueue/issues/220) 提出保留 Python/Ray 外壳，用 PyO3 把 Rust 元数据引擎放进同一进程；[合入的 PR #223](https://github.com/Ascend/TransferQueue/pull/223) 用原生代码处理 ZMQ、位图状态和编解码，并为 Linux 构建预编译的 `abi3` wheel。公开对比是原 Python Controller 与重构后的 Rust Controller，没有同条件的 C++ 实现。
+<strong>公开材料能确认的是实现取舍，不是团队淘汰 C++ 的全部理由。</strong> [RFC #220](https://github.com/Ascend/TransferQueue/issues/220) 提出保留 Python/Ray 外壳，用 PyO3 把 Rust 元数据引擎放进同一进程；[合入的 PR #223](https://github.com/Ascend/TransferQueue/pull/223) 用原生代码处理 ZMQ、位图状态和编解码，并为 Linux 构建预编译的 `abi3` wheel。项目公开对比是原 Python Controller 与重构后的 Rust Controller，没有同条件的原生 C++ Controller 对照。上面的小实验能回答「C++ 能不能把同样一段循环跑快」，不能回答「团队为什么没选 C++」。
 
 从这个模块的职责看，**Rust 的吸引力是能把高频原生处理和共享状态的所有权规则放在同一个小模块里，而不用重写 Python 调度层。** 如果团队已有可复用的 C++ Controller、依赖大量现成 C++ 库，或主要维护者更熟悉 C++，选择 C++ 也合理。这里值得借鉴的是拆分边界，而不是「遇到性能问题就换成 Rust」。要比较两种原生实现的性能，至少应固定协议、数据结构、线程模型和负载，再测吞吐、P99 与资源开销。
 

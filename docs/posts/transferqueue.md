@@ -23,7 +23,7 @@ tags: [training, hardware-communication]
 
 ## 一、训推分离与 RL 数据管理需求
 
-在一次 RL 后训练迭代中，Rollout 生成 Response，Reward 计算反馈，Trainer 消费相应字段并更新模型。它们可以部署在同一组 GPU 上分时运行，也可以由独立进程甚至独立集群运行。
+先把 RL 更新看成一个闭环：**用当前策略生成样本 → 给样本打分并准备训练字段 → 用这一批样本更新策略 → 把新权重同步给下一轮 Rollout。** TransferQueue 管的是中间这条样本通道：它跟踪哪些字段已写好、哪些任务读过、实际数据从哪儿取。它不生成回答、不算奖励或梯度，也不是 Trainer 把新权重发回 Rollout 的通道。Rollout、Reward 和 Trainer 可以共享 GPU 分时运行，也可以部署在不同资源上。
 
 分离式架构是常见的工程选择之一，其核心是让 Actor Rollout 和 Actor Update 使用不同的计算资源。它的潜在动机包括提升资源利用效率、降低切换开销，以及复用现有训推集群；是否更优仍取决于负载与集群条件。
 
@@ -158,14 +158,17 @@ if meta.size:
 </figure>
 </div>
 
-以一个 Global Batch 的生命周期为例：
+### 一次 GRPO 更新：同一道题的四条回答怎么走？
 
-1. 主控启动 Rollout、Reward、Trainer 等 Worker，再向数据系统写入 Prompts。
-2. Rollout 读到需要的 Prompt 后产生 Response、Logprobs 等字段，写回对应样本。
-3. Reward Worker 在所需字段就绪时读取数据、产生 Reward；Trainer 按所需字段和 Sampler 策略获取 Microbatch。
-4. 主控按算法要求管理本轮训练完成条件、指标、旧数据回收与下一轮 Prompts。
+假设当前策略版本是 v17，一道图文题采四条回答。下面是教学例子，字段名与角色怎么划分要看具体训练框架，不代表所有 GRPO 部署都一样。
 
-对训练侧，可以把上述读取逻辑进一步包装成 DataLoader / Iterator，让模型训练代码关注 Batch，而不必直接了解 Controller 与 StorageUnit 的通信协议。
+1. **准备输入。** 主控把 Prompt 放进本轮数据流。这四条轨迹可共用一份图像特征：若使用 SimpleStorage 的 `kv_link`，先把特征存入公共分区，再由四个样本链接引用；回答、奖励各存各的。这不是推理引擎的 KV Cache，也不是四条轨迹共享一份生成结果。
+2. **Rollout 出样本。** 推理 Worker 用 v17 生成 A、B、C、D，回写 Response，并记录生成时的策略版本。训练需要的 token 概率按框架方案记录或补算；若配置还需要参考策略的 Logprobs，就由相应的计算角色另行产出。TransferQueue 只记录字段就绪和交付字段，不计算这些概率。
+3. **Reward 打分并凑齐一组。** A 最早完成，Reward 只需要读到 A 的回答和评估输入，就能先写分数；不用等 D。可 GRPO 要用同一 Prompt 下回答的相对表现算优势，因此在这个例子里，D 的分数未出，训练端还不能把 A 当作可独立开训的一整组。**单条可以打分，和整组可以训练，是两个不同的就绪条件。** 组大小和策略版本的准入由训练框架/采样策略决定。
+4. **Trainer 取数、更新参数。** 框架确认能取的数据后，先用 `GET_META` 拿索引和字段描述，再取真正的 Tensor。没数据时 v0.2.0 返回空 `BatchMeta`，由客户端继续等；控制面用 MessagePack 编码元数据，**没有用它搬整批 Tensor**。拿到一组有效样本后，训练侧依配置计算优势、执行前后向并更新 Actor，训练批次还可以再拆成 Microbatch。若只需部分图像帧，可让 SimpleStorage 的 GET Parser 在存储侧先切片；字节走哪条网络路径由存储后端决定。
+5. **同步权重，开始下一轮。** Trainer 得到 v18，训练框架把新权重同步给 Rollout。若前后两轮重叠，v17 的未完成轨迹能不能用于后续更新，是框架的版本与算法约束，不是 TransferQueue 看见字段都齐了就能决定的事。
+
+这就能判断慢在哪里：还差 D 的奖励，要看 Rollout/Reward 的长尾；组已凑齐但拿索引慢，看 **Controller、Sampler 和 Metadata RPC**；索引已经拿到但 Tensor 到得晚，看 **StorageUnit、Parser、传输后端和 BufferPool**；如果是在等 v18 生效，则去看**权重同步**，别查样本队列。更完整的算法与框架角色见[大模型 RL 后训练框架](./rl-posttraining-frameworks.md)；对照实现时可看 [TransferQueue 训练流程示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/recipe/simple_use_case/single_controller_demo.py) 与 [verl 的 TransferQueue 文档](https://github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md)。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 735px">

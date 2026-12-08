@@ -1,0 +1,113 @@
+{
+  "machine": "AMD EPYC 9V74 80-Core Processor",
+  "cpu": 0,
+  "python": "3.12.16",
+  "g++": "g++ (Debian 14.2.0-19) 14.2.0",
+  "rustc": "rustc 1.86.0 (05f9846f8 2025-03-31)",
+  "flags": {
+    "cpp": [
+      "-O3",
+      "-std=c++17"
+    ],
+    "rust": [
+      "-C",
+      "opt-level=3"
+    ]
+  },
+  "active_rows": 4096,
+  "batch_size": 32,
+  "checksum_per_cycle": 268305040,
+  "trials": 7,
+  "cases": [
+    {
+      "language": "cpp",
+      "span": 4096,
+      "queries_per_trial": 5705728,
+      "median_ns_per_query": 29.37,
+      "trial_ns_per_query": [
+        29.97,
+        29.14,
+        29.27,
+        29.37,
+        30.57,
+        29.16,
+        32.72
+      ]
+    },
+    {
+      "language": "cpp",
+      "span": 262144,
+      "queries_per_trial": 122880,
+      "median_ns_per_query": 1463.07,
+      "trial_ns_per_query": [
+        1521.76,
+        1427.44,
+        1438.47,
+        1459.9,
+        1484.47,
+        1463.07,
+        1551.24
+      ]
+    },
+    {
+      "language": "python",
+      "span": 4096,
+      "queries_per_trial": 45056,
+      "median_ns_per_query": 4321.65,
+      "trial_ns_per_query": [
+        4355.88,
+        4063.53,
+        4141.29,
+        4321.65,
+        4214.03,
+        4861.02,
+        4695.2
+      ]
+    },
+    {
+      "language": "python",
+      "span": 262144,
+      "queries_per_trial": 4096,
+      "median_ns_per_query": 178122.25,
+      "trial_ns_per_query": [
+        178122.25,
+        185174.95,
+        176457.33,
+        177879.63,
+        178633.29,
+        176108.26,
+        184754.55
+      ]
+    },
+    {
+      "language": "rust",
+      "span": 4096,
+      "queries_per_trial": 4296704,
+      "median_ns_per_query": 37.35,
+      "trial_ns_per_query": [
+        37.35,
+        39.53,
+        36.3,
+        36.57,
+        36.16,
+        48.13,
+        39.69
+      ]
+    },
+    {
+      "language": "rust",
+      "span": 262144,
+      "queries_per_trial": 77824,
+      "median_ns_per_query": 2388.62,
+      "trial_ns_per_query": [
+        2388.62,
+        3121.94,
+        2318.76,
+        2281.31,
+        2292.82,
+        2473.03,
+        2429.27
+      ]
+    }
+  ]
+}
