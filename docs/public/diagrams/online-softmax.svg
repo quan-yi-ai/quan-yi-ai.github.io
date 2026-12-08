@@ -51,5 +51,5 @@
 </g>
 <line x1="42" y1="438" x2="1077" y2="438" stroke="#4583bd" opacity=".3"/>
 <text x="42" y="457" font-size="12" fill="#476078" font-family="system-ui, sans-serif">示意图：tile 可在片上重用，统计量对每个 Query 行独立维护。</text>
-<text x="1076" y="457" font-size="12" fill="#476078" text-anchor="end" font-family="ui-monospace, monospace">AI SYSTEMS &amp; BEYOND</text>
+<text x="1076" y="457" font-size="12" fill="#476078" text-anchor="end" font-family="ui-monospace, monospace">Quan’s Blog</text>
 </svg>

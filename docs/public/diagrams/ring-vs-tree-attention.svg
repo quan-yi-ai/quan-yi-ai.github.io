@@ -48,5 +48,5 @@
 <text x="836" y="375" font-family="system-ui, sans-serif" font-size="13" fill="#172d43" text-anchor="middle">固定 Query 形状时，归约统计量不随 KV 长度线性增长</text>
 <line x1="42" y1="402" x2="1078" y2="402" stroke="#4583bd" stroke-opacity=".32"/>
 <text x="42" y="428" font-family="system-ui, sans-serif" font-size="12" fill="#476078">示意图仅展示核心通信方向，不表示严格的执行时序或全部同步开销</text>
-<text x="1078" y="428" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" fill="#476078">AI SYSTEMS &amp; BEYOND</text>
+<text x="1078" y="428" text-anchor="end" font-family="ui-monospace, monospace" font-size="12" fill="#476078">Quan’s Blog</text>
 </svg>

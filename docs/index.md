@@ -1,6 +1,6 @@
 ---
 layout: page
-title: AI Systems & Beyond
+title: Quan’s Blog
 sidebar: false
 aside: false
 editLink: false
@@ -11,24 +11,40 @@ pageClass: asb-landing
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import articleIndex from './posts/index.md?raw'
+import { POST_TAGS } from './.vitepress/theme/post-tags'
+import { data as taggedPosts } from './.vitepress/theme/tagged-posts.data'
+
+const getSlug = url => url.replace(/\.html$/, '').replace(/\/$/, '').split('/').pop()
+const tagsBySlug = new Map(taggedPosts.map(post => [getSlug(post.url), post.tags]))
 
 // The public article index is the only source of homepage entries.
 const articleLine = /^- <strong>\[([^\]]+)\]\(\.\/([a-z0-9-]+)\.md\)<\/strong>(?:\s*—\s*(.*))?$/gm
 const articles = Array.from(articleIndex.matchAll(articleLine), ([, title, slug, summary]) => ({
   title,
   url: '/posts/' + slug,
-  summary
+  summary,
+  tags: tagsBySlug.get(slug) ?? []
 }))
 
 const PAGE_SIZE = 10
 const page = ref(1)
-const pageCount = Math.max(1, Math.ceil(articles.length / PAGE_SIZE))
+const activeTag = ref(null)
+const filters = [{ id: null, label: '全部' }, ...POST_TAGS]
+const filteredArticles = computed(() => activeTag.value
+  ? articles.filter(article => article.tags.includes(activeTag.value))
+  : articles)
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredArticles.value.length / PAGE_SIZE)))
 const start = computed(() => (page.value - 1) * PAGE_SIZE)
-const visibleArticles = computed(() => articles.slice(start.value, start.value + PAGE_SIZE))
+const visibleArticles = computed(() => filteredArticles.value.slice(start.value, start.value + PAGE_SIZE))
 const articleHeading = ref(null)
 
+function selectTag(tag) {
+  activeTag.value = tag
+  page.value = 1
+}
+
 async function changePage(target) {
-  if (!Number.isInteger(target) || target < 1 || target > pageCount || target === page.value) return
+  if (!Number.isInteger(target) || target < 1 || target > pageCount.value || target === page.value) return
   page.value = target
   await nextTick()
   articleHeading.value?.focus()
@@ -41,6 +57,10 @@ async function changePage(target) {
 .asb-section-head { align-items: baseline; margin-bottom: .75rem; }
 .asb-section-head h1 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.15rem); font-weight: 700; line-height: 1.25; }
 .asb-section-head .asb-description { margin: .35rem 0 0; }
+.asb-home-filters { display: flex; flex-wrap: wrap; gap: .45rem; margin: .75rem 0 .5rem; }
+.asb-home-filter { min-height: 36px; padding: .25rem .75rem; border: 1px solid var(--vp-c-divider); border-radius: 7px; color: var(--vp-c-text-1); font-size: .875rem; }
+.asb-home-filter:hover { border-color: var(--vp-c-brand-1); }
+.asb-home-filter[aria-pressed="true"] { background: var(--vp-c-brand-soft); border-color: var(--vp-c-brand-1); color: var(--vp-c-brand-1); font-weight: 650; }
 .asb-home-catalog { margin: 0; padding: 0; list-style: none; }
 .asb-home-catalog .asb-article { padding: 14px 2px; gap: 12px; }
 .asb-home-catalog .asb-article:hover h2 { color: var(--vp-c-brand-1); }
@@ -71,9 +91,13 @@ async function changePage(target) {
 <div class="asb-container">
   <section id="all-articles" aria-labelledby="asb-articles-title">
     <div class="asb-section-head">
-      <div><h1 id="asb-articles-title" ref="articleHeading" tabindex="-1">技术文章</h1><p class="asb-description">共 {{ articles.length }} 篇</p></div>
+      <div><h1 id="asb-articles-title" ref="articleHeading" tabindex="-1">技术文章</h1><p class="asb-description" role="status">共 {{ filteredArticles.length }} 篇</p></div>
       <div class="asb-catalog-options"><a class="asb-more" href="/posts/">查看完整目录</a><a class="asb-more" href="/posts/tags">按标签浏览</a></div>
     </div>
+    <div class="asb-home-filters" role="group" aria-label="按标签筛选">
+      <button v-for="tag in filters" :key="tag.id ?? 'all'" type="button" class="asb-home-filter" :aria-pressed="activeTag === tag.id" aria-controls="asb-article-list" @click="selectTag(tag.id)">{{ tag.label }}</button>
+    </div>
+    <p v-if="!filteredArticles.length" class="asb-description">这个标签下暂无文章。</p>
     <ul id="asb-article-list" class="asb-home-catalog">
       <li v-for="article in visibleArticles" :key="article.url">
         <a class="asb-article" :href="article.url">

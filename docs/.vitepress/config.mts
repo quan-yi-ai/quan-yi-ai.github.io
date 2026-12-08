@@ -2,8 +2,8 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   lang: 'zh-CN',
-  title: 'AI Systems & Beyond',
-  description: 'Exploring Artificial Intelligence, Systems, and Beyond.',
+  title: 'Quan’s Blog',
+  description: '大模型训练与推理、GPU 算子和分布式系统。',
   cleanUrls: true,
   markdown: {
     math: true,
@@ -24,7 +24,7 @@ export default defineConfig({
     }
   },
   themeConfig: {
-    siteTitle: 'AI Systems & Beyond',
+    siteTitle: 'Quan’s Blog',
     nav: [
       { text: '首页', link: '/' },
       { text: '文章', link: '/posts/' },
@@ -47,6 +47,6 @@ export default defineConfig({
       ]
     },
     search: { provider: 'local' },
-    footer: { message: 'Built with VitePress', copyright: 'AI Systems & Beyond' }
+    footer: { message: 'Built with VitePress', copyright: 'Quan’s Blog' }
   }
 })

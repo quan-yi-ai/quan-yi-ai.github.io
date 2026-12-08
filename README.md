@@ -1,6 +1,6 @@
-# AI Systems & Beyond
+# Quan’s Blog
 
-**AI Systems & Beyond** 是一个个人技术博客，记录人工智能、计算系统、软件工程及相关领域的学习、探索和实践。
+**Quan’s Blog** 是一个个人技术博客，记录人工智能、计算系统、软件工程及相关领域的学习、探索和实践。
 
 - **博客地址**：https://quan-yi-ai.github.io/
 - **博客框架**：VitePress
