@@ -98,7 +98,9 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 </figure>
 </div>
 
-这一改动同时换了状态表示、编解码路径和并发模型。下一节看的是这些变化叠加后的整体结果，不能把收益全部归因于 Rust。
+还要区分 RFC 的并发设计和实际合入的实现。RFC 提议用多个 worker 并行编解码；但 [PR #223 合入的代码](https://github.com/Ascend/TransferQueue/blob/72f9672232c6/crates/controller/src/engine.rs#L40-L55) 启动的是一个应用层 ZMQ 请求线程。截至 2026 年 12 月 8 日，[主线的请求循环](https://github.com/Ascend/TransferQueue/blob/02e38ecbfa555e4c35ff71745c1afc4bc517df34/crates/controller/src/transport.rs#L143-L253) 仍在这个线程里逐个处理和编码回复，Controller 状态由互斥锁保护。ZMQ 的 I/O 线程不等于多个 Controller 请求线程。**移出 Python 热路径，不等于多个 RPC 在多核上同时处理。**
+
+下一节测的是原生请求循环、状态表示和编解码一起改动后的结果，不能把收益全归因于 Rust，更不能归因于 RFC 提议的并行 worker 池。
 
 ## 四　Controller 性能测试与结果分析
 
@@ -139,6 +141,8 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 ### 为什么不改成 Python 多进程？
 
 [Python 多进程](./python-concurrency-runtime.md)可以让独立 CPU 任务并行，但 Controller 不只是一个计算函数。比如一个 worker 收到字段就绪通知，另一个 worker 正在判断同一 Partition 哪些样本可取，它们必须看到一致的状态，不能各自复制一份后随意更新。多进程方案仍可做，但要设计进程间通信、共享内存与同步，或把 Partition 按进程分片并处理跨分片请求。
+
+RFC 中恰好有人提出「一个 Partition 配一个 Python 进程」。[作者给出的理由](https://github.com/Ascend/TransferQueue/issues/220#issuecomment-7210112401)是：每个进程要管理自己的 ZMQ 上下文和 socket，还要把请求路由到正确的分区；实际同时活跃的分区通常不多，收益未必抵得上复杂度。这是在解释为什么没走 Python 多进程，不是为什么不用 C++。
 
 [Ray Actor](./ray-distributed-framework.md)解决的是进程的部署、发现和调用，不会自动把这个 Actor 内的元数据循环拆到多核。该 RFC 选择在原 Actor **进程内**替换请求引擎，让状态不额外跨进程；已有的客户端 ZMQ 通信仍然存在。C++ 也能做出同样的进程内设计。
 
