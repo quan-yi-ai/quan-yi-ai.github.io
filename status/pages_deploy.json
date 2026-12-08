@@ -78,7 +78,7 @@
       "pytorch-compiler-illustrated": {
         "status": 200,
         "article_header": true,
-        "figures": 4
+        "figures": 7
       },
       "speculative-decoding-guide": {
         "status": 200,
@@ -103,8 +103,8 @@
     },
     "migrated_articles_all_ok": true
   },
-  "run_id": "48060116827",
-  "source_sha": "c9d969f1a21bccf41dc1370c9c901e958de74a54",
+  "run_id": "48112184337",
+  "source_sha": "798b0f1a2d77fe01075ff7a9c9fcd67c7b729bee",
   "build": "success",
   "deploy": "success",
   "result": "success"
