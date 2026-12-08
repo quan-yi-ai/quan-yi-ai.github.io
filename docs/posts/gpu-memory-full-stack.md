@@ -174,6 +174,11 @@ Block 记录创建它的 `stream`，默认只能在<strong>同一 stream</strong
 PyTorch 自身支持 CUDA Graph：捕获期间会使用 graph-private memory pool 管理相关分配，维持 replay 所需的地址生命周期。TMS 解决的是进一步的需求——在保留受管虚拟地址的同时，暂时释放背后的物理显存，而非替代 PyTorch 的 Graph 支持。
 
 ### 2.6 可插拔分配器：官方的三个接入组件（TMS / vLLM 的接入点）
+能暂停哪些内存，取决于它们分配时有没有进入受管的内存池；不是进程里的所有 CUDA 内存都受管。
+
+<details>
+<summary>查阅：PyTorch 分配器接口</summary>
+
 ```text
 CUDAPluggableAllocator  以外部 malloc/free 函数指针替换分配实现
 MemPool                 一个独立的 block 池，可绑定自定义分配器
@@ -181,6 +186,8 @@ use_mem_pool(pool)      当前线程中走相应 PyTorch 分配路径的请求�
 ```
 `use_mem_pool` 让第三方能接管当前线程作用域内经过相应 PyTorch 分配路径的请求，而非全局替换所有 CUDA 分配。
 torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到这组机制；TMS 的 preload 模式还会在进程启动时接入 CUDA 分配符号，覆盖范围见 3.10。
+
+</details>
 
 ---
 
@@ -347,6 +354,11 @@ metadata.allocHandle = newAllocHandle;  // 句柄换了，但 ptr 没换
 恢复时则有相反方向的依赖：先建立映射与访问权限，再恢复备份或写入新权重，最后才允许计算读取。对于无备份的 KV cache，应由引擎同时清除旧缓存索引和有效性元数据，避免把新物理页误当成已有 token 的缓存。
 
 ### 3.6 CPU backup：pinned vs mmap
+训练后若会写入新权重，恢复旧权重就不是目标。只有还需要旧值、又要暂时归还物理页时，才需要备份。先定清这一点，再比较放在什么介质上。
+
+<details>
+<summary>查阅：锁页内存、mmap、磁盘备份及验证代码</summary>
+
 文件：`torch_memory_saver/csrc/cpu_backup.h`
 
 - `offload` = `cudaMemcpy(DeviceToHost)`，`onload` = `cudaMemcpy(HostToDevice)`。
@@ -371,6 +383,8 @@ assert weights[0].item() == 42
 ```
 
 在本文核对的 TMS 版本中，还能用 `enable_disk_backup=True` 将指定区域备份到文件。CPU 备份与磁盘备份互斥，不启用备份时则丢弃旧值。CUDA 路径通过主机中转缓冲分块搬运，数据依次经过 GPU、主机内存、文件系统，恢复时反向搬运，不是 GPU 直读 SSD。若目的是省主机内存，不要把备份目录放在 tmpfs；选择磁盘前也要把文件 I/O 算进每轮切换时间。
+
+</details>
 
 ### 3.7 free 与 pause 的区别
 ```text
@@ -482,6 +496,11 @@ def wake_up(self, tags=None):                        # 相当于 resume
 
 ### 4.3 TMS vs vLLM cumem 对照
 
+别把两个引擎里的 tag 当同一个开关：TMS 的 `pause(tag)` 指暂停哪组分配，vLLM 的 `offload_tags` 说的是休眠时哪组数据需要备份。
+
+<details>
+<summary>查阅：TMS 与 vLLM 的接口对照</summary>
+
 - `region(tag)` ←→ `use_memory_pool(tag)`：划定可释放区域并打 tag
 - 两者都能释放受管分配对应的物理显存，同时保留虚拟地址。TMS 的 `pause(tag)` 按标签选择暂停范围；vLLM 的 `offload_tags` 选择休眠时哪些分配需要 CPU 备份，不是暂停范围。`discardable` 则单独标记唤醒后由调用方重写的地址。
 - `resume(tag)` ←→ `wake_up(tags)`：重建物理，映射回原地址
@@ -490,6 +509,8 @@ def wake_up(self, tags=None):                        # 相当于 resume
 - 底层都是 `cuMemCreate / cuMemMap / cuMemUnmap / cuMemRelease`
 
 概括起来，两者共用 CUDA VMM 的底层原语；暂停范围、CPU 备份和恢复策略要按各自接口理解。
+
+</details>
 
 ---
 

@@ -44,6 +44,11 @@ tags: [inference, model-architecture]
 
 ## Omni-Flow：在同一时间轴上看、听和说
 
+Omni-Flow 讲的是模型怎样一边接收输入、一边输出语音。下面要跟的是第一段音频在服务框架里的交接，不必先弄懂这套时间轴。
+
+<details>
+<summary>模型背景：Omni-Flow 与 TDM 图解</summary>
+
 MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和语音输出放在共享时间轴上。多模态 Encoder 持续处理输入，语言主干结合视听表示和历史状态产生文本及控制信息，再由交错式语音解码与流式 Flow Matching Decoder 恢复音频。这一模型层面的全双工结构，需要与下文的服务阶段拆分分别理解。
 
 <div align="center" class="asb-figure-wrap">
@@ -62,38 +67,15 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 </figure>
 </div>
 
+</details>
+
 <div id="二、thinker-→-talker-→-code2wav-一次语音输出的真实阶段" aria-hidden="true"></div>
 
 ## 二、三个代码库在解决不同问题
 
 现在假设 Talker 已经生成了这条请求的第一段 Codec Chunk，下一步是把它交给 Code2Wav。跨阶段交接属于 vLLM-Omni；阶段内什么时候执行请求会用到 vLLM 的运行时抽象；真正落到 NPU 执行，又需要 vLLM-Ascend 提供设备适配。同一段数据经过三层，每层要解决的问题不同。
 
-<table align="center">
-<thead>
-<tr>
-<th>组件</th>
-<th>主要职责</th>
-<th>不应归因给它的能力</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>vLLM</td>
-<td>基础推理引擎、请求调度与部分执行抽象</td>
-<td>不代表所有多模态 Stage 的业务语义都由 vLLM Core 处理</td>
-</tr>
-<tr>
-<td>vLLM-Omni</td>
-<td>多 Stage Pipeline、Stage 配置、跨阶段数据流与多模态模型适配</td>
-<td>不直接替代设备底层算子实现</td>
-</tr>
-<tr>
-<td>vLLM-Ascend</td>
-<td>Ascend NPU 硬件平台、后端算子与执行环境适配</td>
-<td>不自动定义 MiniCPM-o 的音频生成算法</td>
-</tr>
-</tbody>
-</table>
+Chunk 已经生成却进不了 Code2Wav，先看 vLLM-Omni 的阶段交接。如果到了设备才报错或变慢，再顺着运行时查 vLLM-Ascend 的算子和图执行。先分到正确的一层，比先认熟三个仓库的目录有用。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">

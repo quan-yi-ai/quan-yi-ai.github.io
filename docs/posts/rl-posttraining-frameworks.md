@@ -111,44 +111,7 @@ $$
 
 ### PPO 与 GRPO 的系统差异
 
-<table align="center">
-<thead>
-<tr>
-<th>问题</th>
-<th>典型 PPO</th>
-<th>典型 GRPO</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Advantage 来源</td>
-<td>Value / GAE</td>
-<td>同 Prompt 多 Response 的相对 Reward</td>
-</tr>
-<tr>
-<td>Critic</td>
-<td>通常需要</td>
-<td>典型设计不需要</td>
-</tr>
-<tr>
-<td>Rollout 采样</td>
-<td>轨迹与时间步</td>
-<td>强调同 Prompt 的 Group</td>
-</tr>
-<tr>
-<td>样本元数据</td>
-<td>Old Policy、Value、Mask</td>
-<td>Prompt Group、Reward、Mask、Logprobs</td>
-</tr>
-<tr>
-<td>系统重点</td>
-<td>Actor/Critic 协作</td>
-<td>组完整性、变长序列与 Batch Packing</td>
-</tr>
-</tbody>
-</table>
-
-这只是常见配置对照，不代表每个框架的所有算法变体都严格遵循这一张表。
+把同一道题改成典型 PPO，Rollout 和评分照做，但 Trainer 还要拿到 Critic 的价值估计来算优势。换回 GRPO，不再等 Critic，却得等同一道题的回答凑齐。图里两条路径真正分开的是这里，框架才需要给 Trainer 准备不同字段。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 700px">
@@ -158,6 +121,11 @@ $$
 </div>
 
 图中的“一条 Response / Prompt”只是 PPO 的一个采样配置示例，PPO 同样允许每个 Prompt 采多个 Response。若训练端重算旧策略概率，仍需明确所用权重版本和推理后端是否与生成时一致。Reward 可以来自规则或环境，不要求独立奖励模型；KL、Reference 与组内标准化也由具体配方决定。
+
+要核对具体字段，可以查这里；第一次读可以直接跟到下一节，看采样和更新什么时候各自推进。
+
+<details>
+<summary>查阅：PPO、GRPO 的训练字段对照</summary>
 
 <table align="center">
 <thead>
@@ -205,6 +173,8 @@ $$
 </tr>
 </tbody>
 </table>
+
+</details>
 
 ## 三、为何要区分两个循环？
 
@@ -277,15 +247,7 @@ $$
 
 这三步处理的是**样本批次**，不是训推之间的**模型权重重分片**。有些旧版本会把共置的角色封装在同一个远程 Worker 对象里，并用装饰器声明分发与收集方式；具体类名和批次载体应以所读版本为准。[verl Single Controller](https://verl.readthedocs.io/en/latest/single_controller.html)
 
-跟完这个批次，再比较开源实现就有了可查的边界。<a href="https://github.com/verl-project/verl">verl</a>、<a href="https://github.com/inclusionAI/AReaL">AReaL</a>、<a href="https://github.com/THUDM/slime">slime</a>、<a href="https://github.com/RLinf/RLinf">RLinf</a> 都处理生成、训练与编排，Relax 与 UniRL 也覆盖不同的后训练场景。与其按框架名排高低，不如拿实际任务核对五个问题：
-
-1. <strong>算法层</strong>：支持哪些 Advantage / Policy Loss，能否扩展 Agentic 或环境反馈？
-2. <strong>训练层</strong>：采用 FSDP、Megatron 或其他后端？Checkpoint、TP/PP/EP 如何表达？
-3. <strong>生成层</strong>：支持哪些推理后端？Token Generation / Tool Loop 与 Training 如何交接？
-4. <strong>执行层</strong>：通过哪些调度机制管理资源、异步队列与 Backpressure？
-5. <strong>一致性层</strong>：权重怎样同步、策略版本怎样标记、训推计算的 Logprob 是否可比？
-
-由于这些项目持续演进，不能从一次旧版本阅读推断某框架“永远只支持某后端”或“总是最完整”。实际选型需要检查对应 Release、配置与已合并的源码。
+跟完这个批次，再比较开源实现就有了可查的边界。<a href="https://github.com/verl-project/verl">verl</a>、<a href="https://github.com/inclusionAI/AReaL">AReaL</a>、<a href="https://github.com/THUDM/slime">slime</a>、<a href="https://github.com/RLinf/RLinf">RLinf</a> 都处理生成、训练与编排，Relax 与 UniRL 也覆盖不同的后训练场景。选型时先拿实际任务问两件事：现有推理、训练后端能不能跑我要的模型？这四条回答、行为 logprob 和策略版本能不能完整交给 Trainer？确认这两条再查对应版本、部署配置和合入的代码。
 
 ## 六、在线、离线与 Agentic RL 的边界
 

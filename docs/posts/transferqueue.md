@@ -220,6 +220,11 @@ MooncakeStore 更像一个可远程访问的共享数据层：写入方以 Key �
 
 #### 配置示意与必要条件
 
+这四条样本是否走 RDMA，先看实际的 `protocol`，不能只看后端名。
+
+<details>
+<summary>查阅：MooncakeStore 配置与部署条件</summary>
+
 ```yaml
 backend:
   storage_backend: MooncakeStore
@@ -231,6 +236,8 @@ backend:
 ```
 
 上述配置用于说明关键参数，并非完整部署文件。MooncakeStore 的实际传输协议以配置为准：启用该后端不意味着必然使用 RDMA，GPUDirect RDMA 还依赖受支持的 GPU、NIC、驱动与初始化条件。
+
+</details>
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
@@ -284,41 +291,7 @@ backend:
 
 ### 样本存储与模型显存管理的区别
 
-<div class="asb-table-kicker">样本存储与显存卸载对比</div>
-
-<table align="center">
-<thead>
-<tr>
-<th>对象</th>
-<th>TransferQueue Storage Backend</th>
-<th>TMS / Selective Offload</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>管理内容</td>
-<td>Prompt、Response、Reward、Logprobs 等经验样本字段</td>
-<td>模型参数或其他参与训练/推理的 GPU 内存占用</td>
-</tr>
-<tr>
-<td>主要目标</td>
-<td>解耦生产者与消费者，组织样本状态、存储和传输</td>
-<td>控制模型内存驻留，支持训推切换或资源复用</td>
-</tr>
-<tr>
-<td>核心问题</td>
-<td>样本何时就绪、由谁消费、怎样跨节点移动</td>
-<td>何时卸载 / 恢复、地址与缓冲区如何保持有效</td>
-</tr>
-<tr>
-<td>二者关系</td>
-<td>可以与内存管理工具同时使用</td>
-<td>不替代经验样本的数据系统</td>
-</tr>
-</tbody>
-</table>
-
-这两类机制可以配合使用：TransferQueue 把已就绪的样本交给 Trainer，Selective Offload 则在切换到 Rollout 时回收训练状态占用的 GPU 显存。
+D 的分数或者样本 Tensor 没到，先查 TransferQueue。样本已经到齐，但 Actor 没有显存做更新，才是 [TMS 和训练状态卸载](./gpu-memory-vmm-tms-offload.md)要解决的问题。一个管样本交接，一个管模型和训练状态占用的显存。
 
 ## 六、RDMA、零拷贝与性能验证
 
@@ -385,6 +358,11 @@ v0.2.0 将这个做法扩到 CPU Tensor PUT（`use_put_buffer_pool: true` 显式
 
 ## 七、TransferQueue 核心源码路径
 
+定位卡点先看 `GET_META` 是否返回，再看选中的 Tensor 有没有送达；要读具体实现再打开下面的索引。
+
+<details>
+<summary>查阅：读写、采样和存储源码</summary>
+
 下列源码入口分别对应前文讨论的元数据选择、样本路由和字段访问流程。
 
 1. [`interface.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py)：先看对训练和推理 Worker 暴露的 API。
@@ -395,6 +373,8 @@ v0.2.0 将这个做法扩到 CPU Tensor PUT（`use_put_buffer_pool: true` 显式
 1. [`config.yaml`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml)：最后核对实际启用的存储后端、协议和内存选项。
 
 <strong>阅读时要注意版本边界。</strong> 这些路径和行为按公开源码快照整理，正常读写示例追踪的是 Python Controller 路径。其他 Controller 后端或未来版本的采样、模块位置与接口可能不同。项目代码的提交版本和运行配置决定实际行为。
+
+</details>
 
 ## 八、总结：TransferQueue 的能力与系统边界
 

@@ -303,6 +303,11 @@ Ray 提供统一的分布式执行与资源管理抽象；模型计算、专用�
 
 ## 附录：早期 Ray 的两级调度
 
+下面不是现在的 Ray 任务路径。只想知道今天一个 Task 怎么被放到 Worker，上面的 Raylet、对象依赖和资源放置已经够用。
+
+<details>
+<summary>历史资料：早期两级调度的三张图</summary>
+
 早期 Ray 资料常将架构分为应用层（Driver、Worker、Actor）与系统层（调度、对象存储、控制元数据）。其中“Local Scheduler → Global Scheduler”的两级调度图，描述的是早期设计；不能将它直接作为当前 Ray 每次提交任务的执行路径。
 
 <div align="center" class="asb-figure-wrap">
@@ -327,6 +332,8 @@ Ray 提供统一的分布式执行与资源管理抽象；模型计算、专用�
   <figcaption><div align="center">远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10；当前调度机制参见 <a href="https://docs.ray.io/en/latest/ray-core/scheduling/index.html">Ray Scheduling</a>。</div></figcaption>
 </figure>
 </div>
+
+</details>
 
 ## 参考资料与延伸阅读
 
