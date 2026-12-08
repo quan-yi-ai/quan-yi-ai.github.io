@@ -13,13 +13,11 @@ tags: [training, agentic]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="rlinf-architecture" tabindex="-1">RLinf：从 Runner、WorkerGroup 到 Agentic RL 执行链路</h1>
-  <p class="asb-story-subtitle"><strong>分布式 RL 如何连接任务编排、模型计算与环境交互</strong></p>
-  <p class="asb-story-deck">在一个强化学习训练周期里，采样、奖励、环境交互、Actor 更新与权重同步可能使用不同设备和后端。RLinf 如何将这些职责组织成可配置的分布式执行系统？沿源码的 Runner → WorkerGroup → Channel 路径理解。</p>
 </div>
 
-以一次 GRPO 更新为例：推理 Worker 为同一个 Prompt 生成多条回答，奖励 Worker 打分，训练 Worker 用这组样本更新策略。如果各阶段跑在不同进程或设备上，就要协调任务顺序、Worker 的放置，以及样本和权重怎样在阶段之间传递。
+把 Search-R1 的 Rollout 和 Trainer 放到不同 GPU 上之后，一个最实际的问题就来了：搜索 Agent 还在等工具返回，Trainer 手里却可能已经有别的轨迹可用。谁决定先跑哪一批、轨迹怎么交过去、下一条轨迹何时用上刚更新的权重？这三个问题得分别看。
 
-本文以 [RLinf 开源仓库](https://github.com/RLinf/RLinf) 的配置、Runner、Scheduler 和 Worker 层为依据。讨论的是项目架构与源码阅读路径，不把不同算法配置或后端的能力视为任何环境下都能直接复现的性能结果。
+沿 [RLinf 源码](https://github.com/RLinf/RLinf) 走一遍：先找 Runner 和 WorkerGroup，弄清训练和生成分别在哪跑；再顺着 Channel 看轨迹；最后看权重同步。本文用 Search-R1 串起这条路，其他任务只在行为不同时拿来对照。
 
 ## 一、RLinf 的分层模型
 
@@ -32,7 +30,7 @@ tags: [training, agentic]
 </figure>
 </div>
 
-一个有用的阅读框架是将系统分成四层：
+下表可以拿来反查：遇到资源放置、轨迹交接或权重切换的问题，先定位到对应哪一层。
 
 <table align="center">
 <thead>
@@ -105,7 +103,7 @@ Hydra YAML、`rlinf/config.py`
 
 ## 三、Channel：为什么数据路径不能只靠调用顺序？
 
-在 RL Pipeline 中，Rollout 可能逐条产生轨迹，Reward 可能异步打分，而 Actor 则需要按 Batch 或 Microbatch 消费数据。如果各 Worker 全部采用相互直接调用，就会把业务依赖和通信拓扑紧密绑定。
+一条 Search-R1 轨迹生成并不等于一次参数更新。Rollout 的工作单位可以是一条轨迹，Actor 的工作单位却是一批可训练的样本。中间需要把数据交出去，而且没必要让发出数据的 Worker 逐个知道训练进程的地址。
 
 RLinf 的 `Channel` 提供数据写入、读取和路由等机制，通过 Key 路由生产与消费，并可配置异步操作或队列容量。默认 `maxsize=0` 表示不设队列长度上限；需要限制积压时，不能只假定 Channel 自带有界背压。具体 API 与行为参见 [Channel 源码](https://github.com/RLinf/RLinf/blob/main/rlinf/scheduler/channel/channel.py)。
 
