@@ -260,17 +260,7 @@ $$
 
 ## 五、常见开源框架的架构取舍
 
-在相关开源生态中，<a href="https://github.com/verl-project/verl">verl</a>、<a href="https://github.com/inclusionAI/AReaL">AReaL</a>、<a href="https://github.com/THUDM/slime">slime</a>、<a href="https://github.com/RLinf/RLinf">RLinf</a> 等框架都在处理 RL 训练、推理生成与资源编排的问题；其他项目如 Relax 与 UniRL 也关注不同的后训练场景。
-
-比较框架时，我更关注五个可检验的问题，而非给项目排一个固定名次：
-
-1. <strong>算法层</strong>：支持哪些 Advantage / Policy Loss，能否扩展 Agentic 或环境反馈？
-2. <strong>训练层</strong>：采用 FSDP、Megatron 或其他后端？Checkpoint、TP/PP/EP 如何表达？
-3. <strong>生成层</strong>：支持哪些推理后端？Token Generation / Tool Loop 与 Training 如何交接？
-4. <strong>执行层</strong>：通过哪些调度机制管理资源、异步队列与 Backpressure？
-5. <strong>一致性层</strong>：权重怎样同步、策略版本怎样标记、训推计算的 Logprob 是否可比？
-
-由于这些项目持续演进，不能从一次旧版本阅读推断某框架“永远只支持某后端”或“总是最完整”。实际选型需要检查对应 Release、配置与已合并的源码。
+前一节区分了训练和生成用哪组设备。真正落进一个框架，还得知道一批数据如何依次生成、打分和更新，以及各环节怎样交接。先跟 verl 的一批样本走一遍，再用这些边界比较其他框架。
 
 ### 以 verl 为例：追踪一批样本 {#verl-batch-flow}
 
@@ -287,6 +277,16 @@ $$
 沿用上面的训练批次。假设有 8 条样本、两个 DP 副本，每个副本内部又有两个 TP rank。**Dispatch** 先按 DP 把样本分成两份，各副本处理 4 条；副本内部再按所用后端和注册协议提供对应输入。不能因为总共 4 个 rank，就给每个 rank 任意分 2 条。**Execute** 决定哪些 rank 真正调用方法，需要一起进 collective 的 rank 都要参与。**Collect** 按协议收回并拼接各 DP 副本的结果，不把同一副本内重复的输出再拼一次。
 
 这三步处理的是**样本批次**，不是训推之间的**模型权重重分片**。有些旧版本会把共置的角色封装在同一个远程 Worker 对象里，并用装饰器声明分发与收集方式；具体类名和批次载体应以所读版本为准。[verl Single Controller](https://verl.readthedocs.io/en/latest/single_controller.html)
+
+跟完这个批次，再比较开源实现就有了可查的边界。<a href="https://github.com/verl-project/verl">verl</a>、<a href="https://github.com/inclusionAI/AReaL">AReaL</a>、<a href="https://github.com/THUDM/slime">slime</a>、<a href="https://github.com/RLinf/RLinf">RLinf</a> 都处理生成、训练与编排，Relax 与 UniRL 也覆盖不同的后训练场景。与其按框架名排高低，不如拿实际任务核对五个问题：
+
+1. <strong>算法层</strong>：支持哪些 Advantage / Policy Loss，能否扩展 Agentic 或环境反馈？
+2. <strong>训练层</strong>：采用 FSDP、Megatron 或其他后端？Checkpoint、TP/PP/EP 如何表达？
+3. <strong>生成层</strong>：支持哪些推理后端？Token Generation / Tool Loop 与 Training 如何交接？
+4. <strong>执行层</strong>：通过哪些调度机制管理资源、异步队列与 Backpressure？
+5. <strong>一致性层</strong>：权重怎样同步、策略版本怎样标记、训推计算的 Logprob 是否可比？
+
+由于这些项目持续演进，不能从一次旧版本阅读推断某框架“永远只支持某后端”或“总是最完整”。实际选型需要检查对应 Release、配置与已合并的源码。
 
 ## 六、在线、离线与 Agentic RL 的边界
 
@@ -329,7 +329,7 @@ Online 和 on-policy 不是同一条轴。Online 问训练期间是否继续采�
 </figure>
 </div>
 
-这里先把问题从生成离散 token 换成迭代生成连续样本。对扩散模型，一条轨迹可以由逐步去噪得到；对 Flow 模型，则可沿学习到的速度场逐步积分。使用策略比值的方法需要明确随机采样过程及其转移概率；采用 ratio-free 重构目标的方法则改变损失与旧模型/EMA 的用途。离线偏好优化消费已收集的优劣样本对，不执行同样的在线奖励采集循环。
+前面用离散 token 解释了概率比和训练信号。换成图像或视频后，一条生成轨迹的每一步会更新连续状态，不能再直接套用 token 的概率比。对扩散模型，一条轨迹可以由逐步去噪得到；对 Flow 模型，则可沿学习到的速度场逐步积分。使用策略比值的方法需要明确随机采样过程及其转移概率；采用 ratio-free 重构目标的方法则改变损失与旧模型/EMA 的用途。离线偏好优化消费已收集的优劣样本对，不执行同样的在线奖励采集循环。
 
 这些方法可以复用 Prompt 分发、样本交付和参数更新的系统能力，但训练端的时间步抽样、噪声构造、Logprob 或重构损失不同。图中的固定归一化、KL 和 Loss 写法是特定配方的概念表示，算法与具体定义参见 [Flow-GRPO](https://arxiv.org/abs/2505.05470)、[DiffusionNFT](https://arxiv.org/abs/2509.16117) 与 [Diffusion-DPO](https://arxiv.org/abs/2311.12908)。
 

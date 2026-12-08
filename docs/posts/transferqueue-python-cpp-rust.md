@@ -64,12 +64,9 @@ TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《T
 
 性能分析的起点是定位<strong>高频请求实际经过的执行路径</strong>，而非仅根据语言判断效率。
 
-RFC #220 指出了几个具体瓶颈：
+顺着开头那批回答看，Trainer 发出 GET_META 时，Reward 可能还没写完。拿不到完整 Batch 的消费者会继续轮询，于是同一个等待期会产生多次请求。GET_META、NOTIFY_DATA_UPDATE 和 KV 相关 RPC 又共用 Python 的请求循环。事件循环能重叠 I/O 等待，却不会让这些 CPU 密集的处理并行；GIL 是其中一个约束。
 
-1. <strong>单线程请求循环。</strong> 高频的 GET_META、NOTIFY_DATA_UPDATE 和 KV 相关 RPC 汇聚到 Python 的请求处理循环。事件循环能重叠 I/O 等待，但不会自动并行执行 CPU 密集的元数据处理；GIL 是这条实现路径的约束之一，不是所有 Controller 瓶颈的总解释。
-2. <strong>非阻塞 Polling。</strong> 当可用样本还不足一个 Batch 时，消费者可能持续发出 GET_META 请求，放大控制面的请求频率。
-3. <strong>状态表示和扫描方式。</strong> 分区状态使用按索引跨度分配的稀疏 torch.int8 Tensor，某些准备状态检查会构造临时 Mask 并扫描较大的索引范围。
-4. <strong>元数据编解码。</strong> 原有部分 BatchMeta、dtype 等元数据需要 Python 侧的序列化路径，增加请求热路径开销。
+请求进入处理逻辑后，Controller 还要在按索引跨度分配的稀疏 `torch.int8` Tensor 上查找就绪状态。某些检查先构造临时 Mask，再扫描较大的范围。选出样本不等于处理完：部分 `BatchMeta`、dtype 等元数据还要走 Python 侧的序列化路径才能回复 Trainer。这样一来，负担既可能是同一批数据被频繁查询，也可能是每次查询本身处理得太慢。
 
 这说明潜在收益至少有三部分：<strong>执行模型、数据结构、线协议</strong>。即使不换语言，优化索引表示和轮询策略也可能带来收益；即使换成 C++ 或 Rust，若仍保留昂贵的扫描与锁竞争，也不能保证高吞吐。
 

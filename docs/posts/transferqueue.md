@@ -317,7 +317,7 @@ backend:
 
 ## 六、RDMA、零拷贝与性能验证
 
-分析跨节点数据交付效率，需要分别明确四个问题：<strong>源数据位于哪块内存、有没有中间 Buffer、网络使用哪种协议、最终 Tensor 在哪块设备上供训练消费。</strong>
+在上面的 GET 例子里，Trainer 已拿到 `[12, 7, 4, 9]` 的元数据。选出索引之后，剩下的延迟来自真实字段值送到消费端。即便都能走 RDMA，同一份 Tensor 是否先进入主机缓冲、最终是否还要复制到 GPU，也会改变这次 GET 的成本。分析这条路径，需要分别明确四个问题：<strong>源数据位于哪块内存、有没有中间 Buffer、网络使用哪种协议、最终 Tensor 在哪块设备上供训练消费。</strong>
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 690px">

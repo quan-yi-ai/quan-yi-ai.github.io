@@ -226,7 +226,7 @@ Ray Actor 启动成功，不等于 NCCL 一定可用。vLLM 也存在不使用 R
 
 ## 五、Ray Dashboard 与分布式故障排查
 
-Ray Dashboard 提供 Cluster、Jobs、Actors、Metrics、Logs 等观察入口。排查分布式问题时，应先根据故障现象确定所在层级，再选择相应的日志、资源状态或性能指标。
+延续上面的双节点部署：服务没就绪，可能是第二张 GPU 没被 Ray 发现，也可能是 Actor 已经运行，却在等 vLLM 或 NCCL 初始化。前者先看 Cluster 资源，后者先看 Actors 和进程日志。Ray Dashboard 的 Cluster、Jobs、Actors、Metrics、Logs 各看一层，下面按故障现象归纳排查入口。
 
 <table align="center">
 <thead>

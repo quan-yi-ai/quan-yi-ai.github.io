@@ -69,7 +69,7 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 ## 二、三个代码库在解决不同问题
 
-涉及 Ascend NPU 时，需要清楚地区分 <strong>vLLM、vLLM-Omni、vLLM-Ascend</strong> 的边界。
+现在假设 Talker 已经生成了这条请求的第一段 Codec Chunk，下一步是把它交给 Code2Wav。跨阶段交接属于 vLLM-Omni；阶段内什么时候执行请求会用到 vLLM 的运行时抽象；真正落到 NPU 执行，又需要 vLLM-Ascend 提供设备适配。同一段数据经过三层，每层要解决的问题不同。
 
 <table align="center">
 <thead>
@@ -109,7 +109,7 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 ## 三、Scheduler、Executor、Worker、Model Runner 各自负责什么？
 
-vLLM-Omni 复用了部分 vLLM 的运行时思想，但多 Stage 的复杂性要求分清四类职责：
+Chunk 到达 Code2Wav 后，也不会立刻自己在设备上执行。Scheduler 先确定这一轮是否处理它；Executor 把计划交给对应 Worker，Worker 再通过 Model Runner 准备输入和执行模型。沿这一轮看，各角色的分工是：
 
 - <strong>Scheduler</strong>：管理一个阶段内部或框架层面的请求推进，决定哪些请求在当前计算批次中执行。
 - <strong>Executor</strong>：将需要运行的模型计算分派给对应 Worker，协调执行资源。
@@ -197,7 +197,7 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 
 ## 六、Ascend NPU 平台需要单独验证的边界
 
-在 Ascend 上运行多 Stage 管线时，至少要明确设备支持、NPU Attention Backend、Torch NPU 算子兼容、模型分片与 Graph 执行模式。CPU → NPU 的输入搬运、Stage 间共享内存、异步事件同步和混合精度也可能导致与 CUDA 不同的性能表现。
+前面提到，Code2Wav 在公开 Recipe 中只捕获部分 CFM 计算。到了 Ascend，验证应从这条具体路径开始，而不是假定换个设备就能得到同样的图捕获和交接效果。在 Ascend 上运行多 Stage 管线时，至少要明确设备支持、NPU Attention Backend、Torch NPU 算子兼容、模型分片与 Graph 执行模式。CPU → NPU 的输入搬运、Stage 间共享内存、异步事件同步和混合精度也可能导致与 CUDA 不同的性能表现。
 
 特别是 <strong>NPUGraph 的 Capture / Replay 地址与形状要求</strong>，不能只把 CUDA 上的执行路径逐字迁移为 NPU 行为。每个 Stage 可以有不同的可捕获范围；当 Python 请求状态、随机过程或动态 Buffer 生命周期不满足要求时，相应部分需要保留 Eager 执行。
 

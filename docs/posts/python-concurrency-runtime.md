@@ -132,6 +132,8 @@ asyncio.run(main())
 
 ### gather、wait_for 与取消语义
 
+继续用前面的并发 HTTP 请求。两条都成功时，只需要把结果收齐；如果 A 超时而 B 还在下载，就要先决定 B 是继续拿结果、还是和 A 一起收尾。下面这些 API 的主要差别，就在于等待与取消分别作用到哪一层。
+
 - `asyncio.gather()`：并发等待多个可等待对象，并组织它们的结果。默认的 `return_exceptions=False` 会将首个异常传给等待者，但不会因此自动取消其他子任务；取消 `gather` 本身则会向尚未完成的子任务传播取消。
 - `asyncio.wait_for(awaitable, timeout)`：达到超时时间通常会请求取消目标任务并抛出 `TimeoutError`；实际结束可能还涉及任务的取消清理时间。
 - `asyncio.sleep()`：暂停当前 Task，让事件循环有机会推进其他任务，并不阻塞线程。
@@ -141,7 +143,7 @@ asyncio.run(main())
 
 ### TaskGroup：结构化并发的生命周期边界
 
-Python 3.11 引入的 `asyncio.TaskGroup` 让相关子任务属于同一个代码范围。一个子任务出现非取消类异常时，其他尚在运行的子任务通常会被取消；退出 `async with` 时等待任务收尾，并将相关异常组织成 `ExceptionGroup` 等形式。进入和退出的协议见[《Python 函数对象与资源协议》](./python-functions-context.md)。
+如果 A、B 是同一次操作不可分割的两部分，主任务退出时就不该把另一个子任务留在后台。Python 3.11 引入的 `asyncio.TaskGroup` 让相关子任务属于同一个代码范围。一个子任务出现非取消类异常时，其他尚在运行的子任务通常会被取消；退出 `async with` 时等待任务收尾，并将相关异常组织成 `ExceptionGroup` 等形式。进入和退出的协议见[《Python 函数对象与资源协议》](./python-functions-context.md)。
 
 ```python
 async def main():

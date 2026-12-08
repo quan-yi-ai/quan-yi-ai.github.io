@@ -74,6 +74,8 @@ Hydra YAML、`rlinf/config.py`
 
 ## 二、从配置到 Worker 启动
 
+回到开头那次 GRPO 更新。奖励与生成还没开始，系统先要把任务配方变成一组能运行的进程：这次用什么训练和推理后端，各角色分到哪些 GPU，又由谁启动。配置、Placement 和 WorkerGroup 分别接住其中一段。
+
 ### 配置层不只是保存超参数
 
 一次运行通常从 `examples/` 下的脚本与 Hydra YAML 开始，经由 `rlinf/config.py` 完成默认值补全、参数推导和兼容性校验。常见配置域包含 `cluster`、`runner`、`algorithm`、`actor`、`rollout`、`inference`、`reward`、`env`、`agentloop` 等。
@@ -84,7 +86,7 @@ Hydra YAML、`rlinf/config.py`
 
 ### Cluster 与 ComponentPlacement
 
-`Cluster` 负责和 Ray 运行时、节点信息以及硬件资源衔接；`ComponentPlacement` 则将逻辑角色映射到实际资源。常见的部署方式及其取舍包括：
+`Cluster` 负责和 Ray 运行时、节点信息以及硬件资源衔接；`ComponentPlacement` 则将逻辑角色映射到实际资源。对这次更新，首要选择是生成和训练用不用同一批 GPU。共用会带来切换成本，分开则要在两组设备之间交接数据与权重。源码配置展开为下面几类：
 
 - <strong>COLLOCATED</strong>：不同阶段可以复用相同 GPU，在显存管理和执行切换上承担额外约束。
 - <strong>DISAGGREGATED</strong>：训练和 Rollout 可分离部署，便于独立扩展，但需要处理数据传输与参数同步。
@@ -95,7 +97,7 @@ Hydra YAML、`rlinf/config.py`
 
 ### Worker 与 WorkerGroup
 
-一个 Worker 可以代表 FSDP Rank、Rollout Engine、Env 实例或 Reward 计算单元。WorkerGroup 管理同类 Worker 的创建、初始化、执行与停止，常见生命周期可以概括为：
+一个 Worker 可以代表 FSDP Rank、Rollout Engine、Env 实例或 Reward 计算单元。决定好去哪运行之后，才轮到 WorkerGroup 把同类执行单元建起来。它管理 Worker 的创建、初始化、执行与停止，常见生命周期可以概括为：
 
 `create_group()` → `launch()`（计算放置并创建远程 Worker）→ Runner 初始化角色 → 执行任务 → 释放资源。这里描述分工，不把初始化和销毁当成适用于所有 Runner 的公共方法名。
 
