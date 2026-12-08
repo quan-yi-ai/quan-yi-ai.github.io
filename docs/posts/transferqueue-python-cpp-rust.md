@@ -125,22 +125,36 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 ## 五　Python、C++ 与 Rust 的系统选型
 
-三种语言的讨论应该落到真实的组件边界，而不是做脱离工作负载的排行榜。
+回到开头的 `GET_META`：Trainer 只想知道一批样本是否就绪，这次请求不需要把 Tensor 搬进 Controller。选型要分成两步：**先判断这段逻辑要不要移出 Python，再判断原生模块用 Rust 还是 C++。** 后一个问题不能用前一个问题的跑分来回答。
+
+### 为什么不全用 Python？
+
+<strong>Python 的长处是把系统接起来。</strong> Ray Actor 的部署和发现、训练侧的调用、配置和调试都能沿用现有生态。NumPy、PyTorch 等库的大块计算本来也可以在原生代码里执行，所以「用 Python」不等于「每一步都在解释器里算」。
+
+这里的问题是高频 RPC 一次只处理少量元数据，每次却都要经过 Python 请求循环、对象处理、状态检查和回复编码。在 PR 使用的普通 CPython 配置下，同一进程的 Python 线程不能靠加线程并行执行这些 Python 字节码；`asyncio` 能重叠 I/O 等待，不会替状态扫描并行计算。先改轮询、状态表示和编码仍然有价值；把整个高频路径放进原生模块，则能避免在每次 RPC 上反复跨回 Python。这个判断针对该实现，不适用于所有 Python 运行时。[CPython 的 Free-threading 说明](https://docs.python.org/3/howto/free-threading-python.html)
+
+### C++ 和 Rust 都能跑这条路径，差别在哪？
 
 <table align="center">
 <thead>
-<tr><th scope="col">语言</th><th scope="col">在系统里的分工与代价</th></tr>
+<tr><th scope="col">语言</th><th scope="col">优势与代价</th></tr>
 </thead>
 <tbody>
-<tr><th scope="row">Python</th><td>承接现有 Ray Actor 外壳、RL 生态与快速试验。CPU 热路径仍要关注对象、序列化开销和 GIL 的适用边界。</td></tr>
-<tr><th scope="row">C++</th><td>原生库生态、硬件与通信接口、性能工具链成熟；需管理内存和并发安全。本案例没有同条件 C++ Controller 基准。</td></tr>
-<tr><th scope="row">Rust</th><td>接管 PR 中的原生 Controller 热路径，用所有权系统组织资源与并发状态；要承担绑定、构建和跨语言维护成本。</td></tr>
+<tr><th scope="row">Python</th><td>编排和迭代快，容易接 Ray、PyTorch；高频小请求要警惕解释器、对象和序列化的固定开销。</td></tr>
+<tr><th scope="row">C++</th><td>原生性能、数据布局控制强，容易复用已有 C++ / CUDA / 通信库；用 RAII 和智能指针管理资源，但共享对象的生命周期和同步仍需代码、审查和测试保证。</td></tr>
+<tr><th scope="row">Rust</th><td>同样能直接操作紧凑数据、运行原生并发；Safe Rust 把借用、生命周期和线程间共享的部分约束交给编译器检查。代价是共享状态设计、学习成本、Rust 工具链和跨语言打包。</td></tr>
 </tbody>
 </table>
 
-<strong>上述测试不能证明 Rust 在相同工作负载下比 C++ 更快。</strong> 它只能说明 TransferQueue 选择了 Rust 作为该控制面重构方案的一部分，以及这一实现组合在 PR 测试条件下报告了怎样的性能。
+如果用 C++，同样能在 Ray Actor 里通过 [pybind11](https://pybind11.readthedocs.io/en/stable/advanced/misc.html#global-interpreter-lock-gil) 嵌入模块，让不碰 Python 对象的原生路径脱离 GIL；Dense Row、位图和 MessagePack 也都能照样实现。<strong>绕开 GIL、使用紧凑数据结构，都不是 Rust 独有的能力。</strong>
 
-判断语言是否合适，至少还要看：团队能否长期维护、依赖与构建能否稳定交付、FFI 是否侵入应用接口，以及多语言边界到底放在何处。
+更具体地说，假设一边在编码 `GET_META` 的回复，另一边要清理 Partition。回复如果还借着 Partition 里的内存，清理时就不能先把它回收。C++ 可以用 RAII、`shared_ptr` 或复制出独立缓冲，把这条规则落实下来；Rust 则可以让借用的生命周期受编译器约束，或把要跨线程共享的不可变字节放进 `Arc<[u8]>`。PR 确实用后者表示了一部分 MessagePack 元数据。这个例子说明的是所有权怎么表达，不是说 Rust 自动保证清理和读取的业务顺序正确。锁竞争、死锁、请求顺序、FFI 与 `unsafe` 边界仍须验证。[Rust 的 Send 与 Sync](https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html)
+
+### 放回 TransferQueue：为什么这个模块适合 Rust？
+
+<strong>公开材料能确认的是实现取舍，不是团队淘汰 C++ 的全部理由。</strong> [RFC #220](https://github.com/Ascend/TransferQueue/issues/220) 提出保留 Python/Ray 外壳，用 PyO3 把 Rust 元数据引擎放进同一进程；[合入的 PR #223](https://github.com/Ascend/TransferQueue/pull/223) 用原生代码处理 ZMQ、位图状态和编解码，并为 Linux 构建预编译的 `abi3` wheel。公开对比是原 Python Controller 与重构后的 Rust Controller，没有同条件的 C++ 实现。
+
+从这个模块的职责看，**Rust 的吸引力是能把高频原生处理和共享状态的所有权规则放在同一个小模块里，而不用重写 Python 调度层。** 如果团队已有可复用的 C++ Controller、依赖大量现成 C++ 库，或主要维护者更熟悉 C++，选择 C++ 也合理。这里值得借鉴的是拆分边界，而不是「遇到性能问题就换成 Rust」。要比较两种原生实现的性能，至少应固定协议、数据结构、线程模型和负载，再测吞吐、P99 与资源开销。
 
 ## 六　数据面抽象与 PayloadTransfer
 
