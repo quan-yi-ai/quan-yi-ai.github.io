@@ -1,7 +1,7 @@
 ---
 title: "EPLB：MoE 推理怎样把热门专家的负载摊到多张卡？"
 description: "从两卡例子出发，区分 Router 选专家、前向选副本与周期重排，再对照 vLLM、SGLang 的实现。"
-tags: [inference, hardware-communication]
+tags: [inference]
 sidebar: false
 aside: right
 outline: [2, 2]

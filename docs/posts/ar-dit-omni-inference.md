@@ -1,7 +1,7 @@
 ---
 title: "AR 与 DiT 的推理有什么不同？从生成依赖到 Qwen3-Omni"
 description: "对比自回归解码和 DiT 去噪的计算、掩码与并行，再拆解 Qwen3-Omni 的三阶段语音链路。"
-tags: [inference, model-architecture, hardware-communication]
+tags: [inference, model-architecture]
 sidebar: false
 aside: right
 outline: [2, 2]

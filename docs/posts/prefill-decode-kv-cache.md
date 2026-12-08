@@ -1,7 +1,7 @@
 ---
 title: "从 Prefill、Decode 到 KV Cache：vLLM 和 SGLang 怎么复用前缀？"
 description: "从一条请求出发，解释 PD 分离的延迟指标，再分清 KV 的分块存储与跨请求前缀复用。"
-tags: [inference, hardware-communication]
+tags: [inference]
 sidebar: false
 aside: right
 outline: [2, 2]

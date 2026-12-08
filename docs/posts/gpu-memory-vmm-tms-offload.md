@@ -7,7 +7,7 @@ outline: [2, 3]
 pageClass: asb-reading
 editLink: false
 lastUpdated: false
-tags: [hardware-communication, training]
+tags: [training]
 ---
 
 <div class="asb-story-header">
