@@ -57,6 +57,7 @@ async function changePage(target) {
 .asb-section-head { align-items: baseline; margin-bottom: .75rem; }
 .asb-section-head h1 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.15rem); font-weight: 700; line-height: 1.25; }
 .asb-section-head .asb-description { margin: .35rem 0 0; }
+.asb-home-visual { display: block; width: 100%; height: clamp(74px, 11vw, 118px); object-fit: cover; border-radius: 10px; }
 .asb-home-filters { display: flex; flex-wrap: wrap; gap: .45rem; margin: .75rem 0 .5rem; }
 .asb-home-filter { min-height: 36px; padding: .25rem .75rem; border: 1px solid var(--vp-c-divider); border-radius: 7px; color: var(--vp-c-text-1); font-size: .875rem; }
 .asb-home-filter:hover { border-color: var(--vp-c-brand-1); }
@@ -94,6 +95,7 @@ async function changePage(target) {
       <div><h1 id="asb-articles-title" ref="articleHeading" tabindex="-1">技术文章</h1><p class="asb-description" role="status">共 {{ filteredArticles.length }} 篇</p></div>
       <div class="asb-catalog-options"><a class="asb-more" href="/posts/">查看完整目录</a><a class="asb-more" href="/posts/tags">按标签浏览</a></div>
     </div>
+    <img class="asb-home-visual" src="/images/home-systems-strip.svg" alt="" width="1080" height="128" decoding="async">
     <div class="asb-home-filters" role="group" aria-label="按标签筛选">
       <button v-for="tag in filters" :key="tag.id ?? 'all'" type="button" class="asb-home-filter" :aria-pressed="activeTag === tag.id" aria-controls="asb-article-list" @click="selectTag(tag.id)">{{ tag.label }}</button>
     </div>
@@ -102,7 +104,7 @@ async function changePage(target) {
       <li v-for="article in visibleArticles" :key="article.url">
         <a class="asb-article" :href="article.url">
           <div><h2>{{ article.title }}</h2><p v-if="article.summary">{{ article.summary }}</p></div>
-          <span class="asb-article-arrow" aria-hidden="true">↗</span>
+          <span class="asb-article-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 12 4M5 4h7v7"/></svg></span>
         </a>
       </li>
     </ul>

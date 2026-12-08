@@ -16,7 +16,8 @@ const groups = POST_TAGS.map(tag => ({
     </nav>
     <section v-for="tag in groups" :key="tag.id" :aria-labelledby="tag.id">
       <h2 :id="tag.id">{{ tag.label }}<a class="header-anchor" :href="'#' + tag.id" :aria-label="tag.label + '的链接'"></a></h2>
-      <ul>
+      <p v-if="!tag.posts.length">暂无相关文章。</p>
+      <ul v-else>
         <li v-for="post in tag.posts" :key="post.url">
           <a :href="withBase(post.url)">{{ post.title }}</a>
           <span v-if="post.description"> — {{ post.description }}</span>

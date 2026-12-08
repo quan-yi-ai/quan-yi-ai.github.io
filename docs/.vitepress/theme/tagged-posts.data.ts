@@ -21,8 +21,8 @@ export default createContentLoader('posts/*.md', {
       if (!slug || slug === 'posts' || reserved.has(slug) || frontmatter.article === false) return []
       const tags: unknown = frontmatter.tags
       const title: unknown = frontmatter.title
-      if (!Array.isArray(tags) || !tags.length || !tags.every(isPostTag) || new Set(tags).size !== tags.length) {
-        throw new Error(url + ': 文章必须使用至少一个已定义标签，且不能重复。')
+      if (!Array.isArray(tags) || !tags.every(isPostTag) || new Set(tags).size !== tags.length) {
+        throw new Error(url + ': 文章须显式填写 tags。只使用已定义标签且不能重复；不属于现有专题可填写空数组。')
       }
       if (typeof title !== 'string' || !title.trim()) {
         throw new Error(url + ': 文章缺少 title。')

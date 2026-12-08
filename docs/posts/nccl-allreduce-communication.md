@@ -1,7 +1,7 @@
 ---
 title: "NCCL 通信怎么选：从 Ring AllReduce 到对称内存"
 description: "分清集合语义、算法、协议与互连，理解对称窗口和单边通信改变了什么。"
-tags: [hardware-communication, operators]
+tags: [hardware-communication]
 sidebar: false
 aside: right
 outline: [2, 3]

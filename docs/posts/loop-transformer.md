@@ -7,7 +7,7 @@ outline: [2, 2]
 pageClass: asb-reading
 editLink: false
 lastUpdated: false
-tags: [model-architecture, inference, training]
+tags: [model-architecture, inference, training, operators]
 ---
 
 <div class="asb-story-header">

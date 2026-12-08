@@ -1,7 +1,7 @@
 ---
 title: "大模型训练与推理的调优和容错"
 description: "训练要把进度恢复出来，推理要把流量接住。"
-tags: [training, inference, hardware-communication]
+tags: [training, inference]
 sidebar: false
 aside: right
 outline: [2, 3]

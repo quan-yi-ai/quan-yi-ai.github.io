@@ -1,7 +1,7 @@
 ---
 title: "从 DRAM 到 HBM：为什么显存带宽跑不满？"
 description: "沿一次读请求走进 DRAM，再用 Roofline 看瓶颈。"
-tags: [hardware-communication, operators]
+tags: [hardware-communication]
 sidebar: false
 aside: right
 outline: [2, 3]

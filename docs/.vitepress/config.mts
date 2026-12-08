@@ -39,10 +39,7 @@ export default defineConfig({
           { text: 'TransferQueue：RL 训推分离中的样本读写', link: '/posts/transferqueue' },
           { text: 'Transformer 的多维并行与跨卡通信', link: '/posts/transformer-parallel-attention' },
           { text: '从 TransferQueue 重构理解 Python、C++ 与 Rust', link: '/posts/transferqueue-python-cpp-rust' },
-          { text: 'AI & Machine Learning', link: '/posts/ai' },
-          { text: 'Systems & Computing', link: '/posts/systems' },
-          { text: 'Engineering', link: '/posts/engineering' },
-          { text: 'Research & Notes', link: '/posts/research' }
+          { text: '语言基础', link: '/posts/#语言基础' }
         ] }
       ]
     },

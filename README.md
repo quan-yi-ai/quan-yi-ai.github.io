@@ -30,4 +30,4 @@ npm run docs:build
 
 ### 文章标签
 
-在 `docs/posts/` 新增文章时，在文件开头的 YAML 中补 `tags: [training, model-architecture]`。可选项是 `inference`（推理）、`hardware-communication`（硬件与通信）、`operators`（算子）、`agentic`（Agentic）、`training`（训练）、`model-architecture`（模型架构）和 `robotic`（Robotic，具身智能）。有实质关联才加多个标签。标签页自动读取这些字段；缺少标签、重复标签或拼写错误会使构建失败。
+在 `docs/posts/` 新增文章时，在文件开头的 YAML 中补 `tags: [training, model-architecture]`。可选项是 `inference`（推理）、`hardware-communication`（硬件与通信）、`operators`（算子）、`agentic`（Agentic）、`training`（训练）、`model-architecture`（模型架构）和 `robotic`（Robotic，具身智能）。按文章实际讲解的内容打标签；不属于现有专题的文章使用 `tags: []`，仍纳入完整目录。标签页自动读取这些字段；缺少标签、重复标签或拼写错误会使构建失败。

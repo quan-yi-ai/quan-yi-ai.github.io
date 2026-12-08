@@ -14,6 +14,6 @@ import TagDirectory from '../.vitepress/theme/TagDirectory.vue'
 
 # 文章标签
 
-一篇文章可以同时出现在多个标签下。Python 并发与资源管理等通用基础仍保留在[文章目录](./index.md)的「语言基础」一组，也可从推理标签找到。
+一篇文章可以同时出现在多个标签下。Python 并发与资源管理等通用基础见[完整目录的「语言基础」](./index.md#语言基础)，不归入推理等专题。
 
 <TagDirectory />

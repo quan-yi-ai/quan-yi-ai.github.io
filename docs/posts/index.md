@@ -4,10 +4,18 @@
 
 按主题整理人工智能系统、推理服务和工程实践的文章。
 
-## 模型架构与训练
+## 训练框架与系统
 
 - <strong>[Megatron 模型接入与分布式训练](./megatron-distributed-training.md)</strong> — 从 Hugging Face 模型接入，走到两机 16 卡分工和一次完整的训练更新。
+- <strong>[大模型训练与推理的调优和容错](./llm-training-serving-reliability.md)</strong> — 扩展效率、调优、异步 Checkpoint、服务观测与故障恢复。
+
+## 注意力与模型架构
+
 - <strong>[Pre-Norm 与 Post-Norm：归一化放在哪里，为什么影响 Transformer 训练？](./transformer-pre-post-norm.md)</strong> — 沿同一个残差子层解释两种归一化位置，以及它们如何影响梯度和 warmup。
+- <strong>[注意力机制：从多头注意力到线性、稀疏与混合架构](./attention-mechanisms-guide.md)</strong> — 从头共享、稀疏读取和固定状态理解不同注意力设计。
+- <strong>[线性注意力的原理与优化思路：以 GDN 和 KDA 为例](./linear-attention-gdn-kda.md)</strong> — 从固定大小的状态矩阵到门控、分块推导与算子优化。
+- <strong>[从 GLM-5.4 看 Loop Transformer](./loop-transformer.md)</strong> — 讨论循环层如何影响参数共享、推理缓存、训练和后训练。
+- <strong>[混合注意力架构：GLM、Kimi、DeepSeek 和 Qwen 怎样保留长上下文](./hybrid-attention-architecture.md)</strong> — 对比线性、稀疏与全量注意力的层间组合。
 
 ## RL 后训练与数据系统
 
@@ -21,19 +29,13 @@
 
 ## 推理服务与性能评测
 
-- <strong>[大模型训练与推理的调优和容错](./llm-training-serving-reliability.md)</strong> — 扩展效率、调优、异步 Checkpoint、服务观测与故障恢复。
-
 - <strong>[大模型性能指标：MFU、TTFT 与 TPOT 怎么看？](./llm-performance-metrics.md)</strong> — 训练算力利用率与推理延迟的定义、算例和对比条件。
 - <strong>[vLLM V1 架构：一条请求怎样从进队到流式输出？](./vllm-v1-request-lifecycle.md)</strong> — 沿请求解释前端、连续批处理、缓存、GPU Worker 和流式输出。
 - <strong>[AR 与 DiT 的推理有什么不同？从生成依赖到 Qwen3-Omni](./ar-dit-omni-inference.md)</strong> — 对照生成、掩码、瓶颈与并行，再看 Qwen3-Omni 的流式语音优化。
 - <strong>[从 Prefill、Decode 到 KV Cache：vLLM 和 SGLang 怎么复用前缀？](./prefill-decode-kv-cache.md)</strong> — 从 PD 分离和延迟指标，到块表、前缀哈希与 Radix Tree。
 - <strong>[EPLB：MoE 推理怎样把热门专家的负载摊到多张卡？](./eplb-expert-parallel-load-balancing.md)</strong> — 从两卡算例看专家复制，再对照 vLLM 和 SGLang 的初始化、前向和重平衡。
-- <strong>[注意力机制：从多头注意力到线性、稀疏与混合架构](./attention-mechanisms-guide.md)</strong> — 从头共享、稀疏读取和固定状态理解不同注意力设计。
 - <strong>[DeepSeek V4.1 Flash 把 KV Cache 压到了哪里？](./deepseek-v41-flash-kv-cache.md)</strong> — 拆解 CED、CSA2 与滑窗状态恢复各自解决的问题。
 - <strong>[为什么 temperature=0 仍可能生成不同结果？](./temperature-greedy-decoding.md)</strong> — 从批处理形状、浮点归约和 argmax 解释线上差异。
-- <strong>[线性注意力的原理与优化思路：以 GDN 和 KDA 为例](./linear-attention-gdn-kda.md)</strong> — 从固定大小的状态矩阵到门控、分块推导与算子优化。
-- <strong>[从 GLM-5.4 看 Loop Transformer](./loop-transformer.md)</strong> — 讨论循环层如何影响参数共享、推理缓存、训练和后训练。
-- <strong>[混合注意力架构：GLM、Kimi、DeepSeek 和 Qwen 怎样保留长上下文](./hybrid-attention-architecture.md)</strong> — 对比线性、稀疏与全量注意力的层间组合。
 - <strong>[SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache](./sglang-startup-log-analysis.md)</strong> — 基于一次真实单卡启动记录，拆解权重、KV Pool、Graph 与离线加载排障。
 - <strong>[投机解码如何加速 LLM 生成？](./speculative-decoding-guide.md)</strong> — 从 Draft / Verify 和采样一致性，到草稿 KV 分组、自适应验证与性能实测。
 - <strong>[多模态文生图性能基准：如何测量 AR、DiT 与 VAE？](./multimodal-generation-benchmark.md)</strong> — 分阶段 Profiler、负载 Sweep、端到端延迟与可复现 A/B 测试。
@@ -53,16 +55,12 @@
 - <strong>[Transformer 的多维并行与跨卡通信](./transformer-parallel-attention.md)</strong> — Transformer 多维并行、Attention 与跨 GPU 通信。
 - <strong>[RL-Kernel：MoE Router 的训推数值一致性如何验证？](./rlkernel-moe-router-consistency.md)</strong> — 确定性、Batch 不变性、CPU Oracle 与跨引擎首差分定位。
 
-## 编译、分布式执行与语言基础
+## 编译与分布式执行
 
 - <strong>[图解 PyTorch 编译器：从 Dynamo 到 Inductor 与 Triton](./pytorch-compiler-illustrated.md)</strong> — FX Graph、Guard、AOTAutograd、融合与 CUDA Graph。
 - <strong>[Ray 分布式执行：任务调度、对象管理与 vLLM 推理](./ray-distributed-framework.md)</strong> — Task、Actor、ObjectRef、Raylet、GCS 与 vLLM。
+
+## 语言基础
+
 - <strong>[Python 并发模型：从 asyncio、GIL 到多进程](./python-concurrency-runtime.md)</strong> — 协程、线程、TaskGroup 与独立进程的并发边界。
 - <strong>[Python 函数对象与资源协议：闭包、装饰器、生成器和 with](./python-functions-context.md)</strong> — 词法环境、延迟执行与资源收尾。
-
-## 探索领域
-
-- [AI & Machine Learning](./ai.md)
-- [Systems & Computing](./systems.md)
-- [Engineering](./engineering.md)
-- [Research & Notes](./research.md)
