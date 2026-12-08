@@ -21,7 +21,7 @@ tags: [training, agentic]
 
 ## 一、RLinf 的分层模型
 
-沿这次更新看组件分工：Runner 推进任务生命周期，WorkerGroup 启动并管理一组 Worker，ComponentPlacement 决定它们在哪些设备上运行。轨迹经 Channel 交给下游，训练端与推理端的模型状态衔接由 Hybrid Engine 等后端组件支持。
+沿这条 Search-R1 轨迹看组件分工：Runner 推进任务生命周期，WorkerGroup 启动并管理一组 Worker，ComponentPlacement 决定它们在哪些设备上运行。轨迹经 Channel 交给下游，训练端与推理端的模型状态衔接由 Hybrid Engine 等后端组件支持。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
@@ -72,7 +72,7 @@ Hydra YAML、`rlinf/config.py`
 
 ## 二、从配置到 Worker 启动
 
-回到开头那次 GRPO 更新。奖励与生成还没开始，系统先要把任务配方变成一组能运行的进程：这次用什么训练和推理后端，各角色分到哪些 GPU，又由谁启动。配置、Placement 和 WorkerGroup 分别接住其中一段。
+先回到 Search-R1 作业启动的时候。搜索请求还没发出，系统先要把任务配方变成一组能运行的进程：这次用什么训练和推理后端，各角色分到哪些 GPU，又由谁启动。配置、Placement 和 WorkerGroup 分别接住其中一段。
 
 ### 配置层不只是保存超参数
 
@@ -84,7 +84,7 @@ Hydra YAML、`rlinf/config.py`
 
 ### Cluster 与 ComponentPlacement
 
-`Cluster` 负责和 Ray 运行时、节点信息以及硬件资源衔接；`ComponentPlacement` 则将逻辑角色映射到实际资源。对这次更新，首要选择是生成和训练用不用同一批 GPU。共用会带来切换成本，分开则要在两组设备之间交接数据与权重。源码配置展开为下面几类：
+`Cluster` 负责和 Ray 运行时、节点信息以及硬件资源衔接；`ComponentPlacement` 则将逻辑角色映射到实际资源。这个 Search-R1 例子先选的是训推分卡。共用会带来切换成本，分开则要在两组设备之间交接数据与权重。源码配置展开为下面几类：
 
 - <strong>COLLOCATED</strong>：不同阶段可以复用相同 GPU，在显存管理和执行切换上承担额外约束。
 - <strong>DISAGGREGATED</strong>：训练和 Rollout 可分离部署，便于独立扩展，但需要处理数据传输与参数同步。
