@@ -841,3 +841,45 @@ html { scroll-behavior:smooth; }
     max-width: 100% !important;
   }
 }
+
+/* Desktop outline control stays visible even when the left column is collapsed. */
+.asb-outline-toggle { display: none; }
+
+@media (min-width: 1280px) {
+  .VPDoc.has-aside .asb-outline-toggle {
+    position: fixed;
+    z-index: 12;
+    top: calc(var(--vp-nav-height) + var(--vp-layout-top-height, 0px) + 41px);
+    left: calc(max(var(--asb-reading-padding), (100% - var(--asb-reading-shell)) / 2) + var(--asb-outline-width) - 45px);
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 7px;
+    background: var(--vp-c-bg);
+    color: var(--vp-c-text-2);
+    cursor: pointer;
+  }
+  .VPDoc.has-aside .asb-outline-toggle:hover {
+    color: var(--vp-c-brand-1);
+    background: var(--vp-c-bg-soft);
+    border-color: var(--vp-c-brand-1);
+  }
+  .VPDoc.has-aside .asb-outline-toggle:focus-visible {
+    outline: 2px solid var(--vp-c-brand-1);
+    outline-offset: 2px;
+  }
+  .VPDoc.has-aside:has(.asb-outline-toggle) .VPDocAsideOutline .outline-title {
+    padding-right: 40px;
+  }
+  .VPDoc.has-aside:has(.asb-outline-toggle[aria-expanded="false"]) {
+    --asb-outline-width: 44px;
+  }
+  .VPDoc.has-aside:has(.asb-outline-toggle[aria-expanded="false"]) .aside {
+    visibility: hidden;
+  }
+  .VPDoc.has-aside .asb-outline-toggle[aria-expanded="false"] {
+    left: calc(max(var(--asb-reading-padding), (100% - var(--asb-reading-shell)) / 2) + 3px);
+  }
+}

@@ -2,11 +2,12 @@ import DefaultTheme from 'vitepress/theme'
 import { h } from 'vue'
 import ArticleTags from './ArticleTags.vue'
 import ReadingTopics from './ReadingTopics.vue'
+import ReadingOutlineToggle from './ReadingOutlineToggle.vue'
 import './custom.css'
 
 export default {
   extends: DefaultTheme,
-  Layout: () => h(DefaultTheme.Layout, null, { 'doc-before': () => [h(ReadingTopics), h(ArticleTags)] }),
+  Layout: () => h(DefaultTheme.Layout, null, { 'doc-before': () => [h(ReadingTopics), h(ReadingOutlineToggle), h(ArticleTags)] }),
   enhanceApp() {
     if (typeof window === 'undefined') return
 
