@@ -38,8 +38,8 @@ lastUpdated: false
 
 | 指标 | 衡量什么 | 读数时要注意什么 |
 | --- | --- | --- |
-| TTFT | 发出请求到收到第一个输出 token 的时间（Time to First Token） | 客户端计时包含排队、网络与服务端处理，不是纯 Prefill 时间 |
-| TPOT | 首 token 之后平均每个输出 token 用多久（Time per Output Token） | 单位通常是 ms/token；这是延迟，不是带宽或服务吞吐 |
+| <span style="white-space: nowrap; word-break: normal; overflow-wrap: normal">TTFT</span> | 发出请求到收到第一个输出 token 的时间（Time to First Token） | 客户端计时包含排队、网络与服务端处理，不是纯 Prefill 时间 |
+| <span style="white-space: nowrap; word-break: normal; overflow-wrap: normal">TPOT</span> | 首 token 之后平均每个输出 token 用多久（Time per Output Token） | 单位通常是 ms/token；这是延迟，不是带宽或服务吞吐 |
 
 例如客户端在 **0.3 秒**收到首 token，**1.1 秒**收到第 9 个也是最后一个 token。剩下 8 个 token 合计用了 0.8 秒，平均 TPOT 是 **100 ms/token**。只有一个输出 token 时，没有其后的间隔，不能用这个算法算 TPOT。平均值也可能掩盖个别停顿，所以关心流式体验时，还可以看相邻输出之间的延迟分布。
 
