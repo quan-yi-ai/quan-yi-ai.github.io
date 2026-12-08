@@ -43,7 +43,26 @@ export default defineConfig({
         ] }
       ]
     },
-    search: { provider: 'local' },
-    footer: { message: 'Built with VitePress', copyright: 'Quan’s Blog' }
+    outline: { label: '本页目录' },
+    sidebarMenuLabel: '文章导航',
+    returnToTopLabel: '返回顶部',
+    darkModeSwitchLabel: '显示模式',
+    docFooter: { prev: '上一篇', next: '下一篇' },
+    search: {
+      provider: 'local',
+      options: {
+        translations: {
+          button: { buttonText: '搜索', buttonAriaLabel: '搜索文章' },
+          modal: {
+            displayDetails: '显示详细结果',
+            resetButtonTitle: '清空搜索',
+            backButtonTitle: '关闭搜索',
+            noResultsText: '未找到匹配结果：',
+            footer: { selectText: '选择', navigateText: '切换', closeText: '关闭' }
+          }
+        }
+      }
+    },
+    footer: { copyright: 'Quan’s Blog' }
   }
 })
