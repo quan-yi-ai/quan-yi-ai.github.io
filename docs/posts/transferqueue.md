@@ -13,27 +13,17 @@ tags: [training]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="transferqueue" tabindex="-1">TransferQueue：RL 训推分离中的样本读写</h1>
-  <p class="asb-story-subtitle"><strong>从一条经验样本出发，拆解 RL 流式数据系统</strong></p>
-  <p class="asb-story-deck">在 Rollout、Reward 与 Trainer 分开运行时，谁负责决定哪些样本已经就绪、由谁消费，又怎样把真实 Tensor 高效地送到下一个任务？从控制面与数据面的分工理解 TransferQueue。</p>
 </div>
 
-假设 Rollout 已经写入回答，但 Reward 还没写入分数。只需要回答来做打分的任务可以读取它，训练任务却可能还要等待分数和 Logprobs。TransferQueue 跟踪这些字段的就绪状态，并把选中样本的数据送给提出请求的任务。
+同一道题，Rollout 生成了四条回答。前三条已经打完分，最后一条还在等 Reward。打分进程可以读取写好的回答，但如果 Trainer 要用这四条组成一个 GRPO 组，现在还不能更新。它得知道缺的是哪条、哪个字段，没必要反复把整批 Tensor 搬过来检查。
 
-下文跟着这一批样本走：先查哪些字段就绪，再决定哪些数据要存、要传，以及怎么传。以 [v0.2.0 正式版](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0) 为版本边界，分别看控制面的等待与编码、SimpleStorage 的共享字段和传输层，以及 MooncakeStore 的 RDMA 缓冲。它们省的是不同的开销。
+这就是 TransferQueue 的切入点：先查样本的字段有没有齐，再去取选中的数据。下面沿这一组回答看看这两步分别在哪里做。实现以 [v0.2.0 正式版](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0) 为准。
 
 ## 一、训推分离与 RL 数据管理需求
 
-先把 RL 更新看成一个闭环：**用当前策略生成样本 → 给样本打分并准备训练字段 → 用这一批样本更新策略 → 把新权重同步给下一轮 Rollout。** TransferQueue 管的是中间这条样本通道：它跟踪哪些字段已写好、哪些任务读过、实际数据从哪儿取。它不生成回答、不算奖励或梯度，也不是 Trainer 把新权重发回 Rollout 的通道。Rollout、Reward 和 Trainer 可以共享 GPU 分时运行，也可以部署在不同资源上。
+Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更新策略，再把新权重同步给 Rollout。TransferQueue 管中间这段样本交接：谁写好了什么、谁读过、实际数据去哪里取。至于策略版本是否还能参与训练，以及新权重什么时候下发，由训练框架决定。
 
-分离式架构是常见的工程选择之一，其核心是让 Actor Rollout 和 Actor Update 使用不同的计算资源。它的潜在动机包括提升资源利用效率、降低切换开销，以及复用现有训推集群；是否更优仍取决于负载与集群条件。
-
-从计算特性来看，训练往往有大量矩阵乘运算，而推理 Decode 阶段常受 KV Cache 访问与内存带宽影响。模型规模、批大小和序列长度会改变各自的瓶颈，因此资源分离可能更容易针对不同阶段独立调优。
-
-在部分共置式实现中，Rollout 与 Update 交替运行还可能涉及模型状态加载、卸载与 Resharding，因为训练与推理的最优并行布局未必一致。模型越大、并行策略越复杂，这些切换成本越值得单独测量。
-
-跨节点传输解决的是怎么搬数据；训练端还要决定现在能搬哪一批。同一个 Global Batch 里，有的样本已有 Response，有的还缺 Reward。Trainer 只能从所需字段都就绪的样本中选取数据，策略版本与准入规则则由训练框架管理。
-
-因此，系统需要明确三类职责：谁维护全局样本状态、谁决定哪个任务消费哪些样本、谁负责传输真实 Tensor。TransferQueue 正是在这些边界上提供统一的数据管理机制。
+当这些计算任务跑在不同的 Worker 上，训练端面临两个先后相接的问题：这一组是否可用？可用后，从哪里取 Tensor？分开回答，就能在缺分时只查状态，在样本齐了以后才传数据。这套分工和训练、推理是否共卡是两个问题；分卡让计算资源可以各自调配，也多了跨设备传输和参数同步要考虑。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
@@ -406,11 +396,7 @@ v0.2.0 将这个做法扩到 CPU Tensor PUT（`use_put_buffer_pool: true` 显式
 
 ## 八、总结：TransferQueue 的能力与系统边界
 
-TransferQueue 的核心价值可以归结为三件事：用全局样本索引和字段状态管理生产/消费；让不同计算任务按需组装 Microbatch；使数据路由与具体的 Storage Backend 解耦。
-
-训练框架决定每批需要什么样本、允许使用哪些策略版本；TransferQueue 按请求字段和所配置的 Sampler 选出并交付样本。实际搬运速度取决于后端、通信配置和硬件条件。
-
-性能诊断需要区分 Trainer 等待 Controller 选择样本与等待 Storage Backend 搬运 Tensor 两种情况。是由于字段就绪不齐导致 Batch 被阻塞，还是网络与拷贝真的达到了瓶颈？这些问题对应不同的优化方向。
+回到开头的四条回答：如果 Trainer 迟迟拿不到样本，先看第四条的 Reward 有没有写好。字段都齐了，再区分是 Controller 选样本慢，还是后端取 Tensor 慢。前者看排队、索引和编解码，后者看存储、拷贝和网络。换传输后端不会让 Reward 更早就绪；重写 Controller 也不会直接提高大 Tensor 的链路带宽。
 
 ### Controller 与传输层的后续演进
 
