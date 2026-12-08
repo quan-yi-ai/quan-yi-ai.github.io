@@ -47,7 +47,7 @@ HBM 仍需要足够多的 **outstanding requests（已发出但尚未完成的�
 
 例如，假设目标是 2 TB/s、平均请求延迟为 200 ns，则需要约 400 kB 的数据同时在途；若每个请求平均搬 256 B，就是约 1,600 个并发请求。三个数都是算例，不是某款 GPU 的实测；实际请求粒度、延迟和并发上限取决于芯片与负载。有了这个估算，再检查合并访存、缓存命中、实际 DRAM 字节数和 kernel 时间。
 
-芯片里请求还要经过片上互连 **NoC（Network-on-Chip）**，通常从 SM 一侧走向缓存、内存控制器及 HBM。**Die-to-Die** 是不同裸片之间的互连，常见于同一封装；**Chip-to-Chip** 是芯片之间的连接，具体物理边界看产品语境。它们不是 DRAM 的 Bank 或 Channel，也不等于跨服务器网卡通信。这里讨论的是存储访问，虚拟地址、分配器和显存卸载另见[显存复用机制](./gpu-memory-full-stack.md)。
+这些请求从 SM 一侧经过片上互连 NoC（Network-on-Chip），再到缓存、内存控制器和 HBM。不是每个请求都要过 HBM：命中缓存的数据不用再读显存。因此，接下来算 Roofline 时，要用**真正经过所分析层级的字节数**，不能把前述所有请求都记到 HBM 账上。这里讨论的是读写路径；虚拟地址、分配器和显存卸载另见[显存复用机制](./gpu-memory-full-stack.md)。
 
 ## 四、Roofline：先问每搬一字节能算多少
 
@@ -67,5 +67,7 @@ $$
 在假设的 **200 TFLOP/s** 算力、**2 TB/s** 带宽下，转折点是 100 FLOP/字节。一个强度为 25 FLOP/字节的 kernel，即使把带宽吃满，也只能到 50 TFLOP/s；提高复用、少读几次，比只提高乘法吞吐更可能有用。即使图上属于计算侧，也可能实际卡在指令调度、并行度或同步，不能只靠图定性。
 
 单条形状为 16×8×16 的矩阵乘按 FMA 计两次浮点运算，可数出 4,096 FLOP。**指令做多少运算，不等于一个 Tensor Core 每周期完成多少条同形指令**；别用未经核对的核心数和发射率硬推 SKU 峰值。带宽则可用「每秒传输次数 × 总线位宽 ÷ 8」核算；若规格已经给了有效传输率，不要再乘一次 DDR 的双沿因子。估算一轮推理耗时见[性能指标](./llm-performance-metrics.md)。
+
+片上 NoC 不等于 Die-to-Die（裸片间互连）或 Chip-to-Chip（芯片间互连，边界按产品语境）；这两者也不是 DRAM 的 Bank 或 Channel。跨服务器的数据路径另见[GPU 服务器与集群互连](./gpu-server-interconnect.md)。
 
 参考：[Micron DDR4／DDR5 规格对照](https://www.micron.com/products/memory/dram-components/ddr5-sdram) · [NVIDIA Nsight Compute：Roofline 与访存指标](https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html)。

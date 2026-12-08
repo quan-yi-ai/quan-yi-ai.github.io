@@ -86,7 +86,7 @@ EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价
 
 ## 4. DeepEP V1：Normal 和 Low Latency 针对两类工作
 
-这里比较 DeepEP V1 的两条路径。当前版本的接口和实现可以不同，这两种模式也不是 DP+EP 本身的规定。**Normal 要尽可能把大批量发满，Low Latency 要让少量 token 尽快到达。**
+前面那个同时选专家 1 和专家 5 的 token，跨节点时还要决定发几份、在哪里转发。这里比较 DeepEP V1 的两条路径。当前版本的接口和实现可以不同，这两种模式也不是 DP+EP 本身的规定。**Normal 要尽可能把大批量发满，Low Latency 要让少量 token 尽快到达。**
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 660px">
@@ -100,7 +100,7 @@ EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价
 
 ## 5. Rank-major 和 Expert-major：描述的是缓冲怎么排
 
-假设接收 GPU 上有专家 E0、E1。来自 R0 的 T0、T2 发给 E0，T1 发给 E1；来自 R1 的 T4 发给 E0，T5 发给 E1。若每个分组固定三个槽，同样的记录可以这样组织：
+等激活到了目标卡，通信端看到的是来自哪些 rank，专家 GEMM 却需要按专家收集一批 token。这个顺序不说明 token 选了谁，而是描述收到的数据怎么放进缓冲。假设接收 GPU 上有专家 E0、E1。来自 R0 的 T0、T2 发给 E0，T1 发给 E1；来自 R1 的 T4 发给 E0，T5 发给 E1。若每个分组固定三个槽，同样的记录可以这样组织：
 
 | 布局 | 槽位示意 | 下游为什么关心 |
 | --- | --- | --- |

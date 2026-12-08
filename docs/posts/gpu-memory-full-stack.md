@@ -18,7 +18,7 @@ tags: [hardware-communication, inference, training]
 
 RL 训练和 rollout 共用一批 GPU 时，显存要在两个阶段之间交接。生成样本时，rollout 需要用 KV Cache 存下已经处理过的 token。轮到训练时，同一批 GPU 又要容纳激活、梯度和优化器状态。切换阶段时，哪些数据要保留，哪些显存可以释放，恢复时怎样让存储回到原来的地址？
 
-先从 PyTorch 分配器区分 Tensor、缓存与物理显存，再看 CUDA VMM 怎样解除和恢复映射。后半篇沿 SGLang、vLLM、slime 和 verl 的接口走完一次显存交接。训练侧如何选择要保留的参数、优化器状态和梯度，见[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](./gpu-memory-vmm-tms-offload.md)。
+跟着一轮训练看：rollout 结束后先停掉对当前显存映射的访问，再把受管显存让给训练。训练更新完，推理侧先恢复权重的存储，写入新版本，再为下一轮重建已经失效的 KV Cache。这个顺序解释了两个看似分开的要求：既要能在原地址上恢复映射，又要知道该恢复的是权重还是缓存。下文从 PyTorch 分配器区分 Tensor、缓存与物理显存，再看 CUDA VMM 怎样解除和恢复映射。再沿 SGLang、vLLM、slime 和 verl 的接口走完一次显存交接。训练侧如何选择要保留的参数、优化器状态和梯度，见[《RL 训练状态卸载：从 TMS 到 Selective CPU Offload》](./gpu-memory-vmm-tms-offload.md)。
 
 > 代码是便于阅读的简化摘录。文中的路径以仓库名开头，采用仓库内相对路径。CUDA 实现以 2026 年 11 月的源码为准，TMS、vLLM 和 verl 的核对快照见文末。
 
@@ -26,7 +26,7 @@ RL 训练和 rollout 共用一批 GPU 时，显存要在两个阶段之间交接
 
 ## 零、核心结论
 
-三种「释放显存」处在完全不同的层次，务必区分：
+比如 rollout 刚结束，一块显存还是某个存活 Tensor 的存储，而引擎下一轮还想复用原来的 CUDA Graph。删引用、清缓存和暂停映射，看起来都叫释放显存，实际解决的不是同一道题。
 
 - `del tensor`：删除一个 Python 引用；只有最后的存储引用释放、且相关异步使用完成后，block 才能回到可复用状态。缓存池通常仍保留这块显存。
 - `torch.cuda.empty_cache()`：把内存池中可释放的<strong>空闲缓存段</strong>归还驱动；不影响任何仍存活的 Tensor。
@@ -190,7 +190,7 @@ torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到�
 
 ## 三、torch_memory_saver 怎样保留地址并归还显存
 
-> torch_memory_saver 是整条链路的核心，pause/resume 的具体实现都在这里。
+缓存分配器能回收空闲块，但前述交接要求暂时让出仍绑定着 Tensor 的显存，还不能丢掉 Graph 引用的地址。TMS 用 CUDA VMM 解除并恢复这些映射。
 
 ### 3.0 为什么采用 CUDA VMM，而非 del + 重新 alloc
 
@@ -437,9 +437,9 @@ TMS 是第三方库，CUDA VMM 才是 NVIDIA 提供的底层接口。`LD_PRELOAD
 
 ## 四、推理框架如何使用它（SGLang / vLLM）
 
-> 这一层是「显存 pause/resume」真正落地的环节：推理引擎将其封装为对外的
-> `release/resume_memory_occupation`（SGLang）或 `sleep/wake_up`（vLLM）。
-> 两条路线机制同源（都基于 CUDA VMM），上层封装、备份策略和兼容性处理分别实现，不能把其中一个库的行为直接当作另一个库的契约。
+现在分配器已经能暂停映射，但还不知道哪块显存是本轮用过的 KV，哪块将接收训练后的权重。SGLang 和 vLLM 都把这个区别交给引擎处理：
+SGLang 通过 `release/resume_memory_occupation` 管理交接，vLLM 用 `sleep/wake_up`。
+两条路径底层都用 CUDA VMM；区别在于怎样标记分配以及怎样备份和恢复，不能把一边的策略直接套到另一边。
 
 ### 4.0 两条路线概览
 
@@ -453,6 +453,7 @@ TMS 是第三方库，CUDA VMM 才是 NVIDIA 提供的底层接口。`LD_PRELOAD
 ### 4.1 SGLang：adapter 一对一转调 TMS
 文件：`sglang/python/sglang/srt/utils/torch_memory_saver_adapter.py`
 
+当推理引擎收到 release 请求时，TMS 能认出 KV 区，是因为分配时这段存储已经被放进 `kv_cache` 标签的 region；权重可放在另一个 region。下面的 adapter 把标签一路传给实际分配器。
 ```python
 # 工厂：enable_memory_saver=True → Real，否则 Noop（所有方法空转）
 adapter = TorchMemorySaverAdapter.create(enable=server_args.enable_memory_saver)
@@ -464,12 +465,12 @@ class _TorchMemorySaverAdapterReal(TorchMemorySaverAdapter):
     def resume(self, tag):  return _memory_saver.resume(tag=tag)
 ```
 
-要理解的三件事：
-- <strong>怎么让 KV cache 变得可 pause</strong>：引擎在分配 KV cache / 权重时用 `adapter.region(tag=...)`
-  包住（tag 区分 weights / kv_cache），于是这些显存走进 TMS 的 VMM 分配。
-- <strong>Noop 的意义</strong>：未安装或未启用 TMS 时使用空实现，业务代码无需编写 `if enable:` 分支。
-- <strong>对外入口</strong>：HTTP `release_memory_occupation` / `resume_memory_occupation`（见 `entrypoints/http_server.py`）
-  最终落到 `adapter.pause/resume(tag)` → `torch_memory_saver.pause/resume`。这正是 RL 框架调用的接口。
+这个 adapter 也解释了调用侧为何不用各写一条启用和禁用的路径。没启用 TMS 时用空实现；启用时，RL 框架发来的 HTTP `release_memory_occupation` 或 `resume_memory_occupation`（`entrypoints/http_server.py`）最终落到针对相应标签的 `pause` 或 `resume`。
+
+
+
+
+
 
 ### 4.2 vLLM：CuMemAllocator 如何休眠和恢复
 文件：`vllm/vllm/device_allocator/cumem.py`
@@ -515,7 +516,7 @@ def wake_up(self, tags=None):                        # 相当于 resume
 
 ## 五、RL 训练框架的编排（slime / verl）
 
-> 这是整条链路的「需求源头」。这一场景把按 tag 管理、内容备份和 CUDA Graph 兼容的需求串在一起。
+推理引擎知道怎样释放，但什么时候停采样、什么时候恢复，需要训练框架在一轮迭代的边界决定。以同一批 GPU 从 rollout 交回训练为例，slime 和 verl 的调用点各有不同，但都要等前一阶段的使用结束。
 
 ### 5.0 为什么 RL 需要 pause/resume：colocate 共享 GPU
 在 RLHF / colocate 架构中，<strong>训练</strong>（actor 的 fwd/bwd/optim）与<strong>推理</strong>（rollout 生成样本）
@@ -525,7 +526,7 @@ def wake_up(self, tags=None):                        # 相当于 resume
 
 若采用「关闭推理引擎再重启」，开销过大（需重建 CUDA Graph、重新加载权重），
 因此改用 pause/resume：rollout 结束 → 暂停推理显存 → 训练 → 恢复 → 更新权重 → 再次 rollout。
-保留地址有助于复用已有 CUDA Graph，减少重建成本。TMS 是一种实现；vLLM 的 CuMemAllocator 则提供了另一条同类路线。
+保留地址有助于复用已有 CUDA Graph，减少重建成本。TMS 是一种实现；vLLM 的 CuMemAllocator 则提供了另一条同类路线。 下一张时序图把这个交接拆到权重、KV Cache 和训练状态三个对象，对照它再看两套框架的调用。
 
 ### 5.1 colocate 一轮的时序
 
@@ -537,6 +538,9 @@ def wake_up(self, tags=None):                        # 相当于 resume
 </div>
 
 ### 5.2 slime
+
+slime 在 rollout 管理器层面切换推理服务：先暂停相关健康检查，再要求各 server 释放；下一轮 rollout 前再恢复。注意调用对象是 serving worker，不是训练侧的所有资源。
+
 ```python
 # slime/slime/ray/rollout.py —— rollout 管理器级
 def offload(self):            # 训练前：暂停健康检查 + 让每个 server 释放显存

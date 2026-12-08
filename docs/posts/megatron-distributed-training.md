@@ -85,11 +85,13 @@ Transformer Engine 是 Core 可调用的算子库；NeMo AutoModel 则是另一�
 
 **CP 决定每张卡负责哪些 token；Attention 的通信方式可以另外选。** 蓝色环路画的是 Megatron 的 `p2p` 路径：K/V 块沿环传递，各卡用本地 Q 边收边算，用 Online Softmax 合并各块的贡献。这与 Ring Attention 的思路相近，不必先把整段 K/V 拼齐。`all_gather` 则是先收齐 K/V 再算。哪种更合适取决于序列长度、显存和互联。两机 16 卡的 Qwen3-32B 示例使用 4K 序列，CP=1。
 
-**Tree Attention 走的是另一条路。** 对于长上下文解码，同一个 Q 在持有不同 K/V 分片的卡上计算；K/V 留在原卡，各卡沿树合并 Softmax 的统计量和加权贡献，而不是直接相加各卡已经归一化的输出。它和 Ring Attention 都在解决 K/V 分散后的跨卡计算，但不是 Megatron 训练里的 `cp_comm_type` 选项。两种做法的图和推导见[《Transformer 的多维并行与跨卡通信》第六节](./transformer-parallel-attention.md#六-分布式-attention-与跨设备归一化)。
+
 
 **右栏 · EP：蓝箭头发 token，橙箭头送回结果。** 图中 8 个专家分在 4 张卡上。路由器在各卡本地决定 token 要去哪里；如果 GPU 0 上的一个 token 选中 GPU 2 的 E5，就把该 token 的隐藏向量发给 GPU 2。E5 算完后，结果发回 GPU 0，恢复原 token 顺序；如果一个 token 选了多个专家，就按路由权重合并各专家输出。
 
 图里用的是 All-to-All dispatcher：前向的 dispatch 和 combine 各做一次 All-to-All，反向也有对应的数据交换。专家放得均匀，不代表 token 会分得均匀；如果许多 token 同时选 E5，GPU 2 就可能成为这一层的瓶颈。前面的 Qwen3-32B 是稠密模型，没有专家路由，因此不用 EP。
+
+图里讨论的是 Megatron 怎么组织训练卡。若换成长上下文解码，还可以让 K/V 留在原卡，让各卡为同一个 Q 算局部结果，再沿树合并 Softmax 的统计量。这是 Tree Attention 解决的问题，不是 Megatron 训练的 `cp_comm_type` 选项。与这里沿环传 K/V 的做法有何区别，见[分布式 Attention 与跨设备归一化](./transformer-parallel-attention.md#六-分布式-attention-与跨设备归一化)。
 
 ### SP 和 CP：8 个 token 在一层里怎么走
 

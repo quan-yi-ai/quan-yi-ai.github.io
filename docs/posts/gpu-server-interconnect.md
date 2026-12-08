@@ -94,9 +94,9 @@ NUMA 是非一致内存访问：CPU 访问本地 DRAM 和访问另一插槽管�
 
 用端口数就能看出扩容的代价：假设 Leaf 有 40 个同速端口，32 个给服务器、8 个给上行，**下行与上行带宽比就是 4:1**。同一 Leaf 内的流量不必走 Spine；多台服务器同时把流量发往另一个 Leaf，就会在上行相争。若改成 20 下行、20 上行，这层不再有静态超卖，但 Leaf 能接的服务器少了，Spine 端口和布线也更吃紧。规模继续增大可以再加 Core 层；能接上多少卡，不等于能让多少卡同时以满带宽跨叶通信。
 
-网卡也需要软件接入。例如 EFA 环境可经 AWS OFI NCCL 插件和 libfabric 接入，IB／RoCE 常见的是 verbs 路径。OFI 是软件接口，不是物理拓扑。排查时结合拓扑、NCCL 的 INIT／NET／GRAPH 日志与实测；只看到 NET/IB 字样不一定能区分 IB 和 RoCE。
+即使知道跨 Leaf 走哪条上行，定位慢点时还得确认通信库实际上用了哪张网卡、哪种后端。网卡也需要软件接入。例如 EFA 环境可经 AWS OFI NCCL 插件和 libfabric 接入，IB／RoCE 常见的是 verbs 路径。OFI 是软件接口，不是物理拓扑。排查时结合拓扑、NCCL 的 INIT／NET／GRAPH 日志与实测；只看到 NET/IB 字样不一定能区分 IB 和 RoCE。
 
-最后别把卡数直接换算成每卡流量。比如 Ring 在张量大小固定时，**单 rank** 发送量趋近于两份输入；所有 rank 发送量之和才近似随卡数增长。实测步时还取决于跨机部分、拥塞、同步深度及重叠。仅有「64 卡」也无法证明某个 397B 模型能训：还要交代每卡显存、序列长度、精度、优化器状态和并行切分。
+回到前面的 TP8 算例：如果归约跨了 Leaf，同一条上行可能同时承载多个作业的流量；节点内测得的带宽就不能直接代入跨机时间。张量大小固定时，Ring 的单 rank 发送量趋近于两份输入，所有 rank 的发送量之和才近似随卡数增长。步时还取决于有多少流量跨机、拥塞、同步深度及重叠。判断一组服务器能否训练某个模型，还得交代每卡显存、序列长度、精度、优化器状态和并行切分；光看卡数不够。
 
 参考：[NVIDIA 拓扑图例](https://docs.nvidia.com/deploy/nvidia-smi/) · [DGX A100 交换域](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/) · [DGX B300 规格](https://docs.nvidia.com/dgx/dgxb300-user-guide/introduction-to-dgxb300.html) · [PCI-SIG](https://pcisig.com/what-bit-rates-does-pcie-50-specification-support-and-how-does-it-compare-prior-pcie-generations) · [GPUDirect RDMA](https://docs.nvidia.com/cuda/gpudirect-rdma/) · [AWS EFA](https://docs.aws.amazon.com/us_en/AWSEC2/latest/UserGuide/efa.html) · [NVM Express](https://nvmexpress.org/specification/nvme-over-pcie-transport-specification/)
 

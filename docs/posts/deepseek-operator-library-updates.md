@@ -16,15 +16,15 @@ tags: [operators, hardware-communication]
   <p class="asb-story-subtitle"><strong>从输入到输出看算子融合、通信与运行边界。</strong></p>
 </div>
 
-2026 年 11 月 26—27 日，DeepSeek 的多个算子库集中合入更新。先看 DeepGEMM 怎样调整 MoE 的融合与调度，再看 FlashMLA 的稀疏注意力融合，最后区分 DeepEP 的传输和 DeepSelect 的 Top-K 选择。正文先给重点与固定提交，再按输入、输出与中间读写对照改动。每条性能相关描述都要区分 CUDA 与 Ascend，以及源码中的变化与实际测出来的收益。
+DeepSeek 在 2026 年 11 月 26—27 日集中更新了几套算子库。理解这些变化，可以先跟一个 token 走完 MoE：MegaGate 决定它发给哪些专家，DeepEP 这类通信组件负责派发和回传，Mega MoE 则把派发、专家计算和合并排进一条执行流水。再换成一个 Decode Query：索引器先打分，Top-K 给出历史位置，FlashMLA 才读取对应的 KV 做注意力。沿这两条路径看，就知道每次融合省的是哪次张量读写，又有哪些通信和计算不能省。以下区分 CUDA 与 Ascend，以及源码改动与实测收益。
 
 按数据流跳读：[MegaGate](#mega-gate) · [Mega MoE](#mega-moe) · [mHC](#mhc-mega-mhc) · [解码投影](#v41-projection) · [GEMM 尾处理](#gemm-epilogues) · [DeepEP](#deepep-dataflow) · [FlashMLA](#flashmla-flow) · [DeepSelect](#deepselect-topk)
 
 ## 一、最值得读的三条变化
 
-- **DeepGEMM 的 Mega MoE** 将可选 RMSNorm 接到 combine 之后，同时调整低延迟调度、dispatch 拉取和 combine 写回。适合沿 dispatch → 专家计算 → combine 追踪数据与同步。
-- **FlashMLA 的 Ascend 950 融合路径** 将 Query 预处理、稀疏 Attention 和输出量化放进一个内核。下文用源码和参考实现标出两次 RoPE 的位置，以及仍然存在的显存读写。
-- **DeepEP 与 DeepEP-Ascend** 扩展了通信缓冲区、冗余专家映射和 FP32 combine。DeepEP 的变化还包括跨通信域的收发与 CUDA Graph 支持，Ascend 版本则涉及通信底座、ACLGraph 与恢复。
+拿到专家 ID 后，为什么新的 Mega MoE 要在合并结果写回时顺便做可选 RMSNorm？因为另起一个算子，就可能把同一份结果从 HBM 再读一遍。同一条路径上，DeepEP 扩展了通信缓冲区、冗余专家映射和 FP32 combine，影响的是专家贡献怎样回来，而不是专家 GEMM 本身。
+注意力链路上的取舍也相似。索引打分、Top-K 选择和稀疏注意力是三步不同工作。FlashMLA 的 Ascend 950 路径把 Query 预处理、稀疏 Attention 和输出量化合在一起，但历史 KV 仍要读，DeepSelect 也仍是从现成分数里做选择。下文沿输入与输出核对这些边界。
+
 
 ## 二、六个库的更新范围
 
@@ -46,17 +46,18 @@ tags: [operators, hardware-communication]
 
 ### DeepGEMM：融合范围与执行调度都在变化
 
-依据 [PR #525](https://github.com/deepseek-ai/DeepGEMM/pull/525)：
+先跟着刚进 MoE 层的 token，看路由的中间 logits 为什么不必整块写回。
 
-- Mega MoE inference 增加 combine 后可选的 RMSNorm，支持 BF16/FP32 输出。
-- GEMM 增加 FP8 stochastic rounding，以及 BF16、FP8/FP4 GEMM 的 `[1, N]` bias。
-- 实验接口增加 BF16 GEMM 与 SwiGLU、bias、add、RMSNorm 的融合组合，以及 Newton–Schulz、segmented GEMM 和 `v41f_qkv_lora`、`v41f_wv_o_proj` 解码融合内核。
-- Mega MoE 优化低延迟执行、batched dispatch pulling、atomic traffic 和 combine reduce 的 streaming stores。
-- 调整 L2 swizzle、TMA store stage；Mega mHC 优化 norm partitioning、转换和 exp。
-- 补齐 async global proxy fence 与尾任务排空；mHC split barrier 移除对 `%gridid` 的依赖，处理 CUDA Graph replay 安全性。
-- Mega MoE 推理接口改为 `*_inference`，旧接口通过 compat 保留；`mega_mhc` 仅支持 Shifted mode。
 
-沿 Mega MoE 主路径看，带 RMSNorm 的 combine 扩大了单个入口处理的范围；批量拉取和写回修改影响执行路径；fence 和尾任务排空则关系到数据何时可见、何时可以结束任务。比较性能时需要固定输出配置和同步条件，不把多做或少做的工作算成 kernel 本身的加速。
+
+
+
+
+
+
+
+
+
 
 #### MegaGate：从激活得到专家 ID 和权重 {#mega-gate}
 
@@ -75,7 +76,7 @@ MegaGate 从归一化后的 token 激活读取 $T\times d$ 张量，乘路由权
 
 输入是 **token 激活、路由算出的专家 ID 与权重，以及专家参数**。Dispatch 把 token 激活送往承载选中专家的 rank。专家做 up/gate 投影、SwiGLU 和 down 投影；Combine 将各专家结果按原 token 对齐并合并。比如两个专家输出分别为 $y_1,y_2$，权重为 0.25、0.75，路由专家的合并结果就是 $0.25y_1+0.75y_2$。有的实现会提前乘权重，不能从公式断定它一定在 Combine 算子里乘。
 
-参考路径分开调用 EP dispatch、专家计算与 EP combine，启用 Norm 时再读合并结果做归一化。融合入口组织分块拉取、专家计算与合并写回；本次调整了低延迟调度、批量拉取、原子访问和 streaming store。在支持该功能的低精度路径上，Combine 尾部可选 RMSNorm，最后写 BF16 或 FP32，不要把这个能力套到所有输入精度。仍需读权重、跨卡传输和写回最终输出；fence 和尾任务排空保证数据可见及正确收尾，不是新增数学算子。
+MegaGate 交出 ID 和权重后，才轮到派发与专家计算。参考路径分开调用 EP dispatch、专家计算与 EP combine，启用 Norm 时再读合并结果做归一化。融合入口组织分块拉取、专家计算与合并写回；本次调整了低延迟调度、批量拉取、原子访问和 streaming store。在支持该功能的低精度路径上，Combine 尾部可选 RMSNorm，最后写 BF16 或 FP32，不要把这个能力套到所有输入精度。仍需读权重、跨卡传输和写回最终输出；fence 和尾任务排空保证数据可见及正确收尾，不是新增数学算子。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
@@ -135,7 +136,36 @@ $$
 - **分段 FP8 GEMM**。输入沿 $K$ 维按 256 分段，段间物理 stride 可以更大，同时传入量化 scale。输出仍是一份矩阵乘积。变化是输入读取布局，不是输出分段，也不是 MoE 的 grouped GEMM。
 - **批量 Newton–Schulz、SYRK 与 SYMM**。实验入口做一次多项式更新：从 $X$ 得到 Gram 矩阵 $G=XX^\mathsf{T}$，再用由 $I,G,G^2$ 组成的多项式左乘 $X$。参考路径可用 SYRK（这里算 $XX^\mathsf{T}$）和 SYMM（对称矩阵左乘）分段表达。Ascend 更新引入独立的 batched SYRK/SYMM 接口，不要把这两项都叫新融合，也不要把 Newton–Schulz 和 mHC 的 Sinkhorn 混为一谈。
 
+<details>
+<summary>DeepGEMM：版本改动备查</summary>
+
+依据 [PR #525](https://github.com/deepseek-ai/DeepGEMM/pull/525)：
+
+- Mega MoE inference 增加 combine 后可选的 RMSNorm，支持 BF16/FP32 输出。
+- GEMM 增加 FP8 stochastic rounding，以及 BF16、FP8/FP4 GEMM 的 `[1, N]` bias。
+- 实验接口增加 BF16 GEMM 与 SwiGLU、bias、add、RMSNorm 的融合组合，以及 Newton–Schulz、segmented GEMM 和 `v41f_qkv_lora`、`v41f_wv_o_proj` 解码融合内核。
+- Mega MoE 优化低延迟执行、batched dispatch pulling、atomic traffic 和 combine reduce 的 streaming stores。
+- 调整 L2 swizzle、TMA store stage；Mega mHC 优化 norm partitioning、转换和 exp。
+- 补齐 async global proxy fence 与尾任务排空；mHC split barrier 移除对 `%gridid` 的依赖，处理 CUDA Graph replay 安全性。
+- Mega MoE 推理接口改为 `*_inference`，旧接口通过 compat 保留；`mega_mhc` 仅支持 Shifted mode。
+
+</details>
+
 ### DeepGEMM-Ascend：相似目标下的另一套实现
+
+CUDA 路径讲清了数据会经过哪些步骤；到了 Ascend，优化目标接近，但能融到何处、如何捕获图和何时同步需要按各自后端看。
+
+
+
+
+
+
+
+
+Ascend 的 **MQA logits** 读索引器的 Query 和历史 Key，算的是候选打分，输出可交给 DeepSelect 选 Top-K；它不等同于 FlashMLA 后续对 Value 做加权求和。此次优化的是打分路径的流水。MegaGate 的 batch-invariant deterministic mode、Mega mHC 的 NPU Graph replay 与 CUDA 的能力也应按各自接口核对。
+
+<details>
+<summary>DeepGEMM-Ascend：版本改动备查</summary>
 
 依据 [PR #35](https://github.com/deepseek-ai/DeepGEMM-Ascend/pull/35)：
 
@@ -145,17 +175,18 @@ $$
 - 增加实验性解码融合内核；优化大 EP、路由倾斜时的低延迟执行和 MQA logits pipeline。
 - 最低 CANN 要求升级至 9.3.0。
 
-Ascend 的 **MQA logits** 读索引器的 Query 和历史 Key，算的是候选打分，输出可交给 DeepSelect 选 Top-K；它不等同于 FlashMLA 后续对 Value 做加权求和。此次优化的是打分路径的流水。MegaGate 的 batch-invariant deterministic mode、Mega mHC 的 NPU Graph replay 与 CUDA 的能力也应按各自接口核对。
+</details>
 
 ### DeepEP：通信对象与执行模式扩展
 
-依据 [PR #841](https://github.com/deepseek-ai/DeepEP/pull/841)：
+回到发往另一张卡的 token：前面谈的是把几段工作排进一个融合入口，接着单看通信要负责什么。
 
-- EPBuffer resizing、FP32 combine 输出和更宽松的 hidden alignment。
-- 冗余专家映射生成及 scale-out 支持，synthetic TopK routing。
-- NVLink、RDMA、hybrid 的 bucket send_recv，CP ring_send_recv，reduce_scatter 的显式目标累加。
-- NVLink all_reduce 消除 register spills，copy-engine collectives 支持 CUDA Graph capture。
-- CUDA driver wrappers 迁移至 DeepJIT。
+
+
+
+
+
+
 
 核心问题是：通信缓冲区何时能变，映射如何影响专家负载，精度要求如何进入 combine，以及计算与通信怎样同步。
 
@@ -173,7 +204,37 @@ Dispatch 接收激活和路由信息，把 token 数据及元数据交给专家�
 
 `EPBuffer` 调整大小、冗余专家映射、合成路由分别影响缓冲容量、专家放置和测试输入；它们不是另一批融合算子。
 
+<details>
+<summary>DeepEP：版本改动备查</summary>
+
+依据 [PR #841](https://github.com/deepseek-ai/DeepEP/pull/841)：
+
+- EPBuffer resizing、FP32 combine 输出和更宽松的 hidden alignment。
+- 冗余专家映射生成及 scale-out 支持，synthetic TopK routing。
+- NVLink、RDMA、hybrid 的 bucket send_recv，CP ring_send_recv，reduce_scatter 的显式目标累加。
+- NVLink all_reduce 消除 register spills，copy-engine collectives 支持 CUDA Graph capture。
+- CUDA driver wrappers 迁移至 DeepJIT。
+
+</details>
+
 ### DeepEP-Ascend：通信底座、图执行与故障恢复
+
+同样的 dispatch 和 combine 到 Ascend 上，需要自己的建连、队列和故障恢复路径。
+
+
+
+
+
+
+
+这里“移除 HCCL runtime 依赖”有明确组件范围，不能直接扩写成整个系统完全不用 HCCL。
+
+#### Ascend 路径：同名原语，设备结论分开 {#deepep-ascend-dataflow}
+
+确定性 FP32 `all_reduce` 把完整归约结果给所有参与 rank；`reduce_scatter` 只给各自的结果分片；`all_gather` 拼齐现有分片但不求和。这次扩展了这些原语的通信域，为 AIV `all_gather` 增加 ACLGraph 捕获，并加入通用 `send_recv`、CP 环转发与备用缓冲接管。专家权重预取把参数送往需要副本的 rank；梯度归约则把副本的梯度贡献合回去。HCOMM、拓扑发现与故障恢复属于运行底座，不代表 CUDA 与 Ascend 的实现相同。
+
+<details>
+<summary>DeepEP-Ascend：版本改动备查</summary>
 
 依据 [PR #32](https://github.com/deepseek-ai/DeepEP-Ascend/pull/32)：
 
@@ -182,19 +243,16 @@ Dispatch 接收激活和路由信息，把 token 数据及元数据交给专家�
 - 扩展 bucket collectives、ACLGraph capture 和 stand-by buffer takeover。
 - 支持 EPBuffer resizing、FP32 combine、冗余专家相关映射、权重预取和梯度归约。
 
-这里“移除 HCCL runtime 依赖”有明确组件范围，不能直接扩写成整个系统完全不用 HCCL。
-
-#### Ascend 路径：同名原语，设备结论分开 {#deepep-ascend-dataflow}
-
-确定性 FP32 `all_reduce` 把完整归约结果给所有参与 rank；`reduce_scatter` 只给各自的结果分片；`all_gather` 拼齐现有分片但不求和。这次扩展了这些原语的通信域，为 AIV `all_gather` 增加 ACLGraph 捕获，并加入通用 `send_recv`、CP 环转发与备用缓冲接管。专家权重预取把参数送往需要副本的 rank；梯度归约则把副本的梯度贡献合回去。HCOMM、拓扑发现与故障恢复属于运行底座，不代表 CUDA 与 Ascend 的实现相同。
+</details>
 
 ### FlashMLA：一次需要单独展开的注意力融合
 
-依据 [PR #255](https://github.com/deepseek-ai/FlashMLA/pull/255)：
+沿另一个例子看：一个 Decode Query 拿到历史位置之后，真正的 KV 读取和输出量化怎样接上？
 
-- 为 Ascend 950 增加 norm + RoPE + attention + RoPE + cast 融合内核。
-- Ascend prefill 和 decoding 支持 `h_q = 128`。
-- 优化 Ascend sparse prefill/decoding，另有少量 NVIDIA 内核调整。
+
+
+
+
 
 `h_q = 128` 指 query heads 数量，不能写成 head dimension 为 128。重大融合主要属于这里明确标注的 Ascend 路径，也不能概括成 CUDA 注意力实现全部重写。
 
@@ -240,9 +298,20 @@ Dispatch 接收激活和路由信息，把 token 数据及元数据交给专家�
 
 [Python 接口](https://github.com/deepseek-ai/FlashMLA/blob/fd9baddd09827bf67344647b6d7645ed2ea60a26/flash_mla/fused_norm_rope_attn_rope_cast.py) · [参考实现](https://github.com/deepseek-ai/FlashMLA/blob/fd9baddd09827bf67344647b6d7645ed2ea60a26/tests/test-fused-norm-rope-attn-rope-cast.py#L103) · [Ascend 内核](https://github.com/deepseek-ai/FlashMLA/blob/fd9baddd09827bf67344647b6d7645ed2ea60a26/csrc/ascend_kernels/prefill/sparse/kernel_body.h#L1562)
 
+<details>
+<summary>FlashMLA：版本改动备查</summary>
+
+依据 [PR #255](https://github.com/deepseek-ai/FlashMLA/pull/255)：
+
+- 为 Ascend 950 增加 norm + RoPE + attention + RoPE + cast 融合内核。
+- Ascend prefill 和 decoding 支持 `h_q = 128`。
+- 优化 Ascend sparse prefill/decoding，另有少量 NVIDIA 内核调整。
+
+</details>
+
 ### DeepSelect：选择操作也值得单独看
 
-[PR #37](https://github.com/deepseek-ai/DeepSelect/pull/37) 为 Ascend 增加 FP32 Top-K。FP32 输入支持返回 int32 或 int64 索引，可按结果值降序排列；BF16 输入只支持 int32 索引，不支持按值排序。两种排序选项及返回值约束见[固定提交的接口说明](https://github.com/deepseek-ai/DeepSelect/blob/e90f113014a2/README.md)。性能仍需按输入宽度与 K 单独验证。
+FlashMLA 的输入已经带着选好的历史位置；往上游追一步，给定索引器打好的分数，谁来返回这些位置？[PR #37](https://github.com/deepseek-ai/DeepSelect/pull/37) 为 Ascend 增加 FP32 Top-K。FP32 输入支持返回 int32 或 int64 索引，可按结果值降序排列；BF16 输入只支持 int32 索引，不支持按值排序。两种排序选项及返回值约束见[固定提交的接口说明](https://github.com/deepseek-ai/DeepSelect/blob/e90f113014a2/README.md)。性能仍需按输入宽度与 K 单独验证。
 
 #### DeepSelect：Top-K 选的是现成分数 {#deepselect-topk}
 

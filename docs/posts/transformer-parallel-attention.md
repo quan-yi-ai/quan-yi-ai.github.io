@@ -97,7 +97,7 @@ tags: [hardware-communication, training]
 
 ### 六种并行下，每张卡存什么？
 
-下表只看所列策略本身带来的变化，SP 一行以 Megatron 的 TP+SP 为准。KV Cache 指推理时保存的缓存，激活、梯度和优化器状态主要看训练。均匀切分时的“约为几分之一”只适用于被切分的部分，不是整卡峰值显存的比例。
+两卡例子已经分清了按样本和按特征切分。把同样的判断扩到八卡：先确认一份模型由哪些卡合算，再看权重、激活和缓存有没有随这条轴一起切。下表只看所列策略本身带来的变化，SP 一行以 Megatron 的 TP+SP 为准。KV Cache 指推理时保存的缓存，激活、梯度和优化器状态主要看训练。均匀切分时的“约为几分之一”只适用于被切分的部分，不是整卡峰值显存的比例。
 
 <table align="center">
 <thead><tr><th scope="col">切分策略</th><th scope="col">每张卡持有的状态</th></tr></thead>
@@ -664,7 +664,7 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 
 ## 扩展：Attention Kernel 与 KV Cache 管理
 
-以下内容与并行设计相关，但属于<strong>不同抽象层</strong>：FlashAttention 主要关注单 GPU Attention 的 IO / Kernel 执行，PagedAttention 关注推理 KV Cache 的逻辑块映射，LMCache / Mooncake / HiCache 关注缓存的层次与跨系统迁移。它们可以和 TP / CP 等并行策略同时存在，不应混作并行度的独立轴。
+前面用一份 64 MiB 的激活说明跨卡归约；这不等于 Attention 的所有访存。回到同一批 token，单卡可能先把打分与归一化放进片上完成（FlashAttention），随后还要决定历史 KV 在 HBM 中怎么分配（PagedAttention），以及未留在本地的前缀怎样找回来（分层缓存）。这些优化和 TP / CP 可以同时使用，并不修改前文的并行坐标。
 
 ### FlashAttention v1–v4 演进
 
@@ -680,32 +680,32 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 <tbody>
 <tr>
 <td>FA1</td>
-<td>IO 分块与在线归一化，降低 HBM 流量。</td>
+<td>分块加载 Q、K、V，用 Online Softmax 在片上累积，避免把整张注意力矩阵写回 HBM。</td>
 </tr>
 <tr>
 <td>FA2</td>
-<td>改善线程块和 warp 的工作分配，减少非矩阵乘操作。</td>
+<td>增加沿序列维的并行度，调整线程块内的 warp 分工，减少非矩阵乘操作和共享内存通信。</td>
 </tr>
 <tr>
 <td>FA3</td>
-<td>面向 Hopper，利用 TMA 和 Tensor Core 异步流水，支持 FP8 路径。</td>
+<td>面向 Hopper，利用 TMA 和 Tensor Core，把搬运、矩阵乘、Softmax 组织成异步流水，结合 warp specialization 并支持 FP8 路径。</td>
 </tr>
 <tr>
 <td>FA4</td>
-<td>面向 Blackwell，联合设计算法和流水，使用指数近似等手段缓解计算单元增长不均衡。</td>
+<td>面向 Blackwell，使用更大的 tile、异步 MMA、指数近似与重缩放优化，并用 Tensor Memory 和双 CTA MMA 降低反向共享内存流量与原子累加。</td>
 </tr>
 </tbody>
 </table>
 
-<strong>各版本的变化可归纳为：</strong>
 
-<strong>v1 · 减少显存读写。</strong> 分块加载 Q、K、V，用 Online Softmax 在片上累积结果，避免把整张注意力矩阵写回 HBM。
 
-<strong>v2 · 改善并行和线程分工。</strong> 增加沿序列维的并行度，调整线程块内的 warp 分工，减少非矩阵乘操作和共享内存通信。
 
-<strong>v3 · 面向 Hopper 的异步流水。</strong> 将数据搬运、矩阵乘与 Softmax 交错执行，结合 warp specialization，并提供 FP8 路径。
 
-<strong>v4 · 面向 Blackwell 的流水与归约。</strong> 使用更大的 tile 和异步 MMA，减少指数计算与重缩放开销，并用 Tensor Memory 和双 CTA MMA 降低反向共享内存流量和原子累加开销。
+
+
+
+
+
 
 ### MHA、GQA、MQA、MLA 如何影响并行布局与 KV 体积
 
@@ -730,6 +730,7 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 
 ### LMCache、Mooncake 与 HiCache：缓存管理的不同层次
 
+假设同一份长前缀下次还会用到，但它已经挪出当前 GPU 的 HBM。块表只说明在当前引擎如何定位一块数据；要找回前缀，还得确定谁管理别处的副本。下面三种做法区别就在于这个边界。
 <div class="asb-table-kicker">KV Cache 相关系统对比</div>
 
 <table align="center">
@@ -763,11 +764,11 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 </tbody>
 </table>
 
-<strong>LMCache：引擎外置的 KV Cache 管理层。</strong> 它关注 KV Cache 跨请求的复用、卸载和跨存储层迁移。常见层级包括 GPU HBM（活跃工作集）、CPU DRAM（热缓存）、本地 SSD / NVMe，以及远端存储。前缀复用、缓存卸载和 Prefill/Decode 间的传输是相关但不同的使用方式。
+如果希望把缓存复用和卸载交给一个外置层，LMCache 关注的是 KV Cache 跨请求的复用、卸载和跨存储层迁移。常见层级包括 GPU HBM（活跃工作集）、CPU DRAM（热缓存）、本地 SSD / NVMe，以及远端存储。前缀复用、缓存卸载和 Prefill/Decode 间的传输是相关但不同的使用方式。
 
-<strong>Mooncake：面向 Prefill/Decode 分离的分布式 KV Cache 架构。</strong> 它利用集群的 CPU 内存、存储设备与网络资源，跨 Prefill 和 Decode 阶段传输、管理 KV Cache，从系统级减少重复计算和资源闲置。
+如果 Prefill 和 Decode 分在不同机器，前缀还要跨服务节点交接。Mooncake 利用集群的 CPU 内存、存储设备与网络资源，跨 Prefill 和 Decode 阶段传输、管理 KV Cache，从系统级减少重复计算和资源闲置。
 
-<strong>HiCache：推理引擎内的分层缓存机制。</strong> 可以按 GPU HBM、CPU 主机内存和外部 / 分布式存储的层级理解。它与 PagedAttention 不是互斥方案：前者关注缓存层次与迁移，后者关注 KV 的逻辑块和物理块映射。
+如果希望就在 SGLang 内按层管理前缀，HiCache 可以按 GPU HBM、CPU 主机内存和外部 / 分布式存储的层级理解。它与 PagedAttention 不是互斥方案：前者关注缓存层次与迁移，后者关注 KV 的逻辑块和物理块映射。
 
 ## 参考资料与进一步阅读
 

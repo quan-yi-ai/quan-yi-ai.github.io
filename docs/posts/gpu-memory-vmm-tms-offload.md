@@ -198,6 +198,7 @@ DeepEP/HybridEP Dispatcher 缓存中的 token_probs、dispatched_probs 等 Tenso
 
 ### Actor、策略选择与调用链
 
+前面已经知道一个参数的值怎么备份到 CPU，也知道优化器状态该由谁保存。剩下的是 Actor 什么时候调用这些动作，以及同一个 Sleep/Wake 入口如何选中 TMS 或 Selective 路径。
 ```python
 # relax/backends/megatron/actor.py
 self._train_state_offloader = MegatronTrainStateOffloader(
