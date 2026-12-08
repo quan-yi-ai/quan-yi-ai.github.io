@@ -27,7 +27,7 @@ tags: [training]
 </figure>
 </div>
 
-TransferQueue 的基础架构、样本就绪状态与存储后端机制见 [《TransferQueue：RL 训推分离中的样本读写》](./transferqueue.md)。
+这个 Rust 后端已进入 [v0.2.0 正式版](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)。Python / Ray 仍负责外围编排，预构建 Linux wheel（x86_64、aarch64）自带 Rust 扩展，不用装 Rust 工具链；但 **Python 仍是库默认后端**。要切换可用 `tq.init({"controller": {"backend": "rust"}})` 或 `TQ_CONTROLLER_BACKEND=rust`。本版 Rust 使用内置 FIFO，依赖自定义 Sampler 时应先确认兼容性。控制面非阻塞、MessagePack 的升级影响及样本数据怎么交付，见[《TransferQueue：RL 训推分离中的样本读写》](./transferqueue.md)。
 
 ## 一　TransferQueue 的控制面与数据面
 
@@ -98,7 +98,7 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 </figure>
 </div>
 
-还要区分 RFC 的并发设计和实际合入的实现。RFC 提议用多个 worker 并行编解码；但 [PR #223 合入的代码](https://github.com/Ascend/TransferQueue/blob/72f9672232c6/crates/controller/src/engine.rs#L40-L55) 启动的是一个应用层 ZMQ 请求线程。截至 2026 年 12 月 8 日，[主线的请求循环](https://github.com/Ascend/TransferQueue/blob/02e38ecbfa555e4c35ff71745c1afc4bc517df34/crates/controller/src/transport.rs#L143-L253) 仍在这个线程里逐个处理和编码回复，Controller 状态由互斥锁保护。ZMQ 的 I/O 线程不等于多个 Controller 请求线程。**移出 Python 热路径，不等于多个 RPC 在多核上同时处理。**
+还要区分 RFC 的并发设计和实际合入的实现。RFC 提议用多个 worker 并行编解码；但 [PR #223 合入的代码](https://github.com/Ascend/TransferQueue/blob/72f9672232c6/crates/controller/src/engine.rs#L40-L55) 启动的是一个应用层 ZMQ 请求线程。[v0.2.0 的请求循环](https://github.com/Ascend/TransferQueue/blob/v0.2.0/crates/controller/src/transport.rs#L130-L176) 仍在这个线程里逐个处理和编码回复，Controller 状态由互斥锁保护。ZMQ 的 I/O 线程不等于多个 Controller 请求线程。**移出 Python 热路径，不等于多个 RPC 在多核上同时处理。**
 
 下一节测的是原生请求循环、状态表示和编解码一起改动后的结果，不能把收益全归因于 Rust，更不能归因于 RFC 提议的并行 worker 池。
 
@@ -118,7 +118,7 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 该测试使用 Xeon 6986P-C，将 Controller 固定到 4 个物理核，8 个负载进程放在同一 NUMA 节点的另外 8 个核上；活跃样本为 4,096、字段为 16、Batch Size 为 32，预热 10 秒后测量 30 秒。
 
-这些数字来自该 PR 的性能报告，<strong>不是独立复测，也不是端到端 RL 训练加速比</strong>。测试还限定了机器、CPU 亲和性、ZMQ 请求类型、连接数、索引布局与延迟测量方式。
+[v0.2.0 发布说明](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0) 沿用了这组数。最高 **421.6×** 对应上表的 **128 连接、稀疏索引**，并不是 1,024 并发的那一行。1,024 连接看的是另一组指标：Rust 的 RPC P99 在稠密、稀疏负载下分别为 **18.6 ms、17.9 ms**，即 99% 的请求端到端 RPC 延迟不超过各自的门槛。这些都来自单 Controller 压测，**不是独立复测，不包括搬 Tensor，也不等于万卡端到端训练加速**。
 
 稀疏索引场景的吞吐差异更为明显。根据实现说明，Python 路径的某些扫描成本依赖索引跨度，而 Rust 的 Dense Row 与 Bitset 设计更接近按活跃分区规模处理。因而这里比较的不只是语言性能，也包括<strong>算法和状态结构的复杂度差异</strong>。
 
@@ -126,7 +126,7 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 后来合入的 [PR #245](https://github.com/Ascend/TransferQueue/pull/245) 让 Python 查询直接取所需的行和列，避免先复制大范围状态。该 PR 的本地 ZMQ 测试里，64 条高索引样本的生产状态查询从 **2.110 ms 降到 0.381 ms**；4,096 行的稠密查询则几乎没变。[PR #246](https://github.com/Ascend/TransferQueue/pull/246) 又移除了消费标记时重复的索引构造，并减少 `BatchMeta` 打包时的临时对象。
 
-这两项都没换语言。它们不能和上面的 34.3×、421.6× 直接相除：请求类型、负载和计时口径都不同。**旧表说明的是一版 Python 到一版 Rust 实现的整体收益，不能当成今天的差距。** 截至 2026 年 12 月 8 日，项目的[库默认配置](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml)仍是 Python；[跨节点压测脚本](https://github.com/Ascend/TransferQueue/pull/251)可选择后端，并默认选 Rust。压测脚本的默认值不是库的默认值。
+这两项都没换语言。它们不能和上面的 34.3×、421.6× 直接相除：请求类型、负载和计时口径都不同。**发布表列的是那一组旧基线与 Rust 实现的整体差距，不能当作升级后的 Python 对 Rust 的新对照。** [v0.2.0 库默认配置](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml)仍是 Python；[跨节点压测脚本](https://github.com/Ascend/TransferQueue/pull/251)可选择后端，并默认选 Rust。压测脚本的默认值不是库的默认值。
 
 ## 五　Python、C++ 与 Rust 的系统选型
 
@@ -183,7 +183,7 @@ RFC 中恰好有人提出「一个 Partition 配一个 Python 进程」。[作�
 
 例如 GET 时，若接收方已经知道 Tensor 的布局并预先分配最终输出 Buffer，支持 Direct Placement 的后端可能直接填充指定 Span；但前提是要正确处理 <strong>dtype / shape 校验、内存所有权、Buffer 生命周期、异步完成和失败后的重试</strong>。接口不清晰，低层通信再快也可能造成数据覆盖或过早释放。
 
-PR #214 合入时引入抽象并适配既有 ZMQ 路径；<strong>不能把它当作 UCX、NIXL 或 RDMA 已经全部完成集成</strong>。其报告的双机测试重点是验证抽象引入后没有明显性能退化，而非宣称新的传输协议已经获得加速收益。
+PR #214 引入的抽象已随 v0.2.0 交付，SimpleStorage 默认仍走 ZMQ；**UCX、NIXL 或 RDMA 在这里是后续可接入的方向，不是本版随包交付的 SimpleStorage 传输后端。** 本版已发布的 RDMA BufferPool 优化对应 MooncakeStore，不能把那组吞吐提升归到 `PayloadTransfer` 或 Rust Controller 上。
 
 ## 七　总结：控制面与数据面的架构取舍
 
