@@ -3,7 +3,7 @@
     "checked": true,
     "http_status": 200,
     "page_kind": "vitepress",
-    "has_home_hero": true,
+    "has_home_hero": false,
     "article_http_status": 200,
     "article_original_title": true,
     "article_reading_layout": true,
@@ -103,8 +103,8 @@
     },
     "migrated_articles_all_ok": true
   },
-  "run_id": "47973930799",
-  "source_sha": "36487f0c3b480400a3745af1e9a885b464162f3a",
+  "run_id": "47996580141",
+  "source_sha": "8536b94ae25312e6f689e296c77edadff3954734",
   "build": "success",
   "deploy": "success",
   "result": "success"
