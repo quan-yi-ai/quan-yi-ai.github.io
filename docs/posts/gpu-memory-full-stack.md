@@ -20,15 +20,11 @@ tags: [inference, training]
 
 删掉一个 CUDA Tensor，为什么 `nvidia-smi` 的显存占用没降？可能还有另一个 Tensor 引用同一份 Storage，也可能是 PyTorch 已把这块内存收回缓存池，但没归还给驱动。这两种情况看起来一样，处理办法却不同。
 
-RL 训推共卡把问题再往前推一步：**能不能保留一个仍在使用的 Tensor 的虚拟地址，同时暂时把背后的物理显存让给训练？** 这正是 CUDA VMM 和 TMS 要解决的问题。地址能保留，数据却不一定会保留；这个区别决定了推理恢复时，哪些内容要拷回、哪些要重写或重建。
+RL 共卡里有个更难的问题：**Rollout 刚做完，Actor 要用同一批 GPU 训练。能不能把推理显存借出去，训练完再让推理接着跑？** 以本文的 verl + SGLang 配置为例（启用 `free_cache_engine`，`sleep_level=2`）：结束本轮采样，让出推理权重和 KV Cache 的显存；Actor 更新策略；然后先恢复 rollout 的权重存储并写入新权重，再恢复 KV Cache，重启生成。省的是两套资源同时驻留的显存，不是跳过训练或权重同步。
 
 <div id="零、核心结论" aria-hidden="true"></div>
 
-- **删引用**：`del tensor` 只删除一个 Python 引用；另一个 Tensor 还在引用同一份 Storage，就不能释放。
-- **清空闲缓存**：`torch.cuda.empty_cache()` 只归还分配器里可释放的空闲部分，不碰活跃 Tensor。
-- **暂停映射**：`torch_memory_saver.pause()` 可以解除受管分配的物理映射，保留虚拟地址；旧数据是否保留取决于备份策略。
-
-下文从 PyTorch 分配器讲到 CUDA VMM，再看 SGLang、vLLM 如何管理权重和 KV Cache，最后沿一轮 RL 训练看显存怎么交接。训练侧选择保存哪些参数、优化器状态和梯度，属于[训练状态卸载专题](./gpu-memory-vmm-tms-offload.md)。
+这次交接里最容易误会的是「恢复」：**恢复一块显存，和恢复里头的数据，是两回事。** CUDA VMM 允许保留虚拟地址，换一批物理页再映射回来；新策略的权重仍要写进去，已经失效的旧 KV 也不能拿来接着用。训练侧哪些状态必须原样取回，则见[训练状态卸载专题](./gpu-memory-vmm-tms-offload.md)。
 
 <div id="一、整体调用链" aria-hidden="true"></div>
 
@@ -47,7 +43,7 @@ RL 训推共卡把问题再往前推一步：**能不能保留一个仍在使用
 
 ## 二、PyTorch 怎样分配和回收显存
 
-先看 PyTorch 的原生缓存分配器（Caching Allocator）。本节用默认的 CUDA 分配路径举例，`cudaMallocAsync` 等后端不一定有相同的计数和回收行为。
+先尝试最简单的办法：如果只调用 `empty_cache()`，训练 Actor 能拿到刚才 Rollout 用的那块显存吗？只有它已经是分配器可归还的空闲块才行；权重或缓存还被 Tensor 持有时，这条路行不通。下面用 PyTorch 的原生 Caching Allocator 看清这条界线；`cudaMallocAsync` 等后端的计数和回收行为可能不同。
 
 ### 2.0 从一个 Tensor 开始
 
@@ -190,7 +186,7 @@ torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到�
 
 ## 三、torch_memory_saver 怎样保留地址并归还显存
 
-缓存分配器能回收空闲块，但前述交接要求暂时让出仍绑定着 Tensor 的显存，还不能丢掉 Graph 引用的地址。TMS 用 CUDA VMM 解除并恢复这些映射。
+回到那块 rollout 权重的存储。训练时希望让出物理显存，但如果推理 CUDA Graph 已经捕获过这块缓冲的地址，就不能任由重新分配换一个地址。TMS 管的是这一层：暂停时解除受管分配的映射，恢复时再把物理页映射到原虚拟地址。它不决定下一轮应该用哪一版权重。
 
 <div id="_3-0-为什么采用-cuda-vmm-而非-del-重新-alloc" aria-hidden="true"></div>
 
@@ -427,9 +423,7 @@ TMS 是第三方库，CUDA VMM 才是 NVIDIA 提供的底层接口。`LD_PRELOAD
 
 ## 四、推理框架如何使用它（SGLang / vLLM）
 
-现在分配器已经能暂停映射，但还不知道哪块显存是本轮用过的 KV，哪块将接收训练后的权重。SGLang 和 vLLM 都把这个区别交给引擎处理：
-SGLang 通过 `release/resume_memory_occupation` 管理交接，vLLM 用 `sleep/wake_up`。
-两条路径底层都用 CUDA VMM；区别在于怎样标记分配以及怎样备份和恢复，不能把一边的策略直接套到另一边。
+同样是恢复映射，权重区接下来要等新参数写入，KV 区则要为下一轮请求重新准备。分配器不知道哪块是哪块，引擎在分配时就得区分它们。开头的 SGLang 路径用 `release/resume_memory_occupation` 把标签传给 TMS；vLLM 用 `sleep/wake_up` 走自己的分配器。底层都用 CUDA VMM，但标记、备份和恢复策略不能互套。
 
 ### 4.0 两条路线概览
 
@@ -501,7 +495,7 @@ def wake_up(self, tags=None):                        # 相当于 resume
 
 ## 五、RL 训练框架的编排（slime / verl）
 
-推理引擎知道怎样释放，但什么时候停采样、什么时候恢复，需要训练框架在一轮迭代的边界决定。以同一批 GPU 从 rollout 交回训练为例，slime 和 verl 的调用点各有不同，但都要等前一阶段的使用结束。
+SGLang 知道 `weights` 和 `kv_cache` 是哪两组分配，却不知道 Actor 的更新什么时候结束。verl 把停采样和释放放在本轮采样收尾，把权重同步和恢复生成放在训练更新之后。下面先看两边为何争用显存，再对照 slime、verl 如何在迭代里接管这几个动作。
 
 ### 5.0 为什么 RL 需要 pause/resume：colocate 共享 GPU
 
@@ -595,7 +589,7 @@ TMS 提供受管分配的暂停能力，Selective Offload 则在训练层选择�
 
 ## 六、端到端：一次 release / resume 走完全程
 
-以 verl + SGLang、`sleep_level=2` 为例，假设启用 `free_cache_engine`，由对应 TP 组 leader 发起释放。训练开始前停止采样并释放显存；训练结束后先恢复权重区、写入新权重，再恢复 KV Cache 区。下面分别追踪两条调用链。
+现在把开头的交接落到调用栈。以 verl + SGLang 为例，启用 `free_cache_engine` 且 `sleep_level=2`，由对应 TP 组 leader 发起释放。图里「恢复权重」实际上有两步：先把 rollout 权重区映射回来，再把 Actor 刚更新的参数写进去。第一步结束时，下一轮 rollout 还不能启动。
 
 释放（训练开始前）：
 ```text

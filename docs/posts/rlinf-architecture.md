@@ -21,7 +21,7 @@ tags: [training, agentic]
 
 ## 一、RLinf 的分层模型
 
-沿这条 Search-R1 轨迹看组件分工：Runner 推进任务生命周期，WorkerGroup 启动并管理一组 Worker，ComponentPlacement 决定它们在哪些设备上运行。轨迹经 Channel 交给下游，训练端与推理端的模型状态衔接由 Hybrid Engine 等后端组件支持。
+搜索开始前，ComponentPlacement 先决定 Actor 和 Rollout 分别在哪组 GPU 上跑，WorkerGroup 再把进程拉起来。运行起来后，Runner 推进训练循环，轨迹则经 Channel 交给训练侧。要查某个阶段为什么一直没跑，先分清是进程没有启动、这一批没就绪，还是样本没有交过去。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
@@ -109,7 +109,7 @@ RLinf 的 `Channel` 提供数据写入、读取和路由等机制，通过 Key �
 
 <strong>重要的是，Channel 解耦了进程通信，但并没有消除数据契约。</strong> Rollout 产生的 trajectory、token masks、logprobs、reward、group mapping 必须与 Actor / 算法实现的输入 Schema 一致，否则即使通信成功也可能得到错误的 Loss。
 
-Channel 也不等于一个完整的模型权重同步系统；模型参数由 Hybrid Engine / Weight Syncer 的对应路径处理。
+在[文档所示的异步 Search-R1 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#how-it-fits-together)里，Buffer Worker 通过 `dataloader_channel` 向 Agent Loop 派发 prompt，组完成后再经 `agent_output_channel` 收回结果。假如 Actor 需要两组，最早完成的 A、B 已经到齐，它就能先用这两组更新，不必等仍在搜索的 C。启用 Session Server 时，Buffer Worker 收到的是组元数据；训练侧 Actor 另外拉取实际轨迹。
 
 ## 四、同一套分布式底座如何支撑三类任务？
 
@@ -135,7 +135,7 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 ## 五、Hybrid Engine：训练与推理如何交换参数？
 
-训练引擎和推理引擎并不一定使用相同的并行拓扑。例如 Megatron 的 TP/PP/EP 分片与 SGLang/vLLM 的推理布局可能不同；即使参数数值相同，<strong>参数名、张量形状、Shard 和目标 Rank 的映射关系</strong>仍需要明确。
+继续跟那条还没结束的轨迹：Actor 用 A、B 做完更新，要把新权重发给 Rollout。刚才经过 Channel 的是样本，现在要交接的是模型参数。即使两边运行同一个模型，如果训练和推理的并行布局不同，也得对齐参数名、形状、分片和目标 rank。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
@@ -144,9 +144,9 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 </figure>
 </div>
 
-典型问题包括：训练侧的 Shard 如何聚合或分桶；Rollout 侧采用何种 TP/PP；更新期间旧模型是否仍在生成；何时允许下一批 Rollout 使用新策略；以及共置部署时是否需要 Offload / Onload。
+新权重传过去，那条在途请求怎么接着生成？在[异步分卡的 SGLang server 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#weight-sync-during-generation)中，默认的 `retract` 把在途请求退回队列：保留已生成 token，清掉旧权重下的 KV；更新完成后，用新权重重新 prefill 保留下来的前缀。旧 token 仍是旧策略采出来的，重算 KV 不会改写当时的行为 logprob。
 
-因此，权重同步既是数据传输问题，也是模型版本和执行调度问题。不能只根据“传输结束”就推断整个 Rollout 侧已经切换为新模型。
+该路径也可以用别的暂停方式：`in_place` 保留旧 KV 并用新权重接着生成；`drain` 等在途请求结束再更新。两者分别付出缓存一致性与等待时间的取舍。这里说的是这条 SGLang 路径，不代表其他后端或共卡配置也这样做。
 
 ## 六、阅读和扩展 RLinf 的建议路径
 
@@ -163,9 +163,7 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 ## 七、总结：RLinf 的真正系统边界
 
-RLinf 的核心不是用 Ray 将训练脚本远程执行，而是定义了 <strong>任务级 Runner、计算级 WorkerGroup、数据级 Channel，以及训练/推理后端适配</strong>。它们结合起来才能表达 Reasoning、Agentic Search 与 Embodied RL 等不同运行形态。
-
-读源码时可以用四个问题检查职责划分：<strong>谁拥有生命周期？谁放置资源？谁拥有 Trajectory 数据？谁决定参数版本何时生效？</strong> 它们对应不同的潜在性能和一致性瓶颈。
+回到 A、B、C：C 还在等搜索时，Actor 可以先用已经完整的 A、B。C 完成以后还要过样本准入；如果它正在生成时撞上换权重，旧 KV 怎么处理，要看推理端的暂停方式。排障先判断在等的是组就绪、样本交付还是 Rollout 恢复，三种等待不能靠调同一个参数来解决。
 
 ## 参考源码
 

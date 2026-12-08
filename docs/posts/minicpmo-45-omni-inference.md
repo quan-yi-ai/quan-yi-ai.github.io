@@ -106,14 +106,9 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 ## 三、Scheduler、Executor、Worker、Model Runner 各自负责什么？
 
-Chunk 到达 Code2Wav 后，也不会立刻自己在设备上执行。Scheduler 先确定这一轮是否处理它；Executor 把计划交给对应 Worker，Worker 再通过 Model Runner 准备输入和执行模型。沿这一轮看，各角色的分工是：
+Talker 把第一段 Codec Chunk 交过来，Code2Wav 还不一定马上开始算。Scheduler 要先把它选进这一轮，Executor 把执行计划交给该阶段对应的 Worker；在设备进程里，Model Runner 才准备输入、跑 CFM 和声码器。这段时间里可能有两种完全不同的等待：Chunk 排着队没被选中，或者已经上设备、波形还没算完。查首包就从这两个位置分开计时。
 
-- <strong>Scheduler</strong>：管理一个阶段内部或框架层面的请求推进，决定哪些请求在当前计算批次中执行。
-- <strong>Executor</strong>：将需要运行的模型计算分派给对应 Worker，协调执行资源。
-- <strong>Worker</strong>：表示特定设备与分布式环境上的执行实例，管理与设备相关的上下文。
-- <strong>Model Runner</strong>：准备模型输入，执行 Forward / Decode，并处理与计算图、设备 Kernel、缓存有关的逻辑。
-
-这些名字是<strong>运行时角色</strong>，不是模型的固定三阶段。Thinker、Talker 和 Code2Wav 可能各有不同的计算与状态需求，因此“有三个 Stage”不等于“有三个 GPU”或“有三套完全相同的 Scheduler”。
+这些是运行时角色，和模型的三个阶段不是一一对应。三个 Stage 不等于三张卡，也不等于三套完全相同的 Scheduler。
 
 ### 为什么跨 Stage 路由不能只是直接传 Tensor？
 
@@ -194,15 +189,13 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 
 ## 六、Ascend NPU 平台需要单独验证的边界
 
-前面提到，Code2Wav 在公开 Recipe 中只捕获部分 CFM 计算。到了 Ascend，验证应从这条具体路径开始，而不是假定换个设备就能得到同样的图捕获和交接效果。在 Ascend 上运行多 Stage 管线时，至少要明确设备支持、NPU Attention Backend、Torch NPU 算子兼容、模型分片与 Graph 执行模式。CPU → NPU 的输入搬运、Stage 间共享内存、异步事件同步和混合精度也可能导致与 CUDA 不同的性能表现。
+把第一段 Chunk 送进 Code2Wav 时，哪些工作值得捕获成图？公开 Recipe 只捕获形状可匹配、运算确定的 CFM DiT 估计器；声码器里的随机相位生成和请求状态管理仍走 eager。看 trace 时，先确认慢的是图内的重复计算、图外的工作，还是等待上游交付，不能把它们都归成「NPUGraph 没生效」。
 
-特别是 <strong>NPUGraph 的 Capture / Replay 地址与形状要求</strong>，不能只把 CUDA 上的执行路径逐字迁移为 NPU 行为。每个 Stage 可以有不同的可捕获范围；当 Python 请求状态、随机过程或动态 Buffer 生命周期不满足要求时，相应部分需要保留 Eager 执行。
+换到 Ascend 部署，拿同一类 Chunk 验证 Capture / Replay 所需的地址和形状是否稳定；再换一个真实会遇到的 Chunk 长度，确认不匹配时能正确回退。跨 Stage 的同步、设备拷贝和后端算子要分别核对，不能把 CUDA 上的测量直接当成 NPU 的结论。
 
 ## 七、总结：将模型结构与部署配置分离
 
-MiniCPM-o 4.5 不是一条普通 LLM 的连续 Decode：Thinker、Talker 与 Code2Wav 有不同的输入、输出、状态和性能瓶颈。真正的系统设计必须同时明确<strong>模型阶段边界</strong>、<strong>运行时 Worker/Executor 边界</strong>以及<strong>硬件平台边界</strong>。
-
-无论使用单 GPU 共置还是多 GPU 分离，都应该保持跨阶段的请求关联、正确的缓冲区与同步语义，并分别测量首音频延迟与完整请求吞吐。
+回到第一段声音：如果 Talker 还没凑够 Chunk，就查生成与分块；如果 Chunk 已交到 Code2Wav，先分清它在队列里，还是已经开始做波形合成。把这些时间点用同一个请求 ID 对齐，再分别报首包和整段吞吐。否则即使整体数字变好了，也说不出是哪段少等了。
 
 ## 参考资料
 

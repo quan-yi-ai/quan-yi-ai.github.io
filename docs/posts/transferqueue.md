@@ -25,6 +25,18 @@ Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更
 
 当这些计算任务跑在不同的 Worker 上，训练端面临两个先后相接的问题：这一组是否可用？可用后，从哪里取 Tensor？分开回答，就能在缺分时只查状态，在样本齐了以后才传数据。这套分工和训练、推理是否共卡是两个问题；分卡让计算资源可以各自调配，也多了跨设备传输和参数同步要考虑。
 
+### 一次 GRPO 更新：同一道题的四条回答怎么走？
+
+假设当前策略版本是 v17，一道图文题采四条回答。下面是教学例子，字段名与角色怎么划分要看具体训练框架，不代表所有 GRPO 部署都一样。
+
+1. **准备输入。** 主控把 Prompt 放进本轮数据流。这四条轨迹可共用一份图像特征：若使用 SimpleStorage 的 `kv_link`，先把特征存入公共分区，再由四个样本链接引用；回答、奖励各存各的。这不是推理引擎的 KV Cache，也不是四条轨迹共享一份生成结果。
+2. **Rollout 出样本。** 推理 Worker 用 v17 生成 A、B、C、D，回写 Response，并记录生成时的策略版本。训练需要的 token 概率按框架方案记录或补算；若配置还需要参考策略的 Logprobs，就由相应的计算角色另行产出。TransferQueue 只记录字段就绪和交付字段，不计算这些概率。
+3. **Reward 打分并凑齐一组。** A 最早完成，Reward 只需要读到 A 的回答和评估输入，就能先写分数；不用等 D。可 GRPO 要用同一 Prompt 下回答的相对表现算优势，因此在这个例子里，D 的分数未出，训练端还不能把 A 当作可独立开训的一整组。**单条可以打分，和整组可以训练，是两个不同的就绪条件。** 组大小和策略版本的准入由训练框架/采样策略决定。
+4. **Trainer 取数、更新参数。** D 的分数还没写好，而这个示例只有这一组可供选择，`GET_META` 就返回空 `BatchMeta`，客户端稍后再查。D 补齐后，Controller 返回选中的索引和字段描述；Trainer 拿着这些索引去存储端取 Tensor。元数据用 MessagePack 编码，Tensor 是另一次读取。拿到一组有效样本后，训练侧依配置计算优势、执行前后向并更新 Actor，训练批次还可以再拆成 Microbatch。若只需部分图像帧，可让 SimpleStorage 的 GET Parser 在存储侧先切片；字节走哪条网络路径由存储后端决定。
+5. **同步权重，开始下一轮。** Trainer 得到 v18，训练框架把新权重同步给 Rollout。若前后两轮重叠，v17 的未完成轨迹能不能用于后续更新，是框架的版本与算法约束，不是 TransferQueue 看见字段都齐了就能决定的事。
+
+如果 Trainer 卡住，先问它现在拿到了什么。连索引都没拿到，查 D 有没有打完分、Controller 有没有选出整组；索引已经返回，再查 Tensor 从存储到训练侧走了多久。如果训练已经结束、只等 v18 生效，问题在权重同步，跟样本队列没关系。更完整的算法与框架角色见[大模型 RL 后训练框架](./rl-posttraining-frameworks.md)；对照实现时可看 [TransferQueue 训练流程示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/recipe/simple_use_case/single_controller_demo.py) 与 [verl 的 TransferQueue 文档](https://github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md)。
+
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段"><img width="720" height="458" src="../public/diagrams/tq-figure-1.svg" alt="Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段" loading="lazy" /></button></div>
@@ -43,7 +55,7 @@ Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更
 
 ## 二、TransferQueue 的控制面与数据面
 
-TransferQueue 将<strong>控制面</strong>与<strong>数据面</strong>分离。控制面由 Controller 跟踪分区、样本索引、各字段的生产/消费状态与 Batch 选择；数据面由 StorageManager 与 StorageUnit 承载字段的存储、读取和传输。Ray 可以承担进程启动、发现等基础设施职责，但频繁的数据读写不等于每次都经过 Ray 对象传输。
+D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字段状态。Trainer 先问 Controller 能不能选出这一组，再通过 StorageManager 找到实际数据。第一步是<strong>控制面</strong>，第二步是<strong>数据面</strong>；Ray 可以启动、发现这些进程，但不等于每次读样本都通过 Ray 对象传输。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 660px">
@@ -148,17 +160,7 @@ if meta.size:
 </figure>
 </div>
 
-### 一次 GRPO 更新：同一道题的四条回答怎么走？
-
-假设当前策略版本是 v17，一道图文题采四条回答。下面是教学例子，字段名与角色怎么划分要看具体训练框架，不代表所有 GRPO 部署都一样。
-
-1. **准备输入。** 主控把 Prompt 放进本轮数据流。这四条轨迹可共用一份图像特征：若使用 SimpleStorage 的 `kv_link`，先把特征存入公共分区，再由四个样本链接引用；回答、奖励各存各的。这不是推理引擎的 KV Cache，也不是四条轨迹共享一份生成结果。
-2. **Rollout 出样本。** 推理 Worker 用 v17 生成 A、B、C、D，回写 Response，并记录生成时的策略版本。训练需要的 token 概率按框架方案记录或补算；若配置还需要参考策略的 Logprobs，就由相应的计算角色另行产出。TransferQueue 只记录字段就绪和交付字段，不计算这些概率。
-3. **Reward 打分并凑齐一组。** A 最早完成，Reward 只需要读到 A 的回答和评估输入，就能先写分数；不用等 D。可 GRPO 要用同一 Prompt 下回答的相对表现算优势，因此在这个例子里，D 的分数未出，训练端还不能把 A 当作可独立开训的一整组。**单条可以打分，和整组可以训练，是两个不同的就绪条件。** 组大小和策略版本的准入由训练框架/采样策略决定。
-4. **Trainer 取数、更新参数。** 框架确认能取的数据后，先用 `GET_META` 拿索引和字段描述，再取真正的 Tensor。没数据时 v0.2.0 返回空 `BatchMeta`，由客户端继续等；控制面用 MessagePack 编码元数据，**没有用它搬整批 Tensor**。拿到一组有效样本后，训练侧依配置计算优势、执行前后向并更新 Actor，训练批次还可以再拆成 Microbatch。若只需部分图像帧，可让 SimpleStorage 的 GET Parser 在存储侧先切片；字节走哪条网络路径由存储后端决定。
-5. **同步权重，开始下一轮。** Trainer 得到 v18，训练框架把新权重同步给 Rollout。若前后两轮重叠，v17 的未完成轨迹能不能用于后续更新，是框架的版本与算法约束，不是 TransferQueue 看见字段都齐了就能决定的事。
-
-这就能判断慢在哪里：还差 D 的奖励，要看 Rollout/Reward 的长尾；组已凑齐但拿索引慢，看 **Controller、Sampler 和 Metadata RPC**；索引已经拿到但 Tensor 到得晚，看 **StorageUnit、Parser、传输后端和 BufferPool**；如果是在等 v18 生效，则去看**权重同步**，别查样本队列。更完整的算法与框架角色见[大模型 RL 后训练框架](./rl-posttraining-frameworks.md)；对照实现时可看 [TransferQueue 训练流程示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/recipe/simple_use_case/single_controller_demo.py) 与 [verl 的 TransferQueue 文档](https://github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md)。
+回看[同一道题的四条回答](#一次-grpo-更新-同一道题的四条回答怎么走)：A 可以先打分，D 没补齐时整组不能训练。DataFlow 带来的重叠发生在各角色之间；它不改变下游对完整组和版本准入的要求。下面的时间线画的是这种重叠。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 735px">
@@ -196,7 +198,7 @@ SimpleStorage 是默认的存储后端，以 CPU 内存为主，也可配置本�
 
 #### 同一份图像特征，怎样少存、少传？
 
-假设同一道看图题采出四条 Rollout。四个回答、四份分数各不相同，但图像特征相同。**`kv_link` 解决「存几份」**：先把 `features` 写入公共分区，再让每条样本的 `features` 链到同一份值；`response` 和 `score` 仍各写各的。读样本时，上层可以同时拿到公共字段和私有字段。这是显式建立引用，不是自动按内容查重，也不保证每个接收端只收一次。删掉样本链接后，可另行回收不再被引用的公共值。[共享字段示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/tutorial/07_shared_fields.py)
+回到开头那道图文题。A、B、C、D 的回答和分数各自记录，只有图像特征相同。**`kv_link` 解决「存几份」**：先把 `features` 写入公共分区，再让每条样本的 `features` 链到同一份值；`response` 和 `score` 仍各写各的。读样本时，上层可以同时拿到公共字段和私有字段。这是显式建立引用，不是自动按内容查重，也不保证每个接收端只收一次。删掉样本链接后，可另行回收不再被引用的公共值。[共享字段示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/tutorial/07_shared_fields.py)
 
 **存储侧 Parser 解决「本次要送哪些值」**。PUT 可以只传 StorageUnit 能访问的文件路径，由它读文件、解码后存下；GET 则可以在 StorageUnit 上选出需要的帧或 Tensor 行，再发送结果。比如这次只要第 0、2 行，就不必把整个 Tensor 送回客户端才切。GET 不修改已存数据；PUT/GET 的 Parser 都不改变样本数、顺序和字段名。节省的是客户端与存储端之间未用到的 Payload，存储端仍要承担读文件或切片开销。[Parser 示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/tutorial/08_data_parser.py)
 
