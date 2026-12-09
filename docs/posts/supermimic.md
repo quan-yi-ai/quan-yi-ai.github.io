@@ -33,9 +33,9 @@ SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训
 3. **在模型里试走，再调整策略。** 从已记录的状态出发，让策略出动作、模型预测后果，默认向前推演 32 步。更新策略时冻结世界模型的参数，但梯度仍能穿过它传回动作。策略更新后，再回到物理仿真器采新数据。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 460px">
-<div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：SuperMimic 的训练循环"><img width="460" height="300" src="../public/diagrams/supermimic/training-loop.svg" alt="仿真器采集数据，拟合世界模型，再用模型更新控制器并回到仿真器" loading="lazy" /></button></div>
-<figcaption><strong>图 1｜训练时有两条路径。</strong> 仿真器负责采样，世界模型负责策略更新时的推演。</figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 720px">
+<div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：仿真采样、拟合世界模型和训练控制器的数据流"><img width="720" height="238" src="../public/diagrams/supermimic/original-training-loop.png" alt="仿真采样、拟合世界模型和训练控制器的数据流" loading="lazy" /></button></div>
+<figcaption><strong>图 1｜SuperMimic 的训练闭环。</strong> 仿真器收集动作和结果；世界模型学习预测身体怎么变，训练控制器时再沿预测轨迹反传回报。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
 </figure>
 </div>
 
@@ -48,9 +48,9 @@ SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训
 32 步看不到的后果，由 Critic 在短轨迹末端估计长期价值。于是策略不会只盯着这一刻像不像，也不用每次为了看远一点就反传一条很长的轨迹。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 460px">
-<div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：两种训练收益"><img width="460" height="248" src="../public/diagrams/supermimic/training-efficiency.svg" alt="单步推演和所需步数分别与不同对照比较" loading="lazy" /></button></div>
-<figcaption><strong>图 2｜两笔收益来自不同实验。</strong> 上面比较单步推演速度，下面比较达到目标回报所需的推演步数，不能相乘当端到端提速。</figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 720px">
+<div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：单步推演速度与达到目标回报所需推演步数的两组对照"><img width="720" height="192" src="../public/diagrams/supermimic/original-training-efficiency.png" alt="单步推演速度与达到目标回报所需推演步数的两组对照" loading="lazy" /></button></div>
+<figcaption><strong>图 2｜训练时间省在两处。</strong> 一组对照比较单步推演速度，另一组比较达到目标回报需要的推演步数；两者不能相乘当作端到端提速。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
 </figure>
 </div>
 
@@ -72,7 +72,21 @@ SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训
 
 表里列的是训练成本和约 13 万段动作的[仿真评测](https://arxiv.org/abs/2610.28480)中未通过的片段数。单张 H100 训练 3 小时，平均跟踪回报已超过 SONIC 公开 Checkpoint；但双方硬件和训练数据量不同，不能把 GPU 小时的比值当同条件加速。双卡的「0」也只适用于该评测的动作子集、确定性仿真和失败判据。更接近同条件的 LAFAN1 对照是：SuperMimic 单卡约 1.2 小时达到 0.82 的评测回报，PPO-Sim 在给定的 18 小时内没达到。
 
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 720px">
+<div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：跟踪回报、随动作库规模变化的训练开销和预测误差"><img width="720" height="228" src="../public/diagrams/supermimic/original-scaling-results.png" alt="跟踪回报、随动作库规模变化的训练开销和预测误差" loading="lazy" /></button></div>
+<figcaption><strong>图 3｜跟踪回报与训练成本。</strong> 动作库扩大时，图中分别对照训练回报、达到目标回报的训练开销和模型预测误差。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
+</figure>
+</div>
+
 真机试了另一件事：在仿真里学会跟踪的同一套策略，能不能放到 G1 上跑。论文展示了跳步、侧滚和翻转；上机的是控制策略，训练用的世界模型不参与在线推演。演示证明这些动作能迁移，不等于整个动作库都在真机上试过。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 720px">
+<div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Unitree G1 真机跟踪跳步、侧滚和翻转动作"><img width="720" height="429" src="../public/diagrams/supermimic/original-g1-motions.png" alt="Unitree G1 真机跟踪跳步、侧滚和翻转动作" loading="lazy" /></button></div>
+<figcaption><strong>图 4｜Unitree G1 真机动作跟踪。</strong> 图中展示跳步、侧滚和翻转，不代表整个动作库的真机表现。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
+</figure>
+</div>
 
 ## 4. SuperMimic 和 π 系列各自在学什么？
 
