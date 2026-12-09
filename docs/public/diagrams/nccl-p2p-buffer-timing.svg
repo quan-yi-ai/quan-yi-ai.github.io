@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="262" viewBox="0 0 680 262" role="img" aria-labelledby="title desc">
+<title id="title">点对点通信：完成之前不能消费或复用</title><desc id="desc">阻塞接口返回后可以执行依赖操作。异步接口先返回 Work，允许先提交独立工作，满足完成条件后才能读取接收缓冲或复用发送缓冲。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#617787"/></marker></defs>
+<rect width="680" height="262" rx="10" fill="#f8fafc"/>
+<g font-family="system-ui, 'Noto Sans CJK SC', 'PingFang SC', sans-serif" fill="#172d3e">
+<g font-size="22" font-weight="650"><text x="24" y="38">阻塞接口</text><text x="24" y="151">异步接口</text></g>
+<g fill="none" stroke="#617787" stroke-width="2" marker-end="url(#arrow)"><path d="M145 85H637"/><path d="M145 197H637"/></g>
+<rect x="145" y="65" width="265" height="40" rx="5" fill="#e4eeef"/><rect x="145" y="177" width="113" height="40" rx="5" fill="#e4eeef"/><rect x="260" y="177" width="150" height="40" rx="4" fill="#f8fafc" stroke="#168066" stroke-dasharray="5 4"/>
+<path d="M410 52V221" stroke="#168066" stroke-width="1.5" stroke-dasharray="4 4"/>
+<g font-size="18" text-anchor="middle"><text x="277" y="92">send / recv</text><text x="530" y="72">执行依赖操作</text><text x="201" y="204">提交操作</text><text x="336" y="203">独立工作</text><text x="530" y="184">执行依赖操作</text></g>
+<text x="410" y="244" font-weight="650" font-size="18" text-anchor="middle" fill="#08745c">对应的完成条件已满足</text>
+</g></svg>

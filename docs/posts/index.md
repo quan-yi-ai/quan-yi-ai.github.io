@@ -32,8 +32,8 @@
 ## 推理服务与性能评测
 
 - <strong>[大模型性能指标](./llm-performance-metrics.md)</strong> — 训练与推理指标的定义、计算方法和影响因素。
-- <strong>[vLLM V1 架构：一条请求怎样从进队到流式输出？](./vllm-v1-request-lifecycle.md)</strong> — 沿请求解释前端、连续批处理、缓存、GPU Worker 和流式输出。
-- <strong>[AR 与 DiT 的推理有什么不同？从生成依赖到 Qwen3-Omni](./ar-dit-omni-inference.md)</strong> — 对照生成、掩码、瓶颈与并行，再看 Qwen3-Omni 的流式语音优化。
+- <strong>[vLLM V1 的请求调度与执行](./vllm-v1-request-lifecycle.md)</strong> — 沿请求解释前端、连续批处理、缓存、GPU Worker 和流式输出。
+- <strong>[自回归模型与 DiT 的推理机制](./ar-dit-omni-inference.md)</strong> — 对照生成、掩码、瓶颈与并行，再看 Qwen3-Omni 的流式语音优化。
 - <strong>[从 Prefill、Decode 到 KV Cache：vLLM 和 SGLang 怎么复用前缀？](./prefill-decode-kv-cache.md)</strong> — 从 PD 分离和延迟指标，到块表、前缀哈希与 Radix Tree。
 - <strong>[EPLB：MoE 推理怎样把热门专家的负载摊到多张卡？](./eplb-expert-parallel-load-balancing.md)</strong> — 从两卡算例看专家复制，再对照 vLLM 和 SGLang 的初始化、前向和重平衡。
 - <strong>[DeepSeek V4.1 Flash 把 KV Cache 压到了哪里？](./deepseek-v41-flash-kv-cache.md)</strong> — 拆解 CED、CSA2 与滑窗状态恢复各自解决的问题。
@@ -46,11 +46,11 @@
 ## GPU 显存、并行与数值验证
 
 - <strong>[NVIDIA GPU 架构详解](./nvidia-gpu-architecture.md)</strong> — GPU 芯片、L2、SM 与 Warp 调度，以及 Tensor Core 指令和累加存储的演进。
-- <strong>[从一台 GPU 服务器到集群：数据到底走哪条路？](./gpu-server-interconnect.md)</strong> — NUMA、PCIe、NVLink、RDMA、网络拓扑与 TP8 通信算例。
+- <strong>[GPU 服务器与集群互连](./gpu-server-interconnect.md)</strong> — NUMA、PCIe、NVLink、RDMA、网络拓扑与 TP8 通信算例。
 - <strong>[DRAM 的组织与访存机制](./dram-hbm-roofline.md)</strong> — 从 Channel、Rank 到 Bank，解释行冲突、Bank 交织与 HBM 的通道并行。
 
-- <strong>[MoE 的 TP、EP 与 DeepEP：一个 token 怎样跑完专家层？](./moe-tp-ep-deepep.md)</strong> — 从共享专家和权重放置，到 dispatch、combine 与缓冲布局。
-- <strong>[NCCL 通信怎么选：从 Ring AllReduce 到对称内存](./nccl-allreduce-communication.md)</strong> — 分清通信算法、协议、互连和单边操作。
+- <strong>[MoE 并行：TP、EP、DP+EP 与 DeepEP](./moe-tp-ep-deepep.md)</strong> — 从共享专家和权重放置，到 dispatch、combine 与缓冲布局。
+- <strong>[NCCL 集合通信与算法选择](./nccl-allreduce-communication.md)</strong> — 分清通信算法、协议、互连和单边操作。
 - <strong>[DeepSeek 算子库更新：DeepGEMM、FlashMLA 与 DeepEP](./deepseek-operator-library-updates.md)</strong> — 按组件拆解算子、通信与运行边界。
 - <strong>[Online Softmax 与分组量化的分块累积原理](./online-softmax-group-quantization.md)</strong> — 用分块示意图和手算解释这两种方法怎样减少等待。
 - <strong>[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)</strong> — PyTorch 分配器、TMS、SGLang/vLLM 与 slime/verl 的显存管理调用链。

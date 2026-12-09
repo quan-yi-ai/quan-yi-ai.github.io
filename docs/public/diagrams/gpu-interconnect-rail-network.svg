@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="366" viewBox="0 0 680 366" role="img" aria-labelledby="title desc">
+<title id="title">多轨和单轨 Leaf–Spine 组网</title><desc id="desc">上图 A 和 B 的 0 号网卡接 Rail 0，1 号网卡接 Rail 1。下图展开 Rail 0，数据由服务器 A 经过 Leaf A 和 Spine 到 Leaf B，再抵达服务器 B。</desc>
+<rect width="680" height="366" rx="10" fill="#f8fafc"/>
+<g font-family="system-ui, 'Noto Sans CJK SC', 'PingFang SC', sans-serif" fill="#172d3e">
+<g font-size="23" font-weight="650"><text x="25" y="36">同编号网卡接同一轨</text><text x="25" y="224">扩容：沿 Rail 0 跨 Leaf</text></g>
+<path d="M231 103H269M411 103H449" fill="none" stroke="#168066" stroke-width="3"/>
+<path d="M231 150H269M411 150H449" fill="none" stroke="#667789" stroke-width="3" stroke-dasharray="7 5"/>
+<g fill="#fff" stroke="#b9c8d2" stroke-width="1.4"><rect x="24" y="70" width="206" height="110" rx="7"/><rect x="450" y="70" width="206" height="110" rx="7"/><rect x="269" y="84" width="142" height="38" rx="5" fill="#e1f1ed"/><rect x="269" y="131" width="142" height="38" rx="5"/></g>
+<g font-size="20" text-anchor="middle" font-weight="620"><text x="92" y="132">节点 A</text><text x="586" y="132">节点 B</text><text x="340" y="110">Rail 0</text><text x="340" y="157">Rail 1</text></g>
+<g font-size="17" text-anchor="middle"><text x="183" y="109">NIC 0</text><text x="183" y="155">NIC 1</text><text x="497" y="109">NIC 0</text><text x="497" y="155">NIC 1</text></g>
+<path d="M24 196H656" stroke="#c5cfd7"/>
+<path d="M116 313H150M239 306L282 268M398 268L441 306M530 313H564" fill="none" stroke="#168066" stroke-width="3"/>
+<g fill="#fff" stroke="#9bb1bd" stroke-width="1.4"><rect x="24" y="292" width="92" height="42" rx="5"/><rect x="150" y="292" width="89" height="42" rx="5"/><rect x="282" y="244" width="116" height="42" rx="5" fill="#e1f1ed"/><rect x="441" y="292" width="89" height="42" rx="5"/><rect x="564" y="292" width="92" height="42" rx="5"/></g>
+<g font-size="17" text-anchor="middle"><text x="70" y="319">节点 A</text><text x="194.5" y="319">Leaf A</text><text x="340" y="271">Spine</text><text x="485.5" y="319">Leaf B</text><text x="610" y="319">节点 B</text></g></g>
+</svg>

@@ -153,6 +153,34 @@
       "bytes": 43285,
       "width": 950,
       "height": 541
+    },
+    {
+      "path": "/images/figures/nvidia-dgx-a100-topology.png",
+      "sha256": "4631009ee6823c52210195e090d21fa213a8e59fbeb78246646970cfbb33abb5",
+      "bytes": 177642,
+      "width": 901,
+      "height": 599
+    },
+    {
+      "path": "/images/figures/nvidia-nccl-double-tree.png",
+      "sha256": "023d3c4c4c99d4607c7a3b525933572bff3e0a72af739b284603139f5c044739",
+      "bytes": 64410,
+      "width": 800,
+      "height": 443
+    },
+    {
+      "path": "/images/figures/moe-original/deepseek-v3-basic-architecture.png",
+      "sha256": "d3b2c158b9cd32b126c9761054b7156dc7225dfb0f31e73efe8ca4387e224178",
+      "bytes": 233796,
+      "width": 1687,
+      "height": 1357
+    },
+    {
+      "path": "/images/figures/moe-original/nvidia-wide-ep-figure-4.gif",
+      "sha256": "c1738ce7d2ef66bd839985b6e1cebbaed545c01eeacc2eb0c31bedcd6d4688c6",
+      "bytes": 383899,
+      "width": 1280,
+      "height": 720
     }
   ]
 }

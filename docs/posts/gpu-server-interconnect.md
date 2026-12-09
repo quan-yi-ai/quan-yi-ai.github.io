@@ -1,6 +1,6 @@
 ---
-title: "从一台 GPU 服务器到集群：数据到底走哪条路？"
-description: "先查拓扑，再谈带宽。"
+title: "GPU 服务器与集群互连"
+description: "用 DGX A100 的拓扑区分 PCIe、NVLink 和节点间 RDMA，算一遍多轨网络的端口与带宽。"
 tags: [hardware-communication]
 sidebar: false
 aside: right
@@ -12,50 +12,35 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="gpu-server-interconnect" tabindex="-1">从一台 GPU 服务器到集群：数据到底走哪条路？</h1>
-  <p class="asb-story-subtitle"><strong>先查拓扑，再谈带宽。</strong></p>
+  <h1 id="gpu-server-interconnect" tabindex="-1">GPU 服务器与集群互连</h1>
 </div>
 
-同样是八张 GPU，有的服务器任意两卡都能走 NVLink 交换网络，有的只有四组双卡快，换个通信对就绕回 PCIe。区别不在 GPU 数量，而在**一份数据从源显存出发，要穿过哪些链路、这些链路还被谁共用**。先画一台机器，再扩到多台。
+从 GPU 0 搬一块张量到 GPU 7，同一台 DGX A100 可以走 NVLink 和 NVSwitch；如果 GPU 7 在另一台标准 DGX A100 上，还要经过网卡和 InfiniBand 交换机。看懂一台机器的 PCIe 树和 NVLink 交换域，再看机间网卡怎么接，才知道瓶颈在哪段。
 
-## 一、CPU、内存、GPU、网卡和磁盘怎么接？
+## 一、节点内的 PCIe 树与 NVLink 交换域
 
 CPU 经本地内存控制器访问系统 DRAM；PCIe Root Complex 则连接 CPU 一侧和 PCIe 设备。GPU 自带显存，网卡负责跨机通信，本地 SSD 放数据、权重或 Checkpoint。**SSD 是存储设备；NVMe 是访问非易失性存储的协议。** 本地 NVMe SSD 常经 PCIe 连接，但并非所有 SSD 都用 NVMe。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 760px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：双路服务器的 DRAM、PCIe 根端和设备归属"><img width="760" height="342" src="../public/diagrams/gpu-server-numa.svg" alt="双路服务器的 DRAM、PCIe 根端和设备归属" loading="lazy" /></button></div>
-  <figcaption><div align="center">实际 GPU、网卡和 SSD 挂在哪个根端口，取决于服务器设计。</div></figcaption>
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DGX A100 官方系统拓扑：PCIe 根端、八张 GPU、计算网卡和 NVSwitch"><img width="901" height="599" src="../public/images/figures/nvidia-dgx-a100-topology.png" alt="DGX A100 官方系统拓扑：PCIe 根端、八张 GPU、计算网卡和 NVSwitch" loading="lazy" /></button></div>
+  <figcaption><div align="center"><a href="https://docs.nvidia.com/dgx/dgxa100-user-guide/introduction-to-dgxa100.html#dgx-a100-system-topology">NVIDIA DGX A100 官方系统拓扑</a>。读图先找 GPU 附近的 PCIe Switch，再跟另一套连线看 GPU 如何通过 NVSwitch 互联。</div></figcaption>
 </figure>
 </div>
 
-NUMA 是非一致内存访问：CPU 访问本地 DRAM 和访问另一插槽管理的 DRAM，路径和代价可能不同。双路机器常把 GPU 与网卡分别挂在两侧，但一个插槽可以暴露多个 NUMA 域，同一域内的 PCIe 路径也不保证一样。Intel 服务器的插槽互联可用 UPI，AMD EPYC 的跨插槽连接属于 Infinity Fabric 体系；该不该绑核、绑内存或选近侧网卡，要看实机拓扑。
+读图时找两套连线。上面的 PCIe 树把 CPU、网卡、GPU 和本地存储连起来；下面的 NVSwitch 给 GPU 之间另开一条路。同一张 GPU 同时接进两套网络，走 NVLink 的卡间流量不必占 PCIe 上行；发往节点外的流量则要找到网卡。两颗 CPU 各有本地 DRAM；线程访问另一插槽的内存时要多经过插槽互联（例如 Intel UPI 或 AMD Infinity Fabric）。这就是 NUMA 布局需要核查的原因，但一个插槽不一定只暴露一个 NUMA 域。
 
-## 二、同机两张卡，为什么不一定走同一条路？
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 800px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：四张 GPU 分别连根端口或共用同一 PCIe Switch"><img width="800" height="365" src="../public/diagrams/gpu-server-local-links.svg" alt="四张 GPU 分别连根端口或共用同一 PCIe Switch" loading="lazy" /></button></div>
-  <figcaption><div align="center">左：跨根端口 P2P 取决于平台。右：同一交换机内可本地转发，共享上行只限制走上行的流量。</div></figcaption>
-</figure>
-</div>
+## 二、节点内 GPU 通信：NVLink 与 PCIe P2P
 
 - **PCIe P2P**：支持对端访问时，数据可以在设备间传递，不必落进系统 DRAM。经过 Root Complex 不等于由 CPU 核手工复制。不能直接访问时，通信库可能通过主机的锁页内存（Pinned Memory）中转，多一段 D2H、H2D，并占用主机内存带宽。
-- **同一 PCIe Switch**：支持本地转发时，GPU 间流量不一定上行到 CPU。多卡同时访问 CPU 或其他上行设备时，才可能争同一条上行链路。PCIe 5.0 ×16 约 **63 GB/s 单向**，扣了线路编码、未扣完整包开销，是理论速率。
+- **同一 PCIe Switch**：支持本地转发时，GPU 间流量不一定上行到 CPU。多卡同时访问 CPU 或其他上行设备时，才可能争同一条上行链路。[PCIe 5.0 ×16](https://pcisig.com/what-bit-rates-does-pcie-50-specification-support-and-how-does-it-compare-prior-pcie-generations) 约 **63 GB/s 单向**，扣了线路编码、未扣完整包开销，是理论速率。
 - **NVLink Bridge 与 NVSwitch**：桥接器给指定 GPU 对提供路径。八张卡两两桥接是四组快路径，不是一个八卡全互通 NVLink 域。例如 DGX-1 的 Hybrid Cube Mesh 每卡直连四个邻居，路径与带宽不一定对称。DGX A100 则用 6 颗 NVSwitch 接 8 个 A100 SXM4，每 GPU 有 12 条 NVLink，任意 GPU 对经交换结构可达。SXM 使用底板内部走线，不用外置桥。
 
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 820px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：八张 A100 两两桥接与八卡 NVSwitch 交换域"><img width="820" height="386" src="../public/diagrams/gpu-eight-card-nvlink-fabric.svg" alt="八张 A100 两两桥接与八卡 NVSwitch 交换域" loading="lazy" /></button></div>
-  <figcaption><div align="center">上图是四组独立桥接；下图是 DGX A100 的交换域。每张 SXM4 GPU 的 12 条 NVLink 合并画成一根示意线。</div></figcaption>
-</figure>
-</div>
+实际选机器时，PCIe、SXM、NVL 等产品名称不能代替查拓扑：有外置 NVLink Bridge 的卡可能仅为特定 GPU 对提供快路径；SXM 设备通常通过底板上的链路相连；NVL 是具体产品的配置标识，不是第三种传输协议，也不保证拓扑相同。看产品规格还得分清带宽的统计口径：按 [NVIDIA 参考架构](https://docs.nvidia.com/reference-architectures/hgx-ai-factory-h100-h200-b200/components)，H100 SXM 的 NVLink 标称 **900 GB/s**，B200 为 **1,800 GB/s**，都是双向聚合值。要估 AllReduce 的单向发送时间，不能把这个值直接和 PCIe 单向带宽放在一个分母里。
 
-上图两种机器都装八张卡，但 TP 组跨过桥接对时走哪条路，完全取决于互联拓扑。看产品规格也得看这条路的统计口径：按 [NVIDIA 参考架构](https://docs.nvidia.com/reference-architectures/hgx-ai-factory-h100-h200-b200/components)，H100 SXM 的 NVLink 标称 **900 GB/s**，B200 为 **1,800 GB/s**，都是双向聚合值。要估 AllReduce 的单向发送时间，不能把这个值直接和 PCIe 单向带宽放在一个分母里。
+### 用 topo 确认 GPU 对和网卡
 
-### 先读拓扑，再测带宽
-
-先找你想测的 GPU 对，再看 `nvidia-smi topo -m` 的那一格。**NV#** 表示路径聚合了相应数目的 NVLink；**PIX / PXB** 都不经过 Host Bridge，前者至多经过一个 PCIe Bridge，后者经过多个桥或交换芯片。若显示 **PHB、NODE、SYS**，则分别涉及 Host Bridge、同一 NUMA 域内多个 Host Bridge 之间的连接、跨 NUMA 互联。拓扑只说明路怎么走，能不能做 CUDA P2P、带宽跑出多少要另测。集体通信还要用 nccl-tests 按实际 rank 放置验证。
+先找你想测的 GPU 对，再看 [`nvidia-smi topo -m`](https://docs.nvidia.com/deploy/nvidia-smi/) 的那一格。**NV#** 表示路径聚合了相应数目的 NVLink；**PIX / PXB** 都不经过 Host Bridge，前者至多经过一个 PCIe Bridge，后者经过多个桥或交换芯片。若显示 **PHB、NODE、SYS**，则分别涉及 Host Bridge、同一 NUMA 域内多个 Host Bridge 之间的连接、跨 NUMA 互联。`nvidia-smi topo -mp` 隐去 NVLink，只显示 PCIe 视图，适合接着核对 GPU 到 NIC 的距离；同机 CUDA P2P 可另测，可达不等于快。一个典型排查顺序是：先比较同机 GPU 对的带宽，再固定两台机器和各自近侧网卡做跨机测量，最后用 nccl-tests 按实际 rank 布局运行。这样才能区分 GPU 间链路慢、选错网卡和网络拥塞。
 
 ### TP8 算例：64 MiB 为什么变成 112 MiB？
 
@@ -63,41 +48,38 @@ NUMA 是非一致内存访问：CPU 访问本地 DRAM 和访问另一插槽管�
 
 要在 0.25–0.50 秒窗口内发完，单 rank 发送侧平均需 **42–84 GiB/s**。这是给定时间预算下的需求，不是实测，也还没算启动、协议开销或计算重叠。若这些流量都得经过同一条 PCIe 5.0 ×16 链路，84 GiB/s 已超过该链路约 59 GiB/s 的单向理论上限。反过来，如果实测的有效发送带宽是 50 GiB/s，那么传完 21 GiB 约需 0.42 秒；通信能和计算重叠多少，要另看两条时间线。系数从哪来，见 [NCCL 成本模型](./nccl-allreduce-communication.md#collective-cost-model)。
 
-## 三、出服务器之后，哪一步还需要主机？
+## 三、节点间 GPU 通信：RDMA 与网卡位置
 
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 760px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：跨机路径对照：主机内存中转与 GPUDirect RDMA"><img width="760" height="282" src="../public/diagrams/gpu-servers-network-path.svg" alt="跨机路径对照：主机内存中转与 GPUDirect RDMA" loading="lazy" /></button></div>
-  <figcaption><div align="center">GPUDirect RDMA 去掉数据的主机中转，不等于去掉建连、注册与完成同步。</div></figcaption>
-</figure>
-</div>
+同一块张量跨节点时，有两条不同的数据路径：
 
-普通主机中转先把 GPU 数据搬到发送端 DRAM，经网络到接收端 DRAM，再写入显存。复制、协议栈和拥塞都会影响耗时。**RDMA** 让网卡在协议和权限允许时直接读写已注册的内存；**GPUDirect RDMA** 把支持范围扩到 GPU 显存，仍可能由主机建立连接和推进传输。
+- **主机中转**：把源显存的数据复制到本机 DRAM，网卡再经网络发送；对端网卡先写入主机 DRAM，再复制进目标显存。
+- **GPUDirect RDMA**：网卡从已注册的源显存取数据，经网络送给对端网卡，由对端网卡写入已注册的目标显存。不经过主机 DRAM，不等于没有内存注册、连接建立或完成同步。[NVIDIA：GPUDirect RDMA](https://docs.nvidia.com/cuda/gpudirect-rdma/)
+
+网卡离哪张 GPU 近仍然重要。若 GPU 和网卡在同一个 PCIe Switch 下，平台支持本地 P2P 时可以在交换机内转发；若网卡挂在远端插槽，实际路径可能经过 Host Bridge 和插槽互联，甚至无法做预想中的 GDR。先查 GPU–NIC 拓扑，再把“网卡是 200 Gb/s”当作上限：单端口线速换算约 25 GB/s，未扣协议开销。双端口卡两端同时跑，也要共享各自网卡的 PCIe 上行资源。
 
 | 名称 | 它解决什么 |
 | --- | --- |
 | InfiniBand（IB） | 面向高性能互连的网络技术，包括网卡与交换机，原生支持 RDMA。 |
 | RoCE | 在以太网上跑 RDMA；RoCEv2 使用 UDP/IP，可跨三层，性能依赖拥塞控制和组网。 |
 | iWARP | 以 TCP 为典型传输的另一种 RDMA 协议栈。 |
-| EFA | AWS EC2 的 Elastic Fabric Adapter；其低延迟路径使用 SRD，在支持的实例和软件栈上可用 GPUDirect RDMA。不是 IB 或 RoCE 的别名。 |
+| EFA | AWS EC2 的 [Elastic Fabric Adapter](https://docs.aws.amazon.com/us_en/AWSEC2/latest/UserGuide/efa.html)；其低延迟路径使用 SRD，在支持的实例和软件栈上可用 GPUDirect RDMA。不是 IB 或 RoCE 的别名。 |
 
-## 四、从两台服务器扩展到机架
+## 四、集群网络：多轨与 Leaf–Spine
 
-把每台服务器的第 0 张网卡接到平面 0、第 1 张接到平面 1，是一种 **多轨（multi-rail）** 组网；目的在于让流量并行，前提是 GPU 到本地网卡的路径合理、上行和交换能力跟得上。规模扩大后常用 Leaf/Spine，多级 Clos 是这类网络的组织方式；Fat Tree 强调向上层保有足够的汇聚带宽。它们不是 NCCL 算法名。
+**Rail 是并行的网络平面**：把各台服务器的同编号网卡接到同一平面。单层 8-Rail 教学算例里，每台八卡服务器用 8 个计算网络端口、每轨接一口。若每轨恰用一台 40 口 [QM8700](https://www.nvidia.com/en-us/networking/infiniband/qm8700/)，且全部端口连接服务器、不留上行或管理端口，上限是 40 台、320 张 GPU。这个数字来自端口预算，不是所有 8-Rail 设计的容量上限。部署时计算、存储和管理还可能用不同网络；不能把服务器总网口数都当成计算 Rail。[原文的 8-Rail 算例](https://kirigaya.cn/blog/article?seq=387)
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 800px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：由两张网卡分出两条轨，再把单条轨扩成两层 Clos"><img width="800" height="366" src="../public/diagrams/gpu-ib-rails-and-clos.svg" alt="由两张网卡分出两条轨，再把单条轨扩成两层 Clos" loading="lazy" /></button></div>
-  <figcaption><div align="center">同色链路属于同一 Rail；右图只展开 Rail 0。跨叶路径是源 Leaf → Spine → 目标 Leaf。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：多轨网络与单轨 Leaf–Spine 的路径对照"><img width="680" height="366" src="../public/diagrams/gpu-interconnect-rail-network.svg" alt="多轨网络与单轨 Leaf–Spine 的路径对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">示意图。上：两台服务器的同编号网卡接入同一轨。下：只展开 Rail 0，跨 Leaf 走一层 Spine；Rail 1 的链路不在这个转发路径中。</div></figcaption>
 </figure>
 </div>
+
+超过单台交换机的端口数，可以按 Rail 加 Leaf/Spine：服务器接 Leaf，跨 Leaf 的流量经 Spine 转发；多级 Clos 还能追加交换层。Fat Tree 一般用多条上行组成足够的汇聚带宽，而不是一定无超卖。A100 SuperPOD 是实际多级网络的例子，其参考架构把计算、存储、带内管理和带外管理分开。[NVIDIA DGX SuperPOD A100 参考架构](https://www.nvidia.com/content/dam/en-zz/Solutions/data-center/gated-resources/nvidia-dgx-superpod-a100.pdf)
 
 用端口数就能看出扩容的代价：假设 Leaf 有 40 个同速端口，32 个给服务器、8 个给上行，**下行与上行带宽比就是 4:1**。同一 Leaf 内的流量不必走 Spine；多台服务器同时把流量发往另一个 Leaf，就会在上行相争。若改成 20 下行、20 上行，这层不再有静态超卖，但 Leaf 能接的服务器少了，Spine 端口和布线也更吃紧。规模继续增大可以再加 Core 层；能接上多少卡，不等于能让多少卡同时以满带宽跨叶通信。
 
 即使知道跨 Leaf 走哪条上行，定位慢点时还得确认通信库实际上用了哪张网卡、哪种后端。网卡也需要软件接入。例如 EFA 环境可经 AWS OFI NCCL 插件和 libfabric 接入，IB／RoCE 常见的是 verbs 路径。OFI 是软件接口，不是物理拓扑。排查时结合拓扑、NCCL 的 INIT／NET／GRAPH 日志与实测；只看到 NET/IB 字样不一定能区分 IB 和 RoCE。
 
-回到前面的 TP8 算例：如果归约跨了 Leaf，同一条上行可能同时承载多个作业的流量；节点内测得的带宽就不能直接代入跨机时间。张量大小固定时，Ring 的单 rank 发送量趋近于两份输入，所有 rank 的发送量之和才近似随卡数增长。步时还取决于有多少流量跨机、拥塞、同步深度及重叠。判断一组服务器能否训练某个模型，还得交代每卡显存、序列长度、精度、优化器状态和并行切分；光看卡数不够。
+回到 TP8 算例：把部分 rank 放到两个 Leaf 后，节点内的实测带宽就不能直接代入 21 GiB 的时间预算。先核对哪些张量块真的跨节点，跨节点的流量是否经过同一组网卡和上行；再看通信与计算重叠后的实际步时。
 
-参考：[NVIDIA 拓扑图例](https://docs.nvidia.com/deploy/nvidia-smi/) · [DGX A100 交换域](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/) · [DGX B300 规格](https://docs.nvidia.com/dgx/dgxb300-user-guide/introduction-to-dgxb300.html) · [PCI-SIG](https://pcisig.com/what-bit-rates-does-pcie-50-specification-support-and-how-does-it-compare-prior-pcie-generations) · [GPUDirect RDMA](https://docs.nvidia.com/cuda/gpudirect-rdma/) · [AWS EFA](https://docs.aws.amazon.com/us_en/AWSEC2/latest/UserGuide/efa.html) · [NVM Express](https://nvmexpress.org/specification/nvme-over-pcie-transport-specification/)
-
-图示与写作参考：锦恢的 [GPU 集群基本结构与多机组网拓扑](https://zhuanlan.zhihu.com/p/2066185773435589967)；本文图示为重绘，硬件规格以厂商文档为准。

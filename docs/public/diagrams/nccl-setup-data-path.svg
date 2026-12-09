@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="310" viewBox="0 0 660 310" role="img" aria-labelledby="title desc">
+<title id="title">NCCL 初始化与业务张量走不同路径</title><desc id="desc">两节点的 Host 交换 bootstrap 信息；Host 向本地 GPU 写入连接描述。真正调用 AllReduce 后，张量通过节点内 P2P 或跨机网络传输。</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#168066"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#687e8c"/></marker></defs>
+<rect width="660" height="310" rx="10" fill="#f8fafc"/>
+<g font-family="system-ui, 'Noto Sans CJK SC', 'PingFang SC', sans-serif" fill="#172d3e" text-anchor="middle">
+<g font-size="20" font-weight="650"><text x="119" y="38">Rank A</text><text x="541" y="38">Rank B</text></g>
+<g fill="#fff" stroke="#b5c5d0" stroke-width="1.4"><rect x="36" y="56" width="166" height="49" rx="6"/><rect x="458" y="56" width="166" height="49" rx="6"/><rect x="36" y="213" width="166" height="49" rx="6"/><rect x="458" y="213" width="166" height="49" rx="6"/></g>
+<g font-size="21" font-weight="620"><text x="119" y="88">Host</text><text x="541" y="88">Host</text><text x="119" y="245">GPU</text><text x="541" y="245">GPU</text></g>
+<g fill="none" stroke="#687e8c" stroke-width="2" stroke-dasharray="5 4"><path d="M205 80H455" marker-start="url(#b)" marker-end="url(#b)"/><path d="M119 110V208M541 110V208" marker-end="url(#b)"/></g>
+<g font-size="18"><text x="330" y="70">Bootstrap 信息</text><text x="330" y="166">H2D：连接描述</text></g>
+<path d="M206 237H454" stroke="#168066" stroke-width="3" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="330" y="226" font-size="19" font-weight="650" fill="#08745c">AllReduce 张量</text>
+<text x="330" y="287" font-size="17">同机 P2P 或跨机网络；由可用的传输路径决定</text>
+</g></svg>

@@ -1,5 +1,5 @@
 ---
-title: "NCCL 通信怎么选：从 Ring AllReduce 到对称内存"
+title: "NCCL 集合通信与算法选择"
 description: "分清集合语义、算法、协议与互连，理解对称窗口和单边通信改变了什么。"
 tags: [hardware-communication]
 sidebar: false
@@ -12,11 +12,10 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="nccl-allreduce-communication" tabindex="-1">NCCL 通信怎么选：从 Ring AllReduce 到对称内存</h1>
-  <p class="asb-story-subtitle"><strong>同样是四张卡把数据求和，为什么会选不同的通信路径？</strong></p>
+  <h1 id="nccl-allreduce-communication" tabindex="-1">NCCL 集合通信与算法选择</h1>
 </div>
 
-同一个 TP 组，Decode 每步的 AllReduce 可能只搬一个很小的激活张量，Prefill 一次却要搬很多 token 的数据。同样是求和，前者更怕启动和同步慢，后者更怕带宽吃不满。NCCL 选择的是怎样完成这次求和，不是改了求和的语义。
+在同一个 TP 组里，Decode 和 Prefill 都可能调用 AllReduce。小消息常先受启动和同步开销限制，大消息更看有效带宽。NCCL 为什么会给两次求和选不同的算法？先把数据要去哪、谁和谁传、走哪条链路分开。
 
 ## 1. 先分清语义、算法、协议和链路
 
@@ -29,7 +28,7 @@ lastUpdated: false
 
 逻辑上的 Ring 或 Tree 可以映射到多种物理拓扑；物理 Mesh、模型并行的 DeviceMesh，也不是 NCCL 通信算法名。MoE 的 dispatch 和 combine 是按目的地交换数据，不能因为 TP 常用 AllReduce，就把 MoE 的两次交换也叫归约。
 
-### 从 torchrun 的进程编号到通信组
+### torchrun 进程编号与通信组
 
 举例：2 台机器，每台 8 个进程且各绑定 1 张 GPU。全局 **WORLD_SIZE=16**，**RANK=0…15**；每台的 **LOCAL_RANK=0…7**、**LOCAL_WORLD_SIZE=8**。在每节点一个 Worker Group 的常见部署中，**GROUP_RANK** 对应节点编号。GPU 是进程按可见设备绑定的，rank 不是物理 GPU 编号，也不是某个 TP/DP 子组的组内编号。Rendezvous 负责把进程在启动时组织到一起，不是大张量的数据中转站。挂起排查时至少拿到全局 rank、节点、组和最后到达的通信操作。
 
@@ -40,21 +39,21 @@ PyTorch 传统 DataParallel 常用单进程多卡；DDP 的 CUDA 常见做法是
 点对点操作约定参与的两个 rank；集合操作约定整组的数学结果。PyTorch 的 **send/recv** 与 **isend/irecv** 分别提供阻塞接口与返回 Work 的异步接口；异步可以先提交其他工作，但不能在操作完成前修改发送缓冲或读取未就绪的结果。GPU 上还要遵守对应后端的 stream 与 Work 同步语义，不能仅看 Python 调用返回。管道、信号量和共享内存可用于同机控制与中转，但不提供跨 GPU 的集合语义。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 820px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：阻塞点对点与异步点对点的双 rank 时序"><img width="820" height="370" src="../public/diagrams/nccl-p2p-wait-timeline.svg" alt="阻塞点对点与异步点对点的双 rank 时序" loading="lazy" /></button></div>
-  <figcaption><div align="center">异步版本多了可以提交独立工作的区间。发送缓冲要等发送完成才可复用，接收缓冲要等接收完成才能消费。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：阻塞与非阻塞点对点通信的缓冲依赖"><img width="680" height="262" src="../public/diagrams/nccl-p2p-buffer-timing.svg" alt="阻塞与非阻塞点对点通信的缓冲依赖" loading="lazy" /></button></div>
+  <figcaption><div align="center">示意图。虚线区间可提交不依赖通信结果的工作；接收方消费结果、发送方复用缓冲，都要满足对应的完成条件。</div></figcaption>
 </figure>
 </div>
 
 集合原语则看结果落在哪儿：**Broadcast** 把 root 的输入复制给所有 rank；**Reduce** 只把归约结果交给 root，**AllReduce** 给所有人；**Scatter/Gather** 在 root 和各 rank 间拆／收分片，**AllGather** 则让每个 rank 都拿到全部分片；**ReduceScatter** 先归约、再让各 rank 只保留自己的结果片。操作语义不指定物理传输的连接方式。
 
-### 从通信域到第一次 AllReduce {#communicator-first-allreduce}
+### 通信域初始化与第一次 AllReduce {#communicator-first-allreduce}
 
 以一个有 4 张 GPU 的 TP 组为例。先把三个问题分开：**通信域决定谁参加，Ring 或 Tree 决定参与者按什么顺序协作，传输连接决定相邻的 rank 怎样交换数据。** 它们不是一回事。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 640px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 NCCL 建连流程图"><img width="640" height="570" src="../public/diagrams/nccl-host-gpu-flow.svg" alt="NCCL 双泳道：Host 通过 bootstrap 交换 rank 和连接信息，建连后将连接描述拷到 GPU。运行时 GPU 按描述执行归约，张量走 GPU P2P 或网络传输。" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 660px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 NCCL 建连流程图"><img width="660" height="310" src="../public/diagrams/nccl-setup-data-path.svg" alt="NCCL 双泳道：Host 通过 bootstrap 交换 rank 和连接信息，建连后将连接描述拷到 GPU。运行时 GPU 按描述执行归约，张量走 GPU P2P 或网络传输。" loading="lazy" /></button></div>
   <figcaption>从通信域到 AllReduce。Bootstrap 交换初始化信息，H2D 同步连接描述，真正的张量走传输路径。三种流量不要混在一起看。</figcaption>
 </figure>
 </div>
@@ -67,7 +66,7 @@ PyTorch 传统 DataParallel 常用单进程多卡；DDP 的 CUDA 常见做法是
 
 所以，**Host 和 Device 确实都要准备，但不是分别建两套数据链**。接下来假设 NCCL 选了 Ring，看真正开始传以后，四张卡怎样分轮归约和传播结果。
 
-## 2. Ring 和 Tree：一个把带宽摊开，一个缩短通信深度
+## 2. Ring、Tree 与网络归约
 
 设 4 个 rank 各有一份长度相同的待求和张量。Ring AllReduce 可以理解成两步：
 
@@ -76,7 +75,7 @@ PyTorch 传统 DataParallel 常用单进程多卡；DDP 的 CUDA 常见做法是
 
 假设每个 rank 的输入大小是 $B$ 字节，不计协议开销，这个例子每个 rank 向外发送 $2\times 3B/4 = 1.5B$ 字节，也接收同样多。通道和分块可以让多段数据流水起来，不等于每轮都启动一个 GPU kernel、先调用一次拷贝 API，再等 CPU 发下一棒。Ring 常是大消息的带宽基线，也能跨多种拓扑，但这不能推出它一定是推理里最常用的路径；实际服务也可能用框架自己的 AllReduce。
 
-Tree 沿树汇总，再把结果传回去；树的深度随 rank 数增长较慢，NCCL 还可以用双二叉树避免单树内部节点长期成为热点。小消息时，少等几轮可能比追带宽重要。如果有支持卸载的硬件，还可以让网络承担部分归约。下面用四张卡比较集中归约与 Ring，再看树形归约的轮数，以及节点内和跨节点的卸载路径。
+小消息时，少等几轮可能比追带宽重要；Tree 用更短的逻辑深度来解决这个问题。
 
 ### 用 α–β 模型把通信量换成时间 {#collective-cost-model}
 
@@ -101,25 +100,25 @@ $$
 第一项是两阶段加起来的启动成本；第二项是单 rank 发送的数据量乘以每字节传输时间。每个 rank 接收同样多，这里假定发送和接收可以重叠，不在带宽项里再乘一次 2。用 nccl-tests 对照时，先区分 algbw（算法数据量除以时间）和 busbw（乘集合操作换算系数），也别把计算结果直接当成实测物理链路带宽。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 720px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：两棵互补二叉树分别处理前后半段消息"><img width="720" height="240" src="../public/diagrams/nccl-double-tree-schematic.svg" alt="两棵互补二叉树分别处理前后半段消息" loading="lazy" /></button></div>
-  <figcaption><div align="center">逻辑示例。每份数据先向根归约，再向叶分发；一棵树的内部节点尽量在另一棵树做叶子。</div></figcaption>
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 690px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NCCL 官方双二叉树图，两个树交换内部节点和叶子的角色"><img width="800" height="443" src="../public/images/figures/nvidia-nccl-double-tree.png" alt="NCCL 官方双二叉树图，两个树交换内部节点和叶子的角色" loading="lazy" /></button></div>
+  <figcaption><div align="center"><a href="https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/">NVIDIA NCCL 2.4 原图</a>。同样的 rank 编号出现在两棵树；比较同一编号在两图里有没有孩子。</div></figcaption>
 </figure>
 </div>
 
-双二叉树把消息分两份，两个互补逻辑树并行。理想树从叶到根、再从根到叶，需要约两倍树高的阶段，随 rank 数按对数增长。单树的内部节点可能更忙，双树把转发角色摊开。这里的“树形”描述逻辑顺序，不是让所有卡把张量完整地发给同一个 root；真实带宽项还受分块流水、两棵树共享的链路和拓扑限制，不能把树当成固定的 AVL 实现，也不能承诺固定倍数。
+双二叉树把消息分两份，两个互补逻辑树并行。图里在一棵树有孩子的 rank，在另一棵树可以只作为叶子；中继职责不集中在同一批 rank。每半份数据从叶到根，再由根回到叶，理想通信深度约为两倍树高。这里的“树形”描述逻辑顺序，不是让所有卡把张量完整地发给同一个 root；真实带宽项还受分块流水、两棵树共享的链路和拓扑限制，不能把树当成固定的 AVL 实现，也不能承诺固定倍数。
 
 Ring 和 Tree 比的是各 rank 如何协作；如果支持在互连上做部分归约，就不必让所有工作都由 rank 自己完成。跨节点时，**CollNet** 可通过支持集合语义的网络插件，在节点内先归约，再利用支持的网络继续归约和分发。节点内则有利用 NVLink SHARP 的 **NVLS / NVLSTree**，不要把它与 InfiniBand 网络的 SHARP 混为一谈。
 
 也有的优化并不针对完整 AllReduce。比如只做 AllGather 或 ReduceScatter 时，**PAT**（Parallel Aggregated Trees）是面向多 rank、小到中等消息的候选之一。它是否可用取决于 NCCL 版本、拓扑和操作。选好算法，也还没决定这次传输用什么协议。
 
-## 3. LL、LL128 和 Simple 为什么不能固定选一个？
+## 3. LL、LL128 与 Simple 的选择
 
 LL 和 LL128 主要面向降低传输和同步延迟，Simple 常用于追求大消息的有效带宽。实际组合取决于消息字节数、rank 数、拓扑、NCCL 版本、是否存在特定硬件能力及其它可用路径。LL128 尤其不能在平台不支持时强开。Ring 不要求用对称窗口 API 才能运行，但「从不注册 buffer」也不对：普通通信与用户缓冲注册是不同机制，NCCL 还可以用注册优化受支持的路径。
 
 建连可以复用，但不能由此推断 NCCL 会对每一种相同规格都永久缓存一个算法。要判断线上选了什么，先在真实 rank 数和拓扑下看默认选择，并对比目标消息大小附近的延迟与带宽。可用 NCCL 的 TUNING 日志及 profiler 观察，在隔离实验里再用 NCCL_ALGO / NCCL_PROTO 限候选做对照；不要把某台机器的分界线写成所有系统的默认值。还要区分独立通信基准跑得多快，和通信同计算重叠后，模型关键路径是否真的缩短。
 
-## 4. 对称内存：用同一个逻辑偏移定位不同 rank 的缓冲
+## 4. 对称内存如何寻址
 
 可以把它记成 **「rank + 已注册窗口 + 偏移」**。例如 rank 0 和 rank 1 都登记了一段同用途的缓冲；访问 rank 1 窗口中的偏移 256，就定位到 rank 1 对应的存储，不是把 rank 0 的普通裸指针直接拿到 rank 1 也一定能解引用。在支持的本地访问域里，GPU kernel 可以拿到映射后的远端地址，用 load/store 访问对端数据。NCCL Device API 支持的 LSA（Load/Store Accessible）既包括 NVLink，也包括部分具备 CUDA P2P 的 PCIe 拓扑；跨网有 GIN 等另外的访问机制，不能把普通本地 load/store 延伸成任意跨机访问。
 
@@ -133,7 +132,7 @@ LL 和 LL128 主要面向降低传输和同步延迟，Simple 常用于追求大
 
 SM/CTA 使用量取决于算法、通道和实现，不能脱离 GPU、消息大小和实际 kernel 给出固定值。NVLS 卸载一部分归约也不等于端到端没有 GPU kernel。要比较哪种路径更快，应在目标拓扑和消息范围下同时测耗时与 SM 占用。
 
-## 5. 单边 All-to-All：不配对 Receive，不等于不等数据
+## 5. 单边 All-to-All 的数据与完成信号
 
 这里的单边、双边说的是**谁发起操作**，不是数据只能向一个方向走。
 

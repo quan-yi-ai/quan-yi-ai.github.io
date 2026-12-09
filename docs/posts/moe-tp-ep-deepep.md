@@ -1,6 +1,6 @@
 ---
-title: "MoE 的 TP、EP 与 DeepEP：一个 token 怎样跑完专家层？"
-description: "沿一个 token 解释共享专家、权重切分、两次通信与 DeepEP 的数据布局。"
+title: "MoE 并行：TP、EP、DP+EP 与 DeepEP"
+description: "用同一个 token 对比专家权重切片、跨节点派发与返回，再拆开 DeepEP 的通信路径。"
 tags: [operators, inference, hardware-communication]
 sidebar: false
 aside: right
@@ -12,11 +12,10 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="moe-tp-ep-deepep" tabindex="-1">MoE 的 TP、EP 与 DeepEP：一个 token 怎样跑完专家层？</h1>
-  <p class="asb-story-subtitle"><strong>先找专家，再弄清楚权重在哪、token 要去哪。</strong></p>
+  <h1 id="moe-tp-ep-deepep" tabindex="-1">MoE 并行：TP、EP、DP+EP 与 DeepEP</h1>
 </div>
 
-一个 token 本来在 GPU 0，Router 选中了专家 1 和专家 5。两张卡如果各放一部分完整专家，就要把 token 送到远端专家；如果两张卡各放每个专家的一半，它们就一起算两个专家，再把各自的部分和相加。先用这两张卡分清谁在算什么，再把专家移到另一台机器，看看同一个 token 为什么不一定要在跨机链路上发两份。
+同一个 token 选中了专家 E1 和 E5。做 TP 时，两张 GPU 一起计算这两个专家的切片；做 EP 时，才需要把激活送到拥有相应专家的卡。这两个选择决定了后面要搬的是部分结果，还是 token 激活和专家输出。
 
 ## 1. Transformer Block 里，MoE 替换的是 FFN
 
@@ -26,9 +25,9 @@ lastUpdated: false
 - **共享专家**：每个 token 都经过，不参加路由专家的 Top-K 竞争。共享专家的输出加到路由专家的加权输出上，随后接回残差。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大示意图"><img width="660" height="300" src="../public/diagrams/moe-block-shared-routed.svg" alt="图 1：DeepSeek-V3 的 MoE 路径简图。共享专家总会执行，Top-K 只在路由专家里选。" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 1：DeepSeek-V3 的 MoE 路径简图。共享专家总会执行，Top-K 只在路由专家里选。</div></figcaption>
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 690px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V3 论文架构图：左侧 Transformer Block，右上是含共享和路由专家的 DeepSeekMoE，右下是 MLA"><img width="1687" height="1357" src="../public/images/figures/moe-original/deepseek-v3-basic-architecture.png" alt="DeepSeek-V3 论文架构图：左侧 Transformer Block，右上是含共享和路由专家的 DeepSeekMoE，右下是 MLA" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1：看右上角的 DeepSeekMoE。绿色共享专家绕过 Top-K，蓝色路由专家按 Router 选择后加权。图源：<a href="https://arxiv.org/html/2412.19437v2#S2.F2">DeepSeek-V3 技术报告图 2</a>。</div></figcaption>
 </figure>
 </div>
 
@@ -47,12 +46,10 @@ DeepSeek-V3 的 MoE 层有 **1 个共享专家、256 个路由专家，每个 to
 
 ## 2. 两张卡、八个专家：TP 切专家内部，EP 切专家集合
 
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大示意图"><img width="660" height="325" src="../public/diagrams/moe-tp-vs-ep-two-gpu.svg" alt="图 2：两张卡放八个路由专家。TP 每卡放每个专家的一部分；EP 每卡放四个完整专家。" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 2：两张卡放八个路由专家。TP 每卡放每个专家的一部分；EP 每卡放四个完整专家。</div></figcaption>
-</figure>
-</div>
+| 布局 | GPU 0 的专家权重 | GPU 1 的专家权重 | 本例的跨卡数据 |
+| --- | --- | --- | --- |
+| TP2 | E0–E7 的第一片 | E0–E7 的第二片 | E1、E5 各自的输出部分和 |
+| EP2 | 完整 E0–E3 | 完整 E4–E7 | E5 所需的 token 激活，以及 E5 的输出 |
 
 ### 纯 TP：算同一批 token，但每张卡只算专家的一部分
 
@@ -68,9 +65,22 @@ EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价
 
 ### TP 和 EP 一起用，或者 Attention 用 DP
 
-如果确实为同一个 MoE FFN 设 **专家内 TP4 × EP8**，可以理解成 8 个专家分组，每组有 4 个 rank 共同算专家切片。沿 EP 维度交换 token，沿专家内 TP 维度合并部分结果。不要把它和「Attention TP4 / MoE EP8」混成同一种布局：同一批 GPU 可以在 Attention 和 MoE 使用不同的分组方式。若 Attention 侧用 DP，不同 rank 或副本先处理各自的请求/token；进入 MoE 后，再按专家位置交换这些激活，这就是常说的 DP Attention + EP MoE。
+**专家内 TP4 × EP8** 表示 8 个专家分组，每组 4 个 rank 共同算专家切片：沿 EP 维度交换 token，沿专家内 TP 维度合并部分结果。这不同于 Attention TP + MoE EP（NVIDIA 指南记作 TEP）；后者说的是 Attention 和 MoE 各自采用什么布局。
 
-选型不能用「想降 TTFT 就选 TP」一刀切。跨机、小 batch 时，EP 的发送启动和稀疏小 GEMM 可能是负担；大 token 批次、专家规模大或具备快互连时，EP 的完整 GEMM 可能更划算。固定资源和负载，分别看 [TTFT、TPOT](./llm-performance-metrics.md)、吞吐和通信占比，再决定怎么配。
+### 两台节点，每台两张卡：Attention DP4 + MoE EP4
+
+四张卡在 Attention 阶段各自处理一批请求，持有同一套 Attention 权重；在 MoE 阶段复用这四张卡，但每卡只放两个完整路由专家。这就是 **Attention DP + MoE EP**，[NVIDIA TensorRT-LLM 指南](https://nvidia.github.io/TensorRT-LLM/latest/developer-guide/moe-perf-guide.html)记作 DEP。这里的 DP4 和 EP4 描述同一批 GPU 在两个阶段的分工，**不是 DP4 × EP4 共 16 张卡**。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 744px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：两台节点各两张 GPU；GPU 0 的 token 在本地运行 Attention 和专家 E1，远端 GPU 2 算 E5 后返回"><img width="744" height="324" src="../public/diagrams/moe-attention-dp4-ep4-two-nodes.svg" alt="两台节点各两张 GPU；GPU 0 的 token 在本地运行 Attention 和专家 E1，远端 GPU 2 算 E5 后返回" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 2：假定路由器选中 E1 和 E5。只画这一枚 token 的跨机交换；同一 EP 组里的其他 token 可走别的路径。</div></figcaption>
+</figure>
+</div>
+
+GPU 0 的 token 先在本地做 Attention 和 Router；E1 本地算，E5 所需激活发到节点 B 的 GPU 2。E5 算完把输出送回 GPU 0，再按路由权重合并。图中的 EP 交换按目的地派发，不是把 Attention 的 KV Cache 复制到专家卡。真实规模下，[DeepSeek 发布的推理配置](https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md#large-scale-cross-node-expert-parallelism-ep)给出了 Decode 的 MLA DP144 与路由专家 EP144，对应 18 台 × 8 GPU；那份运行配置与技术报告中的早期部署方案不是同一配置。
+
+DP+EP 也不保证更快。跨机、小 batch 时，EP 的通信启动和稀疏小 GEMM 可能更贵；固定同一负载，分别看 [TTFT、TPOT](./llm-performance-metrics.md)、吞吐和通信耗时。
 
 ## 3. 共享专家的权重一定每张卡都有吗？
 
@@ -86,12 +96,12 @@ EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价
 
 ## 4. DeepEP V1：Normal 和 Low Latency 针对两类工作
 
-保留前面的路由结果，**只改专家摆放**：token 仍在源节点 A，这次把专家 1、5 分别放到另一台机器的 B0、B1 两张卡上。现在两个专家都要吃同一份激活。问题变成：一定要跨机发两份，还是可以只发到节点 B，再由节点内链路分给两张卡？下面比较的是 DeepEP V1 的两条路径，不是 DP+EP 的通用规定。
+现在保持 E1、E5 的路由决定不变，但把两者都放到节点 B：E1 在 B0，E5 在 B1。节点 A 的源卡 A0 如何送同一份激活？下面比较 [DeepEP V1](https://github.com/deepseek-ai/DeepEP/tree/v1.2.1) 两条路径。**DeepEP 是通信库，DP+EP 是并行布局**；同一个布局可以选择不同的通信实现。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大示意图"><img width="660" height="315" src="../public/diagrams/deepep-v1-delivery-paths.svg" alt="图 3：跨节点示意。Normal 可先跨机发一份再节点内分发；早期 Low Latency 路径直达目标 rank。" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 3：跨节点示意。Normal 可先跨机发一份再节点内分发；早期 Low Latency 路径直达目标 rank。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 744px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepEP V1 跨机 Dispatch：同样两台节点各两卡，Normal 发送一份后机内分发，早期 Low Latency 分别直发目标卡"><img width="744" height="384" src="../public/diagrams/deepep-two-node-dispatch-comparison.svg" alt="DeepEP V1 跨机 Dispatch：同样两台节点各两卡，Normal 发送一份后机内分发，早期 Low Latency 分别直发目标卡" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 3：同一源 token、同一对目标专家，仅比较这个摆放下的 Dispatch。Normal 的 B0 是示意中转卡，不是所有拓扑的固定配置。</div></figcaption>
 </figure>
 </div>
 
@@ -109,10 +119,10 @@ EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价
 
 这里的空槽只是固定容量或对齐占位，不是一个 token。一个 token 命中多个本地专家时，链路上可只发一次，GEMM 视图中仍可能出现多条路由记录。实际 buffer 还可以是「先专家、再来源 rank」，或接收后重排；上表用来读布局，不是给所有 DeepEP 版本规定 ABI。Combine 还要保留来源位置，才能把专家结果送还正确的 token。
 
-把整个过程串起来：**模型决定选谁，权重布局决定去哪，通信布局决定怎么搬，GEMM 布局决定怎么算。** 通信 API 的双边、单边以及 NCCL 的 AllReduce 算法另见 [NCCL 通信](./nccl-allreduce-communication.md)。
+[NCCL 通信](./nccl-allreduce-communication.md)另讲了双边和单边通信、集合算法，以及它们与物理互连的关系。
 
 ## 参考资料
 
-- [DeepSeek-V3 技术报告 §2 与架构原图](https://arxiv.org/html/2412.19437#S2) · [§3：跨节点通信、混合精度与推理部署](https://arxiv.org/html/2412.19437#S3)
+- [DeepSeek-V3 技术报告 §3：跨节点通信、混合精度与推理部署](https://arxiv.org/html/2412.19437v2#S3)
 - [DeepSeek-V3 参考推理代码](https://github.com/deepseek-ai/DeepSeek-V3/blob/main/inference/model.py)
-- [DeepEP V1.2.1 文档](https://github.com/deepseek-ai/DeepEP/tree/v1.2.1) · [V1 Low Latency 的 NVLink 支持](https://github.com/deepseek-ai/DeepEP/pull/173) · [DeepEP 当前接口](https://github.com/deepseek-ai/DeepEP)
+- [DeepEP V1 Low Latency 的 NVLink 支持](https://github.com/deepseek-ai/DeepEP/pull/173) · [DeepEP 当前接口](https://github.com/deepseek-ai/DeepEP)

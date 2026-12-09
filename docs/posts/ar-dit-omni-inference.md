@@ -1,5 +1,5 @@
 ---
-title: "AR 与 DiT 的推理有什么不同？从生成依赖到 Qwen3-Omni"
+title: "自回归模型与 DiT 的推理机制"
 description: "对比自回归解码和 DiT 去噪的计算、掩码与并行，再拆解 Qwen3-Omni 的三阶段语音链路。"
 tags: [inference, model-architecture]
 sidebar: false
@@ -12,7 +12,7 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="ar-dit-omni-inference" tabindex="-1">AR 与 DiT 的推理有什么不同？从生成依赖到 Qwen3-Omni</h1>
+  <h1 id="ar-dit-omni-inference" tabindex="-1">自回归模型与 DiT 的推理机制</h1>
   <p class="asb-story-subtitle"><strong>看清模型每一步在等待什么，才能选对并行和加速方式</strong></p>
 </div>
 
@@ -20,7 +20,14 @@ lastUpdated: false
 
 AR（Autoregressive，自回归）是生成方式；DiT（Diffusion Transformer）是用 Transformer 处理去噪等连续生成步骤的架构。架构不决定训练目标：例如 Stable Diffusion 3 用 Transformer 做 Rectified Flow，推理时逐步更新潜变量，但不能据此把 Flow Matching 当作所有 DiT 的必选项。**多模态也不是 AR 的反面。** 同一个模型可以理解图像或音频，再以自回归方式生成语音。Qwen3-Omni 正好说明，不能只凭输入输出的模态判断计算路径。
 
-## 1. 对比六个维度：生成一步在做什么？
+## 1. AR 追加 token，DiT 更新潜变量网格
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 600px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 AR 与 DiT 生成过程对照图"><img width="640" height="365" src="../public/diagrams/ar-dit-generation-flow.svg" alt="AR 先得到下一个 token 再推进序列，DiT 每步更新整张潜变量网格而不追加 patch，两者都需要等待上一步。" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1：AR 改变序列长度，DiT 在同一张网格上迭代。单步里能并行处理多个位置，不代表相邻去噪步能任意并行。</div></figcaption>
+</figure>
+</div>
 
 | 维度 | 自回归模型 | 图像 DiT |
 | --- | --- | --- |
@@ -31,12 +38,6 @@ AR（Autoregressive，自回归）是生成方式；DiT（Diffusion Transformer�
 | Attention 掩码 | 因果注意力：只能看当前和更早的位置 | 典型图像 DiT 对当前视觉网格用双向自注意力，不施加因果掩码 |
 | 并行方式 | DP 分请求；TP／EP 分层内计算；PP 分层；CP／SP 分上下文或序列 | 可用 TP、DP 和适用模型的 EP，还常见序列并行、CFG 分支并行、HSDP 与 VAE Patch 并行 |
 
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 AR 与 DiT 生成过程对照图"><img width="660" height="456" src="../public/diagrams/ar-dit-generation-flow.svg" alt="AR 先得到下一个 token 再推进序列，DiT 每步更新整张潜变量网格而不追加 patch，两者都需要等待上一步。" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 1：AR 改变序列长度，DiT 在同一张网格上迭代。单步里能并行处理多个位置，不代表相邻去噪步能任意并行。</div></figcaption>
-</figure>
-</div>
 
 ### 因果掩码和双向注意力，为什么不一样？
 

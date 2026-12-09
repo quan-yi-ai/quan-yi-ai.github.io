@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="706" viewBox="0 0 864 706" role="img" aria-labelledby="title desc">
+<title id="title">PPO 与 GRPO 按同一逻辑步骤对照</title>
+<desc id="desc">保留原图两列九行的配对。PPO 使用 Critic 与 GAE，GRPO 使用组内奖励。虚线框是可选 Reference Logprob；红色外循环回到采样，绿色内循环复用本批数据。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#526c76"/></marker><marker id="red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#aa4936"/></marker><marker id="green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#286548"/></marker></defs>
+<g font-family="system-ui, -apple-system, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="1" y="1" width="862" height="704" rx="16" fill="#fcfdfe" stroke="#ccd9df" stroke-width="1.5"/>
+<text x="221" y="48" text-anchor="middle" font-size="24" fill="#192d39" font-weight="650">PPO（有 Critic）</text>
+<text x="643" y="48" text-anchor="middle" font-size="24" fill="#192d39" font-weight="650">GRPO（无 Critic）</text>
+<path d="M432 66v522" fill="none" stroke="#e2e8eb" stroke-width="2" stroke-linecap="round"/>
+<rect x="54" y="77" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="221" y="108" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">取一批 Prompt</text>
+<rect x="476" y="77" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="643" y="108" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">取一批 Prompt</text>
+<path d="M221 125v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="54" y="138" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="221" y="159" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">Rollout：生成 Response</text>
+<text x="221" y="178" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">示例：每题采 1 条</text>
+<path d="M643 125v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="476" y="138" width="334" height="48" rx="8" fill="#fff1df" stroke="#c38b54" stroke-width="1.5"/>
+<text x="643" y="159" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">Rollout：同题采 G 条</text>
+<text x="643" y="178" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">按 Prompt 成组</text>
+<path d="M221 186v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="54" y="199" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="221" y="230" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">给每条 Response 打分</text>
+<path d="M643 186v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="476" y="199" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="643" y="230" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">给组中每条 Response 打分</text>
+<path d="M221 247v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="54" y="260" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="221" y="281" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">记录行为策略的 Old Logprob</text>
+<text x="221" y="300" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">Rollout 记录或匹配后重算</text>
+<path d="M643 247v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="476" y="260" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="643" y="281" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">记录行为策略的 Old Logprob</text>
+<text x="643" y="300" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">Rollout 记录或匹配后重算</text>
+<path d="M221 308v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="54" y="321" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="221" y="342" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">Reference Logprob</text>
+<text x="221" y="361" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">可选，供 KL 使用</text>
+<path d="M643 308v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="476" y="321" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="643" y="342" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">Reference Logprob</text>
+<text x="643" y="361" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">可选，供 KL 使用</text>
+<path d="M221 369v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="54" y="382" width="334" height="48" rx="8" fill="#fff1df" stroke="#c38b54" stroke-width="1.5"/>
+<text x="221" y="403" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">Critic 估值 + GAE</text>
+<text x="221" y="422" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">计算逐 token 的 Advantage</text>
+<path d="M643 369v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="476" y="382" width="334" height="48" rx="8" fill="#fff1df" stroke="#c38b54" stroke-width="1.5"/>
+<text x="643" y="403" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">组内奖励归一化得到 Advantage</text>
+<text x="643" y="422" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">A = (r − 组均值) / 组标准差</text>
+<path d="M221 430v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="54" y="443" width="334" height="48" rx="8" fill="#fff1df" stroke="#c38b54" stroke-width="1.5"/>
+<text x="221" y="464" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">Actor Loss：Clip（可选 KL）</text>
+<text x="221" y="483" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">Critic Loss：Value MSE</text>
+<path d="M643 430v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="476" y="443" width="334" height="48" rx="8" fill="#fff1df" stroke="#c38b54" stroke-width="1.5"/>
+<text x="643" y="464" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">Actor Loss：Clip（可选 KL）</text>
+<text x="643" y="483" text-anchor="middle" font-size="16" fill="#415763" font-weight="550">无 Critic Loss</text>
+<path d="M221 491v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="54" y="504" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="221" y="535" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">更新 Actor 和 Critic</text>
+<path d="M643 491v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="476" y="504" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="643" y="535" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">更新 Actor（无 Critic）</text>
+<path d="M221 552v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="54" y="565" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="221" y="596" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">把 Actor 权重同步给推理引擎</text>
+<path d="M643 552v11" fill="none" stroke="#526c76" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="476" y="565" width="334" height="48" rx="8" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="643" y="596" text-anchor="middle" font-size="19" fill="#192d39" font-weight="650">把 Actor 权重同步给推理引擎</text>
+<path d="M54 589C11 556 11 208 54 104" fill="none" stroke="#aa4936" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#red)"/>
+<path d="M810 589C853 556 853 208 810 104" fill="none" stroke="#aa4936" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#red)"/>
+<path d="M388 529Q461 521 388 470" fill="none" stroke="#286548" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#green)"/>
+<path d="M476 529Q403 521 476 470" fill="none" stroke="#286548" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#green)"/>
+<rect x="398" y="489" width="68" height="43" rx="5" fill="#f7fcf8" stroke="#79a38e" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="432" y="505" text-anchor="middle" font-size="15" fill="#286548" font-weight="650">内层更新</text>
+<text x="432" y="522" text-anchor="middle" font-size="12" fill="#286548" font-weight="650">mini-batch</text>
+<rect x="53" y="640" width="22" height="17" rx="3" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5"/>
+<text x="83" y="654" text-anchor="start" font-size="17" fill="#192d39" font-weight="650">共有系统步骤</text>
+<rect x="227" y="640" width="22" height="17" rx="3" fill="#fff1df" stroke="#c38b54" stroke-width="1.5"/>
+<text x="257" y="654" text-anchor="start" font-size="17" fill="#192d39" font-weight="650">算法差异</text>
+<rect x="378" y="640" width="22" height="17" rx="3" fill="#eaf3f8" stroke="#78a4b9" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="408" y="654" text-anchor="start" font-size="17" fill="#192d39" font-weight="650">可选</text>
+<path d="M510 648h31" fill="none" stroke="#aa4936" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#red)"/>
+<text x="550" y="654" text-anchor="start" font-size="17" fill="#192d39" font-weight="650">外层：采新数据</text>
+<path d="M510 676h31" fill="none" stroke="#286548" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#green)"/>
+<text x="550" y="682" text-anchor="start" font-size="17" fill="#192d39" font-weight="650">内层：复用本批数据</text>
+</g>
+</svg>

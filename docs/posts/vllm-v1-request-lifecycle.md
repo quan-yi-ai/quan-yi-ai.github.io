@@ -1,5 +1,5 @@
 ---
-title: "vLLM V1 架构：一条请求怎样从进队到流式输出？"
+title: "vLLM V1 的请求调度与执行"
 description: "沿一次请求和一轮模型执行，区分 API 前端、EngineCore、Scheduler、KVCacheManager、Executor 与 OutputProcessor。"
 tags: [inference]
 sidebar: false
@@ -12,18 +12,18 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="vllm-v1-request-lifecycle" tabindex="-1">vLLM V1 架构：一条请求怎样从进队到流式输出？</h1>
+  <h1 id="vllm-v1-request-lifecycle" tabindex="-1">vLLM V1 的请求调度与执行</h1>
   <p class="asb-story-subtitle"><strong>谁决定这一轮算什么，谁真正执行，谁把 token 变成客户端看到的文字？</strong></p>
 </div>
 
 A 刚发来一条长 prompt；B 已经在流式输出，还没说完。下一轮 GPU 应该继续为 B 解码，还是拿一部分预算处理 A 的 prompt？谁给它们分 KV Cache？等 GPU 回来，谁判断 B 是否结束，又是谁把那几个 token 转成文字发出去？
 
-这些问题对应不同模块。本文沿 vLLM V1 常见的 OpenAI 兼容在线服务路径来走，进程和调用细节以所引版本为例。
+这些问题对应不同模块。下面沿一轮 vLLM V1 在线服务执行，看两条请求怎样进批，B 的新 token 又怎样变成客户端看到的文本。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 vLLM V1 请求链路"><img width="660" height="492" src="../public/diagrams/vllm-v1-request-flow.svg" alt="API 前端预处理后将请求送到 EngineCore；Scheduler 做调度并管理 KV 使用，经 Executor 调用 GPU Worker；返回的结构化结果经前端 OutputProcessor 变成客户端输出。" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 1：中间的调度和执行会反复进行。GPU 返回的是本轮执行结果，不是已经封装好的 HTTP 响应。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 590px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 vLLM V1 请求链路"><img width="660" height="364" src="../public/diagrams/vllm-v1-request-flow.svg" alt="API 前端预处理后将请求送到 EngineCore；Scheduler 做调度并管理 KV 使用，经 Executor 调用 GPU Worker；返回的结构化结果经前端 OutputProcessor 变成客户端输出。" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1：A 有待算的 prompt，B 已在 Decode。图只画一轮，Scheduler 更新完状态后还要继续排下一轮。</div></figcaption>
 </figure>
 </div>
 
@@ -37,7 +37,7 @@ A 刚发来一条长 prompt；B 已经在流式输出，还没说完。下一轮
 
 Scheduler 并不是只挑一张「请求名单」。它还得记录每条请求有哪些 token 已算过、还有多少工作要做、本轮可以分给它多少 token 预算，以及放得下多少 KV。可以把它理解成给下一轮模型执行排一张工作单。
 
-回到开头：如果 B 要推进一个 decode token，A 的 prompt 又太长，启用并满足分块条件时，引擎可以把 A 的一段 Prefill 和 B 的 Decode 放进同一轮。下一轮会重新决策：完成的请求退出，新的请求可以进入。这就是<strong>连续批处理（Continuous Batching）</strong>的关键，不必等整批请求全结束再换下一批。是否实际把 Prefill 和 Decode 混在同一轮，取决于配置、预算和当时有哪些请求。
+假设这轮有 5 个 token 的计算预算，B 要推进 1 个 Decode token。在分块 Prefill 开启且 KV 块够用的示意场景中，Scheduler 可以把其余 4 个位置给 A，A、B 就能同轮执行。这里的数字只说明工作单如何分配，不是 vLLM 的默认配置。下一轮会重新决策：完成的请求退出，新的请求可以进入。这就是<strong>连续批处理（Continuous Batching）</strong>的关键，不必等整批请求全结束再换下一批。是否实际把 Prefill 和 Decode 混在同一轮，取决于配置、预算和当时有哪些请求。
 
 **KVCacheManager 解决的是这些 token 的 KV 写在哪里、哪些已经可用、何时能回收。** 调度时，Scheduler 会向它查可复用的前缀、申请本轮所需的块。GPU Worker 再按块表读写实际的 KV 张量。PagedAttention 让逻辑上连续的 KV 可以分布在不同物理块；连续批处理则决定这一轮有哪些请求一起算。两者配合，但<strong>一个管 KV 如何寻址，一个管如何安排本轮工作</strong>。缓存的分配与复用可接着看[《从 Prefill、Decode 到 KV Cache》](./prefill-decode-kv-cache.md)。
 
@@ -45,7 +45,7 @@ Scheduler 并不是只挑一张「请求名单」。它还得记录每条请求�
 
 EngineCore 拿到本轮计划后，通过 Executor 把工作交给各 Worker。Executor 把已排好的工作分发给 Worker，并组织各 rank 执行；它不重新选择要进批的请求，也不替 Worker 执行 GPU 算子。Worker 中的 ModelRunner 根据计划准备本轮的 token、位置、块表和 Attention 元数据，再执行模型前向，得到需要出结果的各位置的 logits。执行端随后按采样设置选择 token，返回本轮生成的 token ID。
 
-所以，Scheduler 能决定「让 A 处理一段 prompt，让 B 继续一步」，却不负责执行模型前向，也不负责根据 logits 采样。分清这条边界，才知道是该查调度日志，还是该查设备上的 kernel 与算子耗时。
+在这个例子里，A 的这段 prompt 没算到输入末尾，只推进输入计算；B 的一步会返回一个新 token ID。若同时有多张卡，执行结果仍按请求对应回同一张工作单。
 
 ## 4. 执行后，Scheduler 更新状态，前端才负责回包
 
@@ -55,9 +55,9 @@ GPU 返回本轮结果后，EngineCore 让 Scheduler 处理 <code>update_from_ou
 
 ## 5. 用这条链路定位问题
 
-如果 A 一直等不到执行，先看等待队列和调度预算；如果某条请求进了批却一直分不到新位置，检查 KV 块和抢占；如果 GPU 这一轮本身耗时长，去看 Worker 的前向和设备时间线；如果引擎已经产出 token 而客户端迟迟收不到，继续查 OutputProcessor 和流式回包。
-
-回到开头，A 和 B 怎样共享一轮 GPU 时间，是 Scheduler 的决定。它依赖缓存管理和设备执行，但最终把 B 的 token 变成用户读得到的文字，是前端输出链路的工作。
+- **A 一直没进批**：先看等待队列、token 预算和 KV 块是否足够。
+- **A、B 都已进批，但这轮耗时长**：查 ModelRunner 的前向、Attention 和设备时间线。
+- **B 的 token 已生成，客户端还没看到文本**：查反分词是否已能输出可显示字节、API 流式回包和网络路径。
 
 ## 参考资料
 

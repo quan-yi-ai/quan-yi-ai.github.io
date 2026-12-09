@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="744" height="324" viewBox="0 0 744 324" role="img" aria-labelledby="title desc">
+  <title id="title">Attention DP4 + MoE EP4：两台节点，各两张卡</title>
+  <desc id="desc">GPU 0 和 1 在节点 A，GPU 2 和 3 在节点 B。每卡运行 Attention 副本并存放两个完整路由专家。GPU 0 为 token 算 Attention，路由到本地专家 1 和 GPU 2 的专家 5。Dispatch 将激活发给 GPU 2，Combine 将专家输出送回 GPU 0。</desc>
+  <defs>
+    <marker id="send" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#226789"/></marker>
+    <marker id="back" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#99682e"/></marker>
+  </defs>
+  <rect width="744" height="324" rx="16" fill="#f8fafb"/>
+  <g font-family="system-ui,'Noto Sans CJK SC',sans-serif" fill="#143044">
+    <text x="372" y="35" text-anchor="middle" font-size="21" font-weight="600">四卡各跑一份 Attention，共同组成一个 EP 组</text>
+    <g fill="#fff" stroke="#bccad4" stroke-width="1.5">
+      <rect x="22" y="54" width="338" height="149" rx="12"/><rect x="384" y="54" width="338" height="149" rx="12"/>
+    </g>
+    <g font-size="22" font-weight="650">
+      <text x="36" y="84">节点 A</text><text x="398" y="84">节点 B</text>
+    </g>
+    <g font-size="16" fill="#4c6272" text-anchor="end">
+      <text x="345" y="83">2 GPU</text><text x="707" y="83">2 GPU</text>
+    </g>
+    <g text-anchor="middle">
+      <rect x="36" y="98" width="146" height="88" rx="8" fill="#dbeef7"/><rect x="195" y="98" width="146" height="88" rx="8" fill="#f0f3f5"/>
+      <rect x="398" y="98" width="146" height="88" rx="8" fill="#fff0da"/><rect x="557" y="98" width="146" height="88" rx="8" fill="#f0f3f5"/>
+      <g font-size="20" font-weight="650"><text x="109" y="127">GPU 0</text><text x="268" y="127">GPU 1</text><text x="471" y="127">GPU 2</text><text x="630" y="127">GPU 3</text></g>
+      <g font-size="19"><text x="109" y="157">E0 · <tspan font-weight="700">E1</tspan></text><text x="268" y="157">E2 · E3</text><text x="471" y="157">E4 · <tspan font-weight="700">E5</tspan></text><text x="630" y="157">E6 · E7</text></g>
+    </g>
+    <path d="M109 204v27h362v-23" fill="none" stroke="#226789" stroke-width="3" marker-end="url(#send)"/>
+    <text x="290" y="222" text-anchor="middle" fill="#226789" font-size="18" font-weight="650">Dispatch：激活发给 E5</text>
+    <path d="M506 204v62H144v-58" fill="none" stroke="#99682e" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#back)"/>
+    <text x="325" y="291" text-anchor="middle" fill="#865b2c" font-size="18" font-weight="650">Combine：E5 输出回到 GPU 0</text>
+    <text x="36" y="310" font-size="16" fill="#4c6272">GPU 0：请求在本地做 Attention；E1 留本地计算</text>
+  </g>
+</svg>

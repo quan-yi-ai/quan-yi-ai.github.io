@@ -13,12 +13,9 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="eplb-expert-parallel-load-balancing" tabindex="-1">EPLB：MoE 推理怎样把热门专家的负载摊到多张卡？</h1>
-  <p class="asb-story-subtitle"><strong>从两张卡的放置例子，到初始化、前向和在线重平衡</strong></p>
 </div>
 
-两张 GPU 各放着几名 MoE 专家，却不一定分到一样多的 token。如果某一层大部分 token 都选了同一个专家，放着它的 GPU 得算得更久，其他 GPU 则可能提前做完自己的那部分；需要汇合的后续工作还得等最忙的那张卡。
-
-<strong>EPLB（Expert Parallelism Load Balancer，专家并行负载均衡）</strong>要解决的就是这件事。它不是一个 MoE 算子，也不是重新训练 Router。以 vLLM、SGLang 的常见在线路径来说：启动时要有初始的权重放置和映射，MoE 前向用当前映射选副本，达到重平衡条件才重新算布局、搬权重。下面把这三件事拆开。
+两张 GPU 各有两个专家槽位，最忙那张卡却要处理 90 个 token，另一张只有 10 个。只把热门专家挪过去，还是有一张卡要单独消化 80 个 token。 **EPLB（Expert Parallelism Load Balancer，专家并行负载均衡）** 重排专家权重，必要时为热门专家放多个副本，再把路由流量分给副本；它不需要重新训练 Router。
 
 ## 1. 两张卡：为什么复制的是 A？
 
@@ -27,17 +24,17 @@ lastUpdated: false
 在 GPU 1 放一份 **A 的相同权重**，再让原本路由到 A 的 token 分别去两个副本。假设恰好各分 40 个，两张卡就都处理 50 个 token。模型里还是只有三个逻辑专家；新增的是一个物理副本和它占据的权重槽位。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 EPLB 两卡复制专家示意图"><img width="660" height="456" src="../public/diagrams/eplb-two-gpu.svg" alt="原来 GPU 0 与 GPU 1 分别处理 90 和 10 个 token。给 GPU 1 加上 A 的副本并假设 A 的 token 对半分，两卡各处理 50 个 token。" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 1：复制的是 A 的权重，不是让两张卡重复算同一个 token。50 对 50 是假设均分后的算例，不是实测或算法保证。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 700px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：EPLB 算例的负载条形图：原来两卡分别处理 90 与 10 个 token；复制 A 的权重并均分后，两卡分别处理 50 个"><img width="700" height="320" src="../public/diagrams/eplb-gpu-token-load-before-after.svg" alt="EPLB 算例的负载条形图：原来两卡分别处理 90 与 10 个 token；复制 A 的权重并均分后，两卡分别处理 50 个" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1：条长表示各 GPU 处理的 token 数。复制的是 A 的权重，原来的 80 个 A token 分开执行；没有重复计算。</div></figcaption>
 </figure>
 </div>
 
-如果只挪 A 而不复制，80 个 token 仍然挤在一张卡；如果复制 B，能分掉的只是 B 的一小部分。这个例子也说明，**专家数量平均，不代表计算量平均**。实际分流还取决于当步哪些 token 选了 A、如何选副本，以及通信约束。比如 A 按 50 对 30 分，GPU 负载就是 60 对 40。
+50 对 50 是均分的算例，不是实测，也不是静态放置能保证的结果。如果该步 A 按 50 对 30 分，两张卡的实际负载就是 60 对 40。
 
 ## 2. 先算放置，再让前向消费这份映射
 
-DeepSeek 开源的 EPLB 代码是一个**放置算法**。它吃进去的是每个逻辑专家的预计负载和可用的物理槽位，给出每个专家的副本数和位置。一个直观的理解是：如果某专家预计有 80 个 token，有两份副本，规划时可先按每份预计 40 个来算。DeepSeek 的实现反复给「预计负载 ÷ 当前副本数」最大的专家增加副本，再把副本按负载分配到设备。它还有分层策略，把专家组和节点约束纳入计算，不是单看哪张卡最闲。
+[DeepSeek 开源的 EPLB](https://github.com/deepseek-ai/EPLB)是一个**放置算法**。它吃进去的是每个逻辑专家的预计负载和可用的物理槽位，给出每个专家的副本数和位置。一个直观的理解是：如果某专家预计有 80 个 token，有两份副本，规划时可先按每份预计 40 个来算。DeepSeek 的实现反复给「预计负载 ÷ 当前副本数」最大的专家增加副本，再把副本按负载分配到设备。它还有分层策略，把专家组和节点约束纳入计算，不是单看哪张卡最闲。
 
 规划完成后，框架要维护两套信息：**逻辑专家对应哪些物理槽位**，以及**各槽位实际装的是谁的权重**。前向过程可以这样读：
 
@@ -46,6 +43,15 @@ DeepSeek 开源的 EPLB 代码是一个**放置算法**。它吃进去的是每�
 3. **Dispatch 和专家 GEMM 执行。** 按物理位置发送 token、计算专家输出，再按组合权重聚合。一个选中的逻辑专家只需执行一个副本。
 
 因此，**前向里确实有 EPLB 相关操作，但它是在用放置结果，不是在每次调用 MoE 算子前重新做全局放置**。需要调整时，应把已准备好的权重与新映射配套切换；只改表、不搬权重，token 就有可能被送去算另一个专家。
+
+除复制热门专家，**重新摆放已有专家**也能化解热点。下图给出 NVIDIA TensorRT-LLM Wide-EP 的一个例子：把 GPU 2 的较热专家与 GPU 3 的较冷专家互换。它展示的是迁移权重，不是前面 A 专家的复制算例。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA Wide-EP 原图：EPLB 在三张 GPU 间重排不同热度的专家，缓解最忙卡的负载"><img width="1280" height="720" src="../public/images/figures/moe-original/nvidia-wide-ep-figure-4.gif" alt="NVIDIA Wide-EP 原图：EPLB 在三张 GPU 间重排不同热度的专家，缓解最忙卡的负载" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 2：三张卡的专家槽位没有增加；变化的是专家的摆放。图源：<a href="https://developer.nvidia.com/blog/scaling-large-moe-models-with-wide-expert-parallelism-on-nvl72-rack-scale-systems/">NVIDIA Wide-EP 技术博客图 4</a>。</div></figcaption>
+</figure>
+</div>
 
 ## 3. 推理框架在什么时候做这些事？
 
@@ -65,7 +71,7 @@ DeepSeek 开源的 EPLB 代码是一个**放置算法**。它吃进去的是每�
 
 在普通 Top-K 路径里，Router 输出逻辑 ID 后，分发前按当前层的位置元数据转换物理 ID，并记录专家统计。在线 EPLBManager 在符合条件的前向结束后推进计数；到重平衡间隔才读累计分布、判断是否值得重排。若要调整，更新的是专家权重以及对应的位置表，不只是改一张映射表。层比较多时，更新也可以分成几批。它不是每来一个请求就全模型重排一次。
 
-如果你在代码里找不到一条单独的「映射」算子，也不用奇怪：例如 SGLang 的一条 MegaGate 融合路径，会把副本映射交给路由内核，直接写出物理 ID 和组合权重。**它融合的是使用当前布局的映射，不是把全局重平衡塞进每次前向。**
+如果你在代码里找不到一条单独的「映射」算子，也不用奇怪：例如 SGLang 的 MegaGate 融合路径可把副本映射直接交给路由内核，输出物理 ID 与组合权重；仍然使用已有的布局。
 
 ## 4. 怎么判断有没有赚到？
 
@@ -75,7 +81,6 @@ DeepSeek 开源的 EPLB 代码是一个**放置算法**。它吃进去的是每�
 
 ## 参考资料
 
-- [DeepSeek EPLB 放置算法与输入输出](https://github.com/deepseek-ai/EPLB)
 - [vLLM EPLB 配置](https://docs.vllm.ai/en/stable/serving/expert_parallel_deployment/)；源码：[初始放置与状态](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/distributed/eplb/eplb_state.py#L445-L462) · [Router 物理映射与统计](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/model_executor/layers/fused_moe/eplb_triton.py#L20-L46) · [重平衡 step](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/distributed/eplb/eplb_state.py#L794-L846)
 - [SGLang Expert Parallelism](https://docs.sglang.io/docs/advanced_features/expert_parallelism)
 - SGLang 源码：[ModelRunner 初始化](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/model_executor/model_runner.py#L879-L923) · [Top-K 输出处理](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/layers/moe/topk.py#L2711-L2748) · [EPLBManager 重平衡](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/eplb/eplb_manager.py#L94-L179) · [MegaGate 融合路径](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/layers/moe/mega_gate.py#L175-L234)

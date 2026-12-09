@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="744" height="384" viewBox="0 0 744 384" role="img" aria-labelledby="title desc">
+  <title id="title">DeepEP V1：同一 token 在两节点间的两条 Dispatch 路径</title>
+  <desc id="desc">两台节点各两张 GPU。Normal 中节点 A 的 A0 把激活跨机送到节点 B 的中转卡 B0，再分给 B0 上的 E1 和 B1 上的 E5。早期 Low Latency 路径从 A0 分别跨机发送到 B0 和 B1。</desc>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#216b8b"/></marker><marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#536f5c"/></marker></defs>
+  <rect width="744" height="384" rx="16" fill="#f8fafb"/>
+  <g font-family="system-ui,'Noto Sans CJK SC',sans-serif" fill="#143044">
+    <g font-size="20" font-weight="700"><text x="25" y="36">Normal</text><text x="25" y="219">早期 Low Latency</text></g>
+    <g font-size="17" fill="#536773" text-anchor="end"><text x="715" y="35">一份跨机，节点内扇出</text><text x="715" y="218">两份跨机，分别送达目标卡</text></g>
+    <g fill="white" stroke="#c1cdd5" stroke-width="1.5">
+      <rect x="25" y="55" width="209" height="124" rx="10"/><rect x="442" y="55" width="275" height="124" rx="10"/>
+      <rect x="25" y="238" width="209" height="124" rx="10"/><rect x="442" y="238" width="275" height="124" rx="10"/>
+    </g>
+    <g font-size="19" font-weight="650">
+      <text x="40" y="82">节点 A · 2 GPU</text><text x="458" y="82">节点 B · 2 GPU</text>
+      <text x="40" y="265">节点 A · 2 GPU</text><text x="458" y="265">节点 B · 2 GPU</text>
+    </g>
+    <g text-anchor="middle" font-size="18">
+      <rect x="40" y="101" width="176" height="30" rx="5" fill="#deedf7"/><text x="128" y="122">A0 · 源 token</text><text x="128" y="157" fill="#516473">A1 · 不参与</text>
+      <rect x="464" y="101" width="108" height="30" rx="5" fill="#e7f1e7"/><text x="518" y="122">B0 · E1</text>
+      <rect x="592" y="138" width="104" height="30" rx="5" fill="#e7f1e7"/><text x="644" y="159">B1 · E5</text>
+      <rect x="40" y="285" width="176" height="30" rx="5" fill="#deedf7"/><text x="128" y="306">A0 · 源 token</text><text x="128" y="340" fill="#516473">A1 · 不参与</text>
+      <rect x="464" y="285" width="232" height="30" rx="5" fill="#e7f1e7"/><text x="580" y="306">B0 · E1</text>
+      <rect x="464" y="322" width="232" height="30" rx="5" fill="#e7f1e7"/><text x="580" y="343">B1 · E5</text>
+    </g>
+    <g stroke="#216b8b" stroke-width="2.7" fill="none" marker-end="url(#a)">
+      <path d="M218 116H458"/><path d="M218 300H458"/><path d="M218 307L255 337H458"/>
+    </g>
+    <path d="M575 117H645V134" stroke="#536f5c" stroke-width="2.3" fill="none" marker-end="url(#b)"/>
+    <g fill="#216b8b" font-size="16"><text x="302" y="106">跨机 RDMA</text><text x="302" y="291">跨机 RDMA</text><text x="302" y="330">跨机 RDMA</text></g>
+    <text x="600" y="109" fill="#4e6955" font-size="16">NVLink</text>
+    <path d="M25 195H717" stroke="#d5dfe5"/>
+  </g>
+</svg>

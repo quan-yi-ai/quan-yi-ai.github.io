@@ -118,11 +118,23 @@ $$
 把同一道题改成典型 PPO，Rollout 和评分照做，但 Trainer 还要拿到 Critic 的价值估计来算优势。换回 GRPO，不再等 Critic，却得等同一道题的回答凑齐。图里两条路径真正分开的是这里，框架才需要给 Trainer 准备不同字段。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 700px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：PPO 与 GRPO 按同一逻辑步骤排列的流程对照"><img width="700" height="611" src="../public/images/figures/rl-posttraining-frameworks-01.png" alt="PPO 与 GRPO 按同一逻辑步骤排列的流程对照" loading="lazy" /></button></div>
-  <figcaption><div align="center">蓝色表示共享系统职责，橙色表示典型算法差异；虚线体现可选 Reference 路径与不同循环。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 840px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：PPO 与 GRPO 按同一逻辑步骤排列的流程对照"><img width="864" height="706" src="../public/diagrams/ppo-grpo-system-aligned.svg" alt="PPO 与 GRPO 按同一逻辑步骤排列的流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">按原图结构重绘。看橙色的采样、Advantage 和 Loss：它们决定 Trainer 要等哪些数据。</div></figcaption>
 </figure>
 </div>
+
+<details>
+<summary>查看原图</summary>
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 700px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：PPO 与 GRPO 流程对照原图"><img width="700" height="611" src="../public/images/figures/rl-posttraining-frameworks-01.png" alt="PPO 与 GRPO 按同一逻辑步骤排列的流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">原图保留未改，可点开放大核对。</div></figcaption>
+</figure>
+</div>
+
+</details>
 
 图中的“一条 Response / Prompt”只是 PPO 的一个采样配置示例，PPO 同样允许每个 Prompt 采多个 Response。若训练端重算旧策略概率，仍需明确所用权重版本和推理后端是否与生成时一致。Reward 可以来自规则或环境，不要求独立奖励模型；KL、Reference 与组内标准化也由具体配方决定。
 

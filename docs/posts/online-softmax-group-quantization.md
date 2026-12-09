@@ -91,9 +91,9 @@ $$
 $$
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 620px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：注意力分数矩阵按 Key 分块"><img width="550" height="255" src="../public/diagrams/online-softmax-group-quantization/attention-score-blocks.svg" alt="注意力分数矩阵按 Key 分块" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 1｜第二块刷新最大值，只需修正第一块累计的分子和分母，不必重算旧指数。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 525px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：示意：第二块出现更大分数，先把旧分子和分母乘二分之一再合并"><img width="420" height="312" src="../public/diagrams/online-softmax-group-quantization/softmax-running-example.svg" alt="示意：第二块出现更大分数，先把旧分子和分母乘二分之一再合并" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 1｜同一行 Attention 的手算示意。第二块改变了整行的基准，旧累计也要跟着改。</div></figcaption>
 </figure>
 </div>
 
@@ -124,9 +124,9 @@ $$
 同一行改成两组：[1, 3] 和 [48, 80]。只拿到前两个值时，就能用 3 ÷ 7 把第一组量化为 [2, 7]，不用等 48 和 80。第二组到齐后，再用 80 ÷ 7 量化，第一组的结果不用改。这个例子里，第一组反量化约是 [0.86, 3]，比整行量化更接近原值；代价是要多存一个 scale。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 620px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：激活矩阵按通道分组量化"><img width="620" height="255" src="../public/diagrams/online-softmax-group-quantization/group-quantization-blocks.svg" alt="激活矩阵按通道分组量化" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 2｜前 128 个通道到齐后即可计算 scale A 并量化，不用等待后 128 个通道。</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 525px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：示意：整行共用步长时小值成零，分组后第一组有自己的步长"><img width="420" height="267" src="../public/diagrams/online-softmax-group-quantization/quantization-scale-example.svg" alt="示意：整行共用步长时小值成零，分组后第一组有自己的步长" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 2｜同一行激活的量化示意。与上图不同，第二组的数再大，也不会改写第一组。</div></figcaption>
 </figure>
 </div>
 

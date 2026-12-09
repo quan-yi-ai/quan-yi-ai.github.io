@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="320" viewBox="0 0 700 320" role="img" aria-labelledby="title desc">
+  <title id="title">EPLB：把热门专家 A 的负载摊开</title>
+  <desc id="desc">复制前，GPU 0 计算 80 个发给 A 和 10 个发给 B 的 token，GPU 1 计算 10 个发给 C 的 token。复制 A 的权重并均分输入后，两卡分别算 40 个 A 的 token 和 10 个其余 token，各自共 50 个。</desc>
+  <rect width="700" height="320" rx="16" fill="#f8fafb"/>
+  <g font-family="system-ui,'Noto Sans CJK SC',sans-serif" fill="#173344">
+    <g font-size="21" font-weight="700"><text x="132" y="34">复制前 · 最忙 GPU 处理 90 个 token</text><text x="132" y="172">复制并分流后 · 最忙 GPU 处理 50 个 token</text></g>
+    <g font-size="18" font-weight="650"><text x="38" y="78">GPU 0</text><text x="38" y="125">GPU 1</text><text x="38" y="216">GPU 0</text><text x="38" y="263">GPU 1</text></g>
+    <g fill="#24678c"><rect x="132" y="54" width="376" height="34" rx="5"/><rect x="132" y="192" width="188" height="34" rx="5"/><rect x="132" y="239" width="188" height="34" rx="5"/></g>
+    <g fill="#6f806d"><rect x="508" y="54" width="47" height="34" rx="4"/><rect x="320" y="192" width="47" height="34" rx="4"/></g>
+    <g fill="#8b786a"><rect x="132" y="101" width="47" height="34" rx="4"/><rect x="320" y="239" width="47" height="34" rx="4"/></g>
+    <g fill="white" text-anchor="middle" font-size="17" font-weight="650">
+      <text x="320" y="77">A · 80</text><text x="531.5" y="77">B</text><text x="155.5" y="124">C</text>
+      <text x="226" y="215">A · 40</text><text x="343.5" y="215">B</text><text x="226" y="262">A 副本 · 40</text><text x="343.5" y="262">C</text>
+    </g>
+    <g font-size="18" font-weight="700"><text x="566" y="78">90</text><text x="190" y="125">10</text><text x="378" y="216">50</text><text x="378" y="263">50</text></g>
+    <path d="M132 145H620" stroke="#d3dee4"/>
+    <text x="132" y="301" font-size="17" fill="#4b6270">两次合计都是 100 个 token；每段 B、C 各 10。</text>
+  </g>
+</svg>
