@@ -114,7 +114,7 @@ $$
 
 ## 五、推理框架：vLLM-RLT 如何调度循环计算
 
-vLLM-RLT 是面向循环模型的推理框架。这里只看它的[分块 Prefill 调度](https://github.com/InferMatrixLab/vllm-rlt/blob/main/docs/split-prefill-wavefront.md)：不同块能不能一起跑，取决于它们各自依赖的数据是否就绪。这是参考实现，不是 GLM-5.4 的生产方案。
+**WCPB（Wavefront Chunked Prefill Batching，波前分块 Prefill 组批）**是 vLLM-RLT 的一种调度方式：把 Prompt 切块，在每个块的每一轮计算之间检查依赖，把已经就绪且操作兼容的块放进同一批。它是 [vLLM-RLT 的实现](https://github.com/InferMatrixLab/vllm-rlt/blob/main/docs/split-prefill-wavefront.md)，不是 GLM-5.4 的生产方案。
 
 把同一个 Prompt 切成 C0、C1、C2。算 C1 的第二轮，要等两件事：C1 第一轮的隐藏状态出来，以及这个例子里第二轮读取的 C0 历史 KV 就绪。因此一个块不必等所有块先跑完整轮，但也不能只看自己的上一轮就接着跑。下图画的是通用的逐轮缓存示例，不是上面那张 GLM-5.4 的双路缓存图。
 
