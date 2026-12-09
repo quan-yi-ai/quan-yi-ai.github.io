@@ -21,7 +21,7 @@ tags: [model-architecture, inference, training, operators]
 
 GLM-5.4 发布时，智谱把 Loop Transformer 用到了旗舰模型上。最直观的变化是：它的语言主干有 78 个不同的 Transformer 层。前 26 层和后 24 层各跑一次，只有中间第 27–54 层整段跑两遍：**26 + 28 × 2 + 24 = 106 次层计算**。
 
-第 27 层和第 28 层各有自己的权重。第二遍时，第 27 层用回自己的权重，输入却是第一遍更新过的隐藏状态。多出来的是同一个 token 的内部计算，不是多生成 28 个 token。
+中间 28 层用同一套权重连续跑两遍，第二遍接着处理第一遍的结果。
 
 <div id="二、loop-transformer-用共享权重扩展计算深度" aria-hidden="true"></div>
 <div id="_2-1-参数量、执行深度与生成长度" aria-hidden="true"></div>
