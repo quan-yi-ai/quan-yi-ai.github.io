@@ -47,8 +47,8 @@ Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更
 上图是一条样本在几个阶段之间的交接；有多组 Rollout 和 Update 同时运行时，下一张图展示数据如何在它们之间重新分配。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 720px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="720" height="627" src="../public/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 320px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="320" height="279" src="../public/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button></div>
   <figcaption><div align="center">TransferQueue 在生产端与消费端之间动态重组数据流。图中署名：知乎 @小波基；来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">TransferQueue 介绍</a>。</div></figcaption>
 </figure>
 </div>
@@ -58,8 +58,8 @@ Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更
 D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字段状态。Trainer 先问 Controller 能不能选出这一组，再通过 StorageManager 找到实际数据。第一步是<strong>控制面</strong>，第二步是<strong>数据面</strong>；Ray 可以启动、发现这些进程，但不等于每次读样本都通过 Ray 对象传输。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="660" height="404" src="../public/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 580px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="580" height="355" src="../public/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button></div>
   <figcaption><div align="center">Actor、Reference、Reward、Rollout Controller 与 StorageUnit 的交互。图中虚线与实线区分控制与数据关系。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
 </figure>
 </div>
@@ -78,8 +78,8 @@ D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字�
 就绪表只记录逻辑状态，真正的字段值可以分散在不同 StorageUnit 上。下一张图展示这些字段怎样被并发读写。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 760px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="760" height="480" src="../public/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 570px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="570" height="360" src="../public/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button></div>
   <figcaption><div align="center">字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
 </figure>
 </div>
