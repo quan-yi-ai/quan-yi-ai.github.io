@@ -16,17 +16,15 @@ tags: [model-architecture, inference]
   <p class="asb-story-subtitle"><strong>同一段历史，不同层究竟存什么、读什么？</strong></p>
 </div>
 
-一个代码 Agent 已经读了 8,192 个 token。等它要找回前面某个文件里的配置时，模型还留着那个位置的 KV 吗？答案取决于它现在经过哪一种层。有的层能按原位置读，有的只留一份块摘要，有的已经把历史写进了固定大小的状态。**混合注意力就是在一个模型里搭配这些层，而不是让每层都用同一种方式处理长历史。**
+混合注意力是在同一个模型里，让不同的层采用不同的注意力机制。比较这些机制，先看两个问题：历史信息存成什么？生成下一个 token 时，又读其中的哪些内容？比如，有的层保留每个历史位置的 KV，但每次只读选中的一小部分。
 
 <div id="_1-基础知识与缩写" aria-hidden="true"></div>
 
 ## 1. 先分清三种存法
 
-- **按位置存。** 每个位置保留一条 KV。可以全读，也可以先挑相关位置再读；少读不代表少存。
+- **按位置存。** KV 是供注意力后续读取的键和值。缓存按位置保留：可以存完整的键值，也可以只存每个位置的压缩表示。查找时可以读完整可见历史、只读近期窗口，或先筛选再读。
 - **按块压缩存。** 一组相邻位置合成一个条目。查询能读到这块的压缩表示，但不会把它展开回原来的逐 token KV。
-- **只留固定大小的状态。** 每读进一个新 token，就更新同一块状态。早前的配置仍可能影响输出，但没有一个 KV 槽位可以按位置取回。
-
-下文的区别就看两件事：**历史保存成了什么，当前 Query 实际读了什么。**
+- **只留固定大小的状态。** 新 token 用来更新已有状态，不再为它单独追加一个 KV 条目。历史仍能影响输出，但不能从这份状态里按位置取回某条 KV。
 
 <table align="center">
 <thead><tr><th scope="col">机制与例子</th><th scope="col">存什么，怎样读</th></tr></thead>
@@ -46,7 +44,7 @@ tags: [model-architecture, inference]
 
 ## 2. 四家怎么交错，缓存成本又落到哪里
 
-先看 Kimi K3：大多数层用 KDA（Kimi Delta Attention）更新固定大小的状态，每三层 KDA 后安排一层 Gated MLA，让它能读完整的可见历史；最后一层也是 Gated MLA。两种层轮流工作，既不要求每层都留逐 token KV，也保留了直接访问长历史的层。
+Kimi K3 的常规组合是三层 KDA（Kimi Delta Attention）加一层 Gated MLA，末尾还多一层 Gated MLA。KDA 用固定大小的状态保存历史；Gated MLA 逐位置保留压缩表示，并读取完整的可见历史。交错使用后，只有一部分层需要保留随上下文增长的 KV。
 
 <div id="kimi-k3-paper-architecture" class="asb-figure-wrap" align="center">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 740px">
@@ -55,7 +53,7 @@ tags: [model-architecture, inference]
 </figure>
 </div>
 
-GLM-5.3-Flash 和 Qwen3.8-Flash-Next 也让大多数层更新固定大小的状态，但留出的全局层会先筛选历史，不像 Kimi 那样读完整可见历史。DeepSeek-V4 不靠线性层来替代逐位置缓存，而是交错使用两种按块压缩的注意力：CSA 压缩后再筛，HCA 压得更密、读全部可见压缩条目。两者都保留近期滑窗来读近处细节。
+GLM-5.3-Flash 和 Qwen3.8-Flash-Next 也让多数层维护固定状态，但其余注意力层要先筛选历史，再读取入选的 KV。DeepSeek-V4 的组合不同：CSA 和 HCA 都按块压缩历史，CSA 从压缩条目中选得分最高的若干项（Top-K），HCA 则读取全部可见的压缩条目。两种机制都另保留近期窗口。
 
 <table align="center">
 <thead><tr><th scope="col">模型与残差流</th><th scope="col">注意力主干</th></tr></thead>
@@ -81,7 +79,7 @@ GLM-5.3-Flash 和 Qwen3.8-Flash-Next 也让大多数层更新固定大小的状�
 
 ## 3. 先问压缩了什么，再比较 IndexPool、QSA 与 CSA
 
-回到同一段 8,192-token 的历史。为了看清区别，先设每四个位置为一组，都选 512 项。这是统一口径的算例，不是三款模型都用同一配置。
+假设有 8,192 个历史 token。为方便比较，令两种做法都按四个位置的粒度组织历史、都选 512 项。这里只对齐选择粒度和数量，不是三款模型的实际配置。
 
 | 设计 | 选出的 512 项是什么？ | 注意力实际读什么？ |
 | --- | --- | --- |
@@ -96,8 +94,6 @@ GLM-5.3-Flash 和 Qwen3.8-Flash-Next 也让大多数层更新固定大小的状�
   <figcaption><div align="center">IndexPool 与 QSA 压缩的是索引；CSA 压缩的是注意力实际读取的 KV。</div></figcaption>
 </figure>
 </div>
-
-以开头那条配置为例：在 GLM 和 Qwen 的流程里，块一旦入选，配置所在的位置仍能单独被读到；在 CSA 里，注意力读的是该块的压缩表示，没有一组原位置的 KV 可以再展开。
 
 <div id="deepseek-v4-paper-csa" class="asb-figure-wrap" align="center">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
@@ -121,7 +117,7 @@ HCA 则以约 128 个 token 对应一个压缩条目的粒度存放远处历史�
 
 ## 4. 残差流沿模型深度传信息
 
-Kimi 原图还有一类线把 Embedding 和前面几个层块的输出接回来，那是 Block AttnRes。它关注的是**同一个 token 怎样从前面的层读信息**，不是这层去读更早的历史 token。GLM 和 DeepSeek 的 mHC、Qwen 的 GR 也属于跨层传递的设计，不要拿它们来解释本节的 KV 缓存差别。
+Kimi 架构图中的 Block AttnRes 处理的是同一个 token 怎样从前面几层取信息。它和本篇前几节讨论的注意力是两个维度：一个沿模型深度传递，另一个沿序列位置读取历史。GLM 和 DeepSeek 的 mHC、Qwen 的 GR 也属于前者。
 
 <table align="center">
 <thead>
@@ -161,6 +157,6 @@ Kimi 原图还有一类线把 Embedding 和前面几个层块的输出接回来�
 
 ## 5. 接到推理框架时要核对什么
 
-同一个 8,192-token 请求，先查**存了多少字节**：循环层的状态、全局层的历史条目、索引和局部窗口都要计入。再查**生成一个 token 时读了多少字节**。如果索引器仍要扫所有可见候选，Top-K 不变也不代表筛选开销不变。做压测时把索引和 Attention 的耗时分开，并分别看 Prefill 和 Decode，才能知道省的是存储、筛选，还是 KV 访存。
+把第三节的算例落到推理开销上，至少要分开算三笔账：KV、索引和循环状态常驻多少字节；生成一个 token 实际读了多少字节；找出要读的位置花了多少时间。比如 Top-K 固定在 512，只限制最终读多少项，不代表索引器扫描的候选数也是 512。压测时把索引与注意力的耗时分开，并区分 Prefill 和 Decode。
 
-还有一个容易混的例子：DeepSeek-V4.1-Flash 的 CSA2 把主 KV、索引器 K 和 Top-K 结果的跨层复用分开。当前层可以复用已有 KV，同时重新选一遍位置。**复用的是要读的数据，还是决定读哪里的索引？** 这两个问题分开看，就不容易把两种收益算在一起。[DeepSeek-V4.1-Flash §2.3](https://arxiv.org/html/2609.19969v1#S2.SS3)
+DeepSeek-V4.1-Flash 的 CSA2 还允许跨层复用：主 KV、索引器 K 和 Top-K 结果是三份不同的东西。当前层可以复用前面一层的 KV，同时自己重新选位置。这时省去了重复生成 KV 的工作，但仍要付索引筛选的开销。[DeepSeek-V4.1-Flash §2.3](https://arxiv.org/html/2609.19969v1#S2.SS3)
