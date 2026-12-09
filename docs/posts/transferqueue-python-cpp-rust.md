@@ -65,7 +65,11 @@ Metadata 和 Payload 说的是**传什么**；控制面和数据面说的是**�
 
 训练端轮询就绪状态时，生产端也在发就绪通知。旧 Python Controller 的请求循环既要回复查询，也要处理这些通知。通常启用 GIL 的 CPython 中，异步能重叠网络等待，却不会让这些 Python 状态检查自动并行。旧实现还要在覆盖整个索引跨度的状态表里找样本，即使跨度很大、实际只有少数位置有数据，也要扫描较大的范围。请求频率和每次查询成本叠在一起，最后排队的是同一个 Controller。
 
-v0.2.0 的 Rust 后端把活跃样本放进连续的内部槽位（Dense Row），再用位图记哪些样本已就绪、哪些已被消费。这样不用按原来的稀疏索引扫空位。Python 和 Ray 还保留应用接口与进程编排，Rust 通过 PyO3 接管同一进程内的请求循环，不用每次请求都回到 Python。查看[正式版请求循环](https://github.com/Ascend/TransferQueue/blob/v0.2.0/crates/controller/src/transport.rs#L130-L176)会发现，单个应用层请求线程仍逐个处理和编码回复；提速并不是因为多个 Controller worker 同时处理请求。
+这次不只是换语言。**请求行为变了**：批次没齐时，v0.2.0 立即返回空结果，不让取样请求在 Controller 里等，也不挡住随后到来的就绪通知。这是版本层面的改动，不是 Rust 后端独有。
+
+**查找方式也变了**：Rust 后端把分散的活跃样本编号映射到紧凑的内部槽位（Dense Row）。比如样本 42 和 4096 可以对应槽位 0 和 1，不需要为中间所有编号留位置。再用位图找出所需字段都已就绪的样本，排除当前任务已消费的项。这样查状态主要看活跃槽位，而不是扫整个编号跨度。
+
+Python 和 Ray 还保留应用接口与进程编排，Rust 通过 PyO3 接管同一进程内的请求循环，不用每次请求都回到 Python。查看[正式版请求循环](https://github.com/Ascend/TransferQueue/blob/v0.2.0/crates/controller/src/transport.rs#L130-L176)会发现，单个应用层请求线程仍逐个处理和编码回复；提速并不是因为多个 Controller worker 同时处理请求。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
@@ -78,7 +82,7 @@ Rust 是 [v0.2.0 的可选后端](https://github.com/Ascend/TransferQueue/releas
 
 ## 三　Rust 和 C++ 的区别在哪里？
 
-**两者都可以把请求循环、位图和编码移到原生代码。** C++ 也可以用 pybind11 接进 Python，在不访问 Python 对象的原生代码里释放全局解释器锁（GIL）。所以，能接 Python、能绕开 GIL，都不是只能选 Rust 的理由。
+**先把槽位映射、样本筛选规则和请求处理方式固定，再比较 Rust 和 C++。** 两种语言都能实现上面这些改动；位图更紧凑、少扫空槽带来的提升，换成 C++ 也能得到。 C++ 也可以用 pybind11 接进 Python，在不访问 Python 对象的原生代码里释放全局解释器锁（GIL）。所以，能接 Python、能绕开 GIL，都不是只能选 Rust 的理由。
 
 ### 单线程：手里的引用还能用吗？
 
