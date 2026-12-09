@@ -47,7 +47,7 @@
 
 - <strong>[NVIDIA GPU 架构详解](./nvidia-gpu-architecture.md)</strong> — GPU 芯片、L2、SM 与 Warp 调度，以及 Tensor Core 指令和累加存储的演进。
 - <strong>[从一台 GPU 服务器到集群：数据到底走哪条路？](./gpu-server-interconnect.md)</strong> — NUMA、PCIe、NVLink、RDMA、网络拓扑与 TP8 通信算例。
-- <strong>[DRAM 的组织与访存机制](./dram-hbm-roofline.md)</strong> — 行缓冲、内存交织、并发访存与 Roofline。
+- <strong>[DRAM 的组织与访存机制](./dram-hbm-roofline.md)</strong> — 从 Channel、Rank 到 Bank，解释行冲突、Bank 交织与 HBM 的通道并行。
 
 - <strong>[MoE 的 TP、EP 与 DeepEP：一个 token 怎样跑完专家层？](./moe-tp-ep-deepep.md)</strong> — 从共享专家和权重放置，到 dispatch、combine 与缓冲布局。
 - <strong>[NCCL 通信怎么选：从 Ring AllReduce 到对称内存](./nccl-allreduce-communication.md)</strong> — 分清通信算法、协议、互连和单边操作。

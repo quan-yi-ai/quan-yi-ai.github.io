@@ -53,6 +53,13 @@ $$
 P_{\mathrm{roof}}=\min\bigl(P_{\mathrm{peak}},\ I\times BW_{\mathrm{peak}}\bigr).
 $$
 
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Roofline 带宽斜线、计算平台与转折点"><img width="740" height="324" src="../public/diagrams/roofline-compute-memory.svg" alt="Roofline 带宽斜线、计算平台与转折点" loading="lazy" /></button></div>
+  <figcaption><div align="center">转折点等于计算峰值除以带宽，并不是计算强度的上限。</div></figcaption>
+</figure>
+</div>
+
 若稠密峰值为 1,000 TFLOP/s，本例的带宽上界约 2,184 TFLOP/s，图上较低的是算力上界。但实际只有约 275 TFLOP/s，这不能证明算力已打满；还要看 Tensor Core 管线是否忙、warp 是否可发射、数据是否在等更近的缓存或同步。
 
 ### 不达屋顶时看哪些计数器？

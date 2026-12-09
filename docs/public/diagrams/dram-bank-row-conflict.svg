@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="424" viewBox="0 0 760 424" role="img" aria-labelledby="title desc">
+  <title id="title">同 Bank 换行与分散到两个 Bank 的对照</title>
+  <desc id="desc">请求顺序都是 A₀、B₀、A₁、B₁。同一个 Bank 的行缓冲反复在 A 和 B 之间切换，产生三次额外换行。分开后两个 Bank 可保持各自的行打开，后两次直接读取。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path fill="#617383" d="M0 0l8 4-8 4z"/></marker>
+  </defs>
+  <rect width="760" height="424" rx="16" fill="#f8fafc"/>
+  <g font-family="system-ui, 'Noto Sans CJK SC', sans-serif" fill="#172f43">
+    <text x="26" y="36" font-size="23" font-weight="700">① A、B 在同一个 Bank 的不同行</text>
+    <text x="734" y="36" font-size="20" text-anchor="end" fill="#78532d">4 ACT · 3 PRE</text>
+    <g stroke="#bac8d3" stroke-width="1.5">
+      <rect x="24" y="54" width="712" height="145" rx="10" fill="white"/>
+    </g>
+    <text x="41" y="83" font-size="20" font-weight="650">Bank 0 的 Row Buffer</text>
+    <g text-anchor="middle" font-size="19" font-weight="650">
+      <rect x="42" y="100" width="118" height="43" rx="7" fill="#dcebf5"/><text x="101" y="127">A 行</text>
+      <rect x="227" y="100" width="118" height="43" rx="7" fill="#e0efdf"/><text x="286" y="127">B 行</text>
+      <rect x="412" y="100" width="118" height="43" rx="7" fill="#dcebf5"/><text x="471" y="127">A 行</text>
+      <rect x="597" y="100" width="118" height="43" rx="7" fill="#e0efdf"/><text x="656" y="127">B 行</text>
+    </g>
+    <g stroke="#617383" stroke-width="2" marker-end="url(#arrow)">
+      <path d="M166 121h55"/><path d="M351 121h55"/><path d="M536 121h55"/>
+    </g>
+    <g text-anchor="middle" font-size="17">
+      <text x="101" y="171">读 A₀</text><text x="286" y="171">读 B₀</text><text x="471" y="171">读 A₁</text><text x="656" y="171">读 B₁</text>
+      <text x="193" y="156" fill="#78532d">换行</text><text x="378" y="156" fill="#78532d">换行</text><text x="563" y="156" fill="#78532d">换行</text>
+    </g>
+
+    <text x="26" y="236" font-size="23" font-weight="700">② A、B 分到两个 Bank</text>
+    <text x="734" y="236" font-size="20" text-anchor="end" fill="#286243">2 ACT · 0 PRE</text>
+    <rect x="24" y="254" width="712" height="148" rx="10" fill="white" stroke="#bac8d3" stroke-width="1.5"/>
+    <g font-size="20" font-weight="650">
+      <text x="42" y="296">Bank 0</text><text x="42" y="366">Bank 1</text>
+    </g>
+    <rect x="170" y="270" width="511" height="44" rx="7" fill="#dcebf5"/>
+    <rect x="313" y="340" width="368" height="44" rx="7" fill="#e0efdf"/>
+    <g font-size="19" text-anchor="middle">
+      <text x="233" y="298">开 A 行，读 A₀</text><text x="500" y="298">读 A₁，A 行仍开着</text>
+      <text x="382" y="368">开 B 行，读 B₀</text><text x="594" y="368">读 B₁，B 行仍开着</text>
+    </g>
+  </g>
+</svg>
