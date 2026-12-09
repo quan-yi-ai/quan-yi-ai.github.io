@@ -40,7 +40,7 @@ Rollout 一直在采新轨迹，但 Trainer 已经更新到 v12，队列里拿�
   <tbody>
     <tr><th scope="row">同步采样后更新</th><td>是</td><td>采样时，行为策略与目标策略相同</td></tr>
     <tr><th scope="row">异步队列中拿到 v10 轨迹</th><td>是</td><td>行为策略是 v10，目标策略已到 v12</td></tr>
-    <tr><th scope="row">从事先准备的固定数据学习</th><td>否</td><td>行为策略由数据采集时确定，不随目标策略更新</td></tr>
+    <tr><th scope="row">从事先准备的固定数据学习</th><td>否</td><td>训练开始时可能同策略；目标策略更新后，固定数据仍来自原行为策略</td></tr>
   </tbody>
 </table>
 

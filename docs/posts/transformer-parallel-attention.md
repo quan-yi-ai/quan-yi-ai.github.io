@@ -17,16 +17,88 @@ tags: [hardware-communication, training]
 
 拿 8 张 GPU 训练一个 24 层 Transformer。先把卡分成两个四卡队伍，每队接不同样本（DP=2）。跟着其中一个 microbatch 看：它先跑前 12 层，再跑后 12 层（PP=2）；每段各用两张卡，两张卡一起算同一层（TP=2）。**同一个 microbatch，为什么有时候要给另一张卡整份激活，有时候只要把两份部分和相加？** 前者是换一段模型继续算，后者是共同算完同一个输出。这就是本文要区分的两种跨卡依赖。
 
+先跟一个 microbatch 跑完这组八卡的训练，再拆开看 TP 为什么要把部分和加起来，以及上下文太长时，Attention 又为什么需要交换 K/V 或归约 Softmax 状态。
+
+## 八 GPU 示例的前向与反向流程 {#八-八-gpu-示例的前向与反向流程}
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 GPU DP × TP × PP 示例中的进程组与流水阶段"><img width="820" height="395" src="../public/diagrams/parallel-8gpu-layout.svg" alt="8 GPU DP × TP × PP 示例中的进程组与流水阶段" loading="lazy" /></button></div>
+  <figcaption><div align="center">8 GPU 逻辑并行拓扑：两个 DP 副本，每个副本划分两个 PP Stage，每个 Stage 包含一个两卡 TP 组</div></figcaption>
+</figure>
+</div>
+
+### 一个 microbatch 怎么走完前向和反向
+
+沿一个 Microbatch 的数据流，可以将 8 张 GPU 的前向与反向执行对应到以下阶段：
+
+1. <strong>DP 分样本。</strong> 两个 DP 副本获得不同的 Microbatch；每个副本由四张 GPU 合作执行同一个逻辑模型。
+2. <strong>PP 分层。</strong> Stage 0 计算前 12 层，随后把边界激活传给 Stage 1；Stage 1 计算后 12 层。
+3. <strong>TP 分算子。</strong> 每个 Stage 的两张 GPU 各负责 16 个 Attention Head 和 5504 个 FFN 中间特征；输出投影产生相同位置的部分和，通过 TP 归约形成下一算子所需布局。
+4. <strong>反向沿相反依赖传播。</strong> PP 在阶段之间传回激活梯度；TP 的各个分片分别计算局部梯度和必要的集合通信。
+5. <strong>DP 同步梯度。</strong> 在对应 TP / PP 坐标之间，对相同参数分片的梯度执行同步或使用相应的分布式优化器方案更新状态。
+
+本示例是<strong>稠密模型</strong>且 CP=EP=1。因此不会发生跨 GPU 的专家 Dispatch，也不需要 Ring/Tree Attention 的 CP 数据流。如果再加独立的 CP=2，且 DP、PP、TP 都不变，就需要 16 张卡；如果仍只有 8 张卡，则要降低其他维度或重新安排进程组。两种做法都需要重新计算每个 rank 的 Q/K/V 形状和跨卡通信量。
+
+### 八 GPU 组合并行示例
+
+刚才这组八卡的配置如下。后面的投影、传输量和进程组都沿用这组参数：
+
+<table align="center">
+<thead>
+<tr>
+<th>参数</th>
+<th>示例值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU 总数</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Transformer 层数</td>
+<td>24</td>
+</tr>
+<tr>
+<td>隐藏维度 H</td>
+<td>4096</td>
+</tr>
+<tr>
+<td>Attention Head 数 Nₕ / Head 宽度 Dₕ</td>
+<td>32 / 128</td>
+</tr>
+<tr>
+<td>FFN 中间维度 F</td>
+<td>11008</td>
+</tr>
+<tr>
+<td>序列长度 S</td>
+<td>4096</td>
+</tr>
+<tr>
+<td>逻辑并行配置</td>
+<td>DP = 2，TP = 2，PP = 2</td>
+</tr>
+<tr>
+<td>每个 DP 副本的 Microbatch 大小 b</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
+
+对于这个示例，每个 PP Stage 负责约 12 层；每个 TP Rank 负责 16 个 Attention Head、5504 个 FFN 中间特征。DP 两个副本处理不同的样本。
+
+该配置用于推导张量形状与通信量，并非某款模型的推荐部署。示例省略词嵌入、负载不均、优化器分片、显存余量和流水线气泡等因素。
+
+## 一　Transformer 并行的目标与切分维度
+
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行"><img width="780" height="298" src="../public/diagrams/parallel-overview.svg" alt="并行方式的原创矢量概念图：从单卡 Transformer 的 Attention 和 FFN 到 TP、PP、DP、CP、EP、SP 切分轴，再到四张 GPU 的分布式执行" /></button></div>
   <figcaption><div align="center">从单卡计算到分布式并行的六种切分方式</div></figcaption>
 </figure>
 </div>
-
-按这个例子走到反向：流水两段之间传回激活梯度；另一支四卡队伍处理不同样本，等算出对应参数的梯度，再在两个副本间同步。接着再换一个条件：如果瓶颈不是模型层数，而是一条样本的上下文太长，就会出现与前面不同的跨卡依赖，后面用一个 Query 看为什么需要交换 K/V 或归约 Softmax 状态。
-
-## 一　Transformer 并行的目标与切分维度
 
 开始选分工前，先找是什么放不下或跑不动。在八卡例子里，PP 分的是层，TP 分的是层内矩阵，DP 则用额外的模型副本提高吞吐。如果压力来自长序列或路由专家，继续加 DP 副本未必能解决。下表把几种切法放回各自的瓶颈：
 
@@ -89,7 +161,7 @@ tags: [hardware-communication, training]
 - **数据并行（DP）分样本。** 普通 DP 在两张卡上各放一份完整权重。GPU 0 用完整模型处理 A，GPU 1 用完整模型处理 B。反向传播时同步两张卡算出的梯度，使模型副本按同一份梯度更新。这样会多占用总显存来存模型副本，换来同时处理更多样本，提高的是吞吐量，不是单条样本的计算速度。普通 DP 仍要求一份模型能放进单卡。
 - **张量并行（TP）分同一层的计算。** 两张卡共同处理 A 和 B，不是各拿走一半样本。比如把线性层的权重按输出特征切成两份，每张卡都用 A 和 B 的输入计算自己负责的输出特征。换一种切法，卡上得到的也可能是同一输出的部分和，需要相加；是否立刻拼接或归约，取决于切法和后续计算。TP 可以降低单卡持有的权重和计算量，代价是层内需要跨卡通信。
 
-接下来的八卡示例把两者组合起来：两个 DP 副本处理不同样本，而一个副本内部的 TP 卡共同计算同一层。这里的“副本”指整个模型副本，不是指一张卡。
+开头的八卡示例把两者组合起来：两个 DP 副本处理不同样本，而一个副本内部的 TP 卡共同计算同一层。这里的“副本”指整个模型副本，不是指一张卡。
 
 ### 六种并行下，每张卡存什么？
 
@@ -108,64 +180,6 @@ tags: [hardware-communication, training]
 </table>
 
 [ZeRO 论文](https://arxiv.org/abs/1910.02054)提出的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stage 2 再分梯度，Stage 3 也分参数。分片大小说的是各卡所持有的状态，不能直接用来估算计算时临时聚合后的显存峰值。
-
-### 八 GPU 组合并行示例
-
-把开头那组八卡的参数写下来，后面的投影、传输量和进程组都沿用这一例：
-
-<table align="center">
-<thead>
-<tr>
-<th>参数</th>
-<th>示例值</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>GPU 总数</td>
-<td>8</td>
-</tr>
-<tr>
-<td>Transformer 层数</td>
-<td>24</td>
-</tr>
-<tr>
-<td>隐藏维度 H</td>
-<td>4096</td>
-</tr>
-<tr>
-<td>Attention Head 数 Nₕ / Head 宽度 Dₕ</td>
-<td>32 / 128</td>
-</tr>
-<tr>
-<td>FFN 中间维度 F</td>
-<td>11008</td>
-</tr>
-<tr>
-<td>序列长度 S</td>
-<td>4096</td>
-</tr>
-<tr>
-<td>逻辑并行配置</td>
-<td>DP = 2，TP = 2，PP = 2</td>
-</tr>
-<tr>
-<td>每个 DP 副本的 Microbatch 大小 b</td>
-<td>2</td>
-</tr>
-</tbody>
-</table>
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 820px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 GPU DP × TP × PP 示例中的进程组与流水阶段"><img width="820" height="395" src="../public/diagrams/parallel-8gpu-layout.svg" alt="8 GPU DP × TP × PP 示例中的进程组与流水阶段" loading="lazy" /></button></div>
-  <figcaption><div align="center">8 GPU 逻辑并行拓扑：两个 DP 副本，每个副本划分两个 PP Stage，每个 Stage 包含一个两卡 TP 组</div></figcaption>
-</figure>
-</div>
-
-对于这个示例，每个 PP Stage 负责约 12 层；每个 TP Rank 负责 16 个 Attention Head、5504 个 FFN 中间特征。DP 两个副本处理不同的样本。
-
-该配置用于推导张量形状与通信量，并非某款模型的推荐部署。示例省略词嵌入、负载不均、优化器分片、显存余量和流水线气泡等因素。
 
 ## 二　单卡 Transformer 的计算与张量布局
 
@@ -622,18 +636,6 @@ AllReduce 规定的是<strong>各卡把数据归约后都拿到结果</strong>�
 NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。算法决定数据怎么在卡之间走（如 Ring、Tree）；协议决定数据怎么分块和传送（如 Simple、LL、LL128）。同一个 TP 组，两次 AllReduce 的消息大小不同，就可能选出不同的组合。小消息更在意启动和逐步通信的延迟，树形方案可能占优；大消息更在意有效带宽，环形方案可能占优。这不是固定规则，也没有一个适用于所有机器的切换阈值：参与的卡数、节点间链路和可用协议都会影响结果。
 
 [NCCL 的 `NCCL_ALGO` 和 `NCCL_PROTO`](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-algo) 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。完整建连顺序与 Ring 的算例见 [NCCL 通信怎么选](./nccl-allreduce-communication.md)。
-
-## 八　八 GPU 示例的前向与反向流程
-
-沿一个 Microbatch 的数据流，可以将 8 张 GPU 的前向与反向执行对应到以下阶段：
-
-1. <strong>DP 分样本。</strong> 两个 DP 副本获得不同的 Microbatch；每个副本由四张 GPU 合作执行同一个逻辑模型。
-2. <strong>PP 分层。</strong> Stage 0 计算前 12 层，随后把边界激活传给 Stage 1；Stage 1 计算后 12 层。
-3. <strong>TP 分算子。</strong> 每个 Stage 的两张 GPU 各负责 16 个 Attention Head 和 5504 个 FFN 中间特征；输出投影产生相同位置的部分和，通过 TP 归约形成下一算子所需布局。
-4. <strong>反向沿相反依赖传播。</strong> PP 在阶段之间传回激活梯度；TP 的各个分片分别计算局部梯度和必要的集合通信。
-5. <strong>DP 同步梯度。</strong> 在对应 TP / PP 坐标之间，对相同参数分片的梯度执行同步或使用相应的分布式优化器方案更新状态。
-
-本示例是<strong>稠密模型</strong>且 CP=EP=1。因此不会发生跨 GPU 的专家 Dispatch，也不需要 Ring/Tree Attention 的 CP 数据流。如果再加独立的 CP=2，且 DP、PP、TP 都不变，就需要 16 张卡；如果仍只有 8 张卡，则要降低其他维度或重新安排进程组。两种做法都需要重新计算每个 rank 的 Q/K/V 形状和跨卡通信量。
 
 ### 关键机制辨析
 

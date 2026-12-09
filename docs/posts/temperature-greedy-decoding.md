@@ -109,6 +109,6 @@ print(a + (b + c))  # 0.0
 
 固定模型权重、输入 token IDs、解码参数和推理后端。先让目标请求单独重复运行，再让它与不同数量的请求一起运行。在两次输出首次不同的位置，用**同一段前缀**比较 logits、前两名的分数差和实际 batch 形状。若在固定 batch 中也有差异，就不能只归因于动态批处理；还要检查后端是否使用非确定性算子、是否存在并列得分。只比较最终文本，很难定位差异来自哪里。
 
-**Batch Invariance** 要求同一请求的计算结果在支持的 batch 变化下保持一致。[Thinking Machines Lab 的实验](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)用同一 prompt 做了 1,000 次 `temperature=0` 生成，普通路径得到 80 种输出，启用其 batch-invariant kernels 后得到 1 种。这是该实验配置的结果。复现时可对照当前版本支持的后端和配置。
+**Batch Invariance** 要求同一请求的计算结果在支持的 batch 变化下保持一致。[Thinking Machines Lab 的实验](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)用 Qwen3-235B-A22B-Instruct-2507 对同一 prompt 做了 1,000 次 `temperature=0` 生成，每次生成 1,000 个 token。普通路径得到 80 种输出，第一次分歧在第 103 个生成 token；启用其实验中的 batch-invariant kernels 后，1,000 次输出完全相同。前面的首 token 算例用来说明机制，不是这个实测的分歧位置。
 
 排查时先找首个不同的 token，再沿着同一前缀回看实际 batch、算子和 logits。这样才能区分采样参数、数值差异与一次分歧引发的后续变化。

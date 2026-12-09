@@ -28,25 +28,6 @@ lastUpdated: false
 
 逻辑上的 Ring 或 Tree 可以映射到多种物理拓扑；物理 Mesh、模型并行的 DeviceMesh，也不是 NCCL 通信算法名。MoE 的 dispatch 和 combine 是按目的地交换数据，不能因为 TP 常用 AllReduce，就把 MoE 的两次交换也叫归约。
 
-### torchrun 进程编号与通信组
-
-举例：2 台机器，每台 8 个进程且各绑定 1 张 GPU。全局 **WORLD_SIZE=16**，**RANK=0…15**；每台的 **LOCAL_RANK=0…7**、**LOCAL_WORLD_SIZE=8**。在每节点一个 Worker Group 的常见部署中，**GROUP_RANK** 对应节点编号。GPU 是进程按可见设备绑定的，rank 不是物理 GPU 编号，也不是某个 TP/DP 子组的组内编号。Rendezvous 负责把进程在启动时组织到一起，不是大张量的数据中转站。挂起排查时至少拿到全局 rank、节点、组和最后到达的通信操作。
-
-PyTorch 传统 DataParallel 常用单进程多卡；DDP 的 CUDA 常见做法是每卡一进程，便于绑定设备、分离 Python 调度和建立一一对应的 rank。多进程也避开经典 CPython 构建中共享 GIL 的争用，但不是因为 GPU 运算被 GIL 锁住，更不代表每个进程只允许访问一张卡。FSDP 全称 **Fully Sharded Data Parallel**：沿数据并行组分片参数等训练状态，常见 FSDP2 路径按需 AllGather 参数，反向后 ReduceScatter 梯度。它是训练策略，不是网络拓扑。
-
-### Send、Recv 和集合通信分别承诺什么？
-
-点对点操作约定参与的两个 rank；集合操作约定整组的数学结果。PyTorch 的 **send/recv** 与 **isend/irecv** 分别提供阻塞接口与返回 Work 的异步接口；异步可以先提交其他工作，但不能在操作完成前修改发送缓冲或读取未就绪的结果。GPU 上还要遵守对应后端的 stream 与 Work 同步语义，不能仅看 Python 调用返回。管道、信号量和共享内存可用于同机控制与中转，但不提供跨 GPU 的集合语义。
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 680px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：阻塞与非阻塞点对点通信的缓冲依赖"><img width="680" height="262" src="../public/diagrams/nccl-p2p-buffer-timing.svg" alt="阻塞与非阻塞点对点通信的缓冲依赖" loading="lazy" /></button></div>
-  <figcaption><div align="center">示意图。虚线区间可提交不依赖通信结果的工作；接收方消费结果、发送方复用缓冲，都要满足对应的完成条件。</div></figcaption>
-</figure>
-</div>
-
-集合原语则看结果落在哪儿：**Broadcast** 把 root 的输入复制给所有 rank；**Reduce** 只把归约结果交给 root，**AllReduce** 给所有人；**Scatter/Gather** 在 root 和各 rank 间拆／收分片，**AllGather** 则让每个 rank 都拿到全部分片；**ReduceScatter** 先归约、再让各 rank 只保留自己的结果片。操作语义不指定物理传输的连接方式。
-
 ### 通信域初始化与第一次 AllReduce {#communicator-first-allreduce}
 
 以一个有 4 张 GPU 的 TP 组为例。先把三个问题分开：**通信域决定谁参加，Ring 或 Tree 决定参与者按什么顺序协作，传输连接决定相邻的 rank 怎样交换数据。** 它们不是一回事。
@@ -140,6 +121,27 @@ SM/CTA 使用量取决于算法、通道和实现，不能脱离 GPU、消息大
 - **单边 Put/Get**：A 可以主动写入 B 已注册、提前留好位置的缓冲（Put），或在相应 API 下主动读远端（Get），对端不必为每条消息提交匹配的 Receive。以 NCCL 的 ncclPutSignal 为例，发送方写入远端并发出信号，接收方仍需确认信号或用相应同步，等数据就绪后才能读。双方也都可以同时发起 Put。
 
 这正好接上 MoE 的 dispatch：如果已有每个来源 rank 的目标槽位，发送方可以直接把 token 写到对应位置。接收方还需要知道有效数量、目的专家，以及数据什么时候可用；**单边解决的是怎么到达，不替代路由、布局、缓冲复用和完成同步**。这些上层步骤见 [MoE 的 TP、EP 与 DeepEP](./moe-tp-ep-deepep.md)。
+
+## 补充：进程编号和通信原语
+
+### torchrun 进程编号与通信组
+
+举例：2 台机器，每台 8 个进程且各绑定 1 张 GPU。全局 **WORLD_SIZE=16**，**RANK=0…15**；每台的 **LOCAL_RANK=0…7**、**LOCAL_WORLD_SIZE=8**。在每节点一个 Worker Group 的常见部署中，**GROUP_RANK** 对应节点编号。GPU 是进程按可见设备绑定的，rank 不是物理 GPU 编号，也不是某个 TP/DP 子组的组内编号。Rendezvous 负责把进程在启动时组织到一起，不是大张量的数据中转站。挂起排查时至少拿到全局 rank、节点、组和最后到达的通信操作。
+
+PyTorch 传统 DataParallel 常用单进程多卡；DDP 的 CUDA 常见做法是每卡一进程，便于绑定设备、分离 Python 调度和建立一一对应的 rank。多进程也避开经典 CPython 构建中共享 GIL 的争用，但不是因为 GPU 运算被 GIL 锁住，更不代表每个进程只允许访问一张卡。FSDP 全称 **Fully Sharded Data Parallel**：沿数据并行组分片参数等训练状态，常见 FSDP2 路径按需 AllGather 参数，反向后 ReduceScatter 梯度。它是训练策略，不是网络拓扑。
+
+### Send、Recv 和集合通信分别承诺什么？
+
+点对点操作约定参与的两个 rank；集合操作约定整组的数学结果。PyTorch 的 **send/recv** 与 **isend/irecv** 分别提供阻塞接口与返回 Work 的异步接口；异步可以先提交其他工作，但不能在操作完成前修改发送缓冲或读取未就绪的结果。GPU 上还要遵守对应后端的 stream 与 Work 同步语义，不能仅看 Python 调用返回。管道、信号量和共享内存可用于同机控制与中转，但不提供跨 GPU 的集合语义。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 680px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：阻塞与非阻塞点对点通信的缓冲依赖"><img width="680" height="262" src="../public/diagrams/nccl-p2p-buffer-timing.svg" alt="阻塞与非阻塞点对点通信的缓冲依赖" loading="lazy" /></button></div>
+  <figcaption><div align="center">示意图。虚线区间可提交不依赖通信结果的工作；接收方消费结果、发送方复用缓冲，都要满足对应的完成条件。</div></figcaption>
+</figure>
+</div>
+
+集合原语则看结果落在哪儿：**Broadcast** 把 root 的输入复制给所有 rank；**Reduce** 只把归约结果交给 root，**AllReduce** 给所有人；**Scatter/Gather** 在 root 和各 rank 间拆／收分片，**AllGather** 则让每个 rank 都拿到全部分片；**ReduceScatter** 先归约、再让各 rank 只保留自己的结果片。操作语义不指定物理传输的连接方式。
 
 ## 参考资料
 

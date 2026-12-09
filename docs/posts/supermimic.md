@@ -70,7 +70,7 @@ SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训
 </table>
 </div>
 
-表里列的是训练成本和约 13 万段动作的[仿真评测](https://arxiv.org/abs/2610.28480)中未通过的片段数。单张 H100 训练 3 小时，平均跟踪回报已超过 SONIC 公开 Checkpoint；但双方硬件和训练数据量不同，不能把 GPU 小时的比值当同条件加速。双卡的「0」也只适用于该评测的动作子集、确定性仿真和失败判据。更接近同条件的 LAFAN1 对照是：SuperMimic 单卡约 1.2 小时达到 0.82 的评测回报，PPO-Sim 在给定的 18 小时内没达到。
+表中的 179、25 和 0 数的是仿真评测中未通过的动作片段，不是训练期间失败的次数。双卡的「0」只适用于该次评测的动作子集、确定性仿真和失败判据，不能解读成真机零失败。更接近同条件的 LAFAN1 对照是：SuperMimic 单卡约 1.2 小时达到 0.82 的评测回报，PPO-Sim 在给定的 18 小时内没达到。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">

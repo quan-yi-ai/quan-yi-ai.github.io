@@ -12,7 +12,7 @@ lastUpdated: false
 
 # PyTorch 编译器：torch.compile 做了什么
 
-`torch.compile` 不会把所有 Python 都变成 GPU 指令。它先把可分析的 Tensor 计算抓成图，再决定哪些中间张量可以不落到设备内存、哪些 Kernel 可以不用单独启动。看下面四步就够了：矩阵乘、加 1、ReLU、逐行求和。
+`torch.compile` 不会把所有 Python 都变成 GPU 指令。它先把可分析的 Tensor 计算抓成图，再决定哪些中间张量可以不落到设备内存、哪些 Kernel 可以不用单独启动。用同一段计算追三个结果：Dynamo 抓到了哪几个节点，训练的反向还要用哪些值，以及 Inductor 可以省掉哪些中间张量。
 
 ```python
 import torch
@@ -62,6 +62,8 @@ return (rows,)
 
 把 `f(x, w).sum()` 当作 Loss。反向会用到 `z > 0` 的信息，因为 ReLU 在不通过的位置输出梯度 0。对一般的逐行上游梯度，先把每行那个值广播回该行，再用掩码得到 `dZ`。需要输入梯度时算 `dX = dZ @ Wᵀ`；需要权重梯度时算 `dW = Xᵀ @ dZ`。这里 `z` 不是模型最终输出，却可能影响反向，这就是为什么只看前向输出还不够。
 
+仍用第一节的两个矩阵：加 1 后的 `z` 是 `[[1,-6],[0,12]]`，PyTorch 的 ReLU 在零处也取梯度 0；因此对行和再求和，`dZ` 就是 `[[1,0],[0,1]]`。若两份输入都要求梯度，`dX = [[2,1],[-1,3]]`，`dW = [[1,-2],[-2,3]]`。这是手算的梯度依赖，不代表编译器必须保存整个 `z`。
+
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 780px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：矩阵乘、加法、ReLU 与逐行求和的前向及反向图"><img width="2800" height="1264" src="../public/images/figures/pytorch-compiler-illustrated-01.jpg" alt="矩阵乘、加法、ReLU 与逐行求和的前向及反向图" loading="lazy" /></button></div>
@@ -87,6 +89,8 @@ AOTAutograd 在编译路径上追踪前向与反向的联合图，再由分区�
 ## 五、Inductor 为什么能少物化两个 Tensor？
 
 假设先让外部 GEMM 产出 `P = X @ W`，并把 `P` 保留为一块设备缓冲区。没有融合时，后面可能分别写出 `Z = P + 1` 和 `R = ReLU(Z)`，求和 Kernel 再读 `R`。如果调度和归约布局允许，Inductor 可以把这三步组合起来：**读入 P 的元素时就做加法和 ReLU，直接参与行归约，只写行结果**。此时 `Z` 和 `R` 不需要各占一个全局缓冲区。
+
+套回第一节，第一行的 0、−7 可以读进来后直接累加 `max(0+1,0) + max(-7+1,0) = 1`；第二行同样得到 12。这里只算前向输出；训练时还要满足第三节的梯度依赖。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 440px">
@@ -116,7 +120,7 @@ CUDA Graph 不负责决定加法和 ReLU 能不能融合。它捕获**已经选�
 
 ## 七、模式重写：为什么先改哪一处会影响结果？
 
-这是前面 Inductor 优化的另一类问题：**即使两个改写都正确，一次扫描也未必能用完所有规则**。`PatternMatcherPass.apply` 先收集候选，再按逆序检查；本轮新建节点不自动加入这份候选。用 `a-b → a+(-b)`，并让 `b=-x`：第一遍新建双重取负，第二遍应用 `-(-x) → x`，第三遍无改动，命中是 **1／1／0**。这是特定 pass 的演示结果，不代表 Inductor 整条流水线只做一次扫描。
+前面的融合例子解释「相邻计算如何合并执行」。这里换一个问题：如果要先改写计算图，**即使两个改写都正确，一次扫描也未必能用完所有规则**。`PatternMatcherPass.apply` 先收集候选，再按逆序检查；本轮新建节点不自动加入这份候选。用 `a-b → a+(-b)`，并让 `b=-x`：第一遍新建双重取负，第二遍应用 `-(-x) → x`，第三遍无改动，命中是 **1／1／0**。这是特定 pass 的演示结果，不代表 Inductor 整条流水线只做一次扫描。
 
 <details>
 <summary>延伸：MLIR 的遍历顺序、工作列表和等式饱和</summary>

@@ -19,7 +19,11 @@ tags: [operators, hardware-communication]
 
 再用一个 Decode Query 看另一个边界：先是索引器打分，接着选出 Top-K 历史位置，FlashMLA 才读取对应的 KV。发版记录和源码只说明哪些步骤改了；下面区分 CUDA 与 Ascend 的实现，也不把少读一次中间量直接当成实测提速。
 
-按数据流跳读：[MegaGate](#mega-gate) · [Mega MoE](#mega-moe) · [mHC](#mhc-mega-mhc) · [解码投影](#v41-projection) · [GEMM 尾处理](#gemm-epilogues) · [DeepEP](#deepep-dataflow) · [FlashMLA](#flashmla-flow) · [DeepSelect](#deepselect-topk)
+这篇有两种读法：用下方的六库 PR 表查更新和版本；要看机制，就沿自己关心的数据走：
+
+- **MoE 的一条激活**：[MegaGate 选专家](#mega-gate) → [DeepEP 跨卡搬数据](#deepep-dataflow) → [Mega MoE 组织专家计算、合并与尾部归一化](#mega-moe)。这里把通信职责和融合入口分开讲，不是说它们在每套实现中都是连续的三次调用。
+- **Decode 的一个 Query**：[解码投影准备 Q 和 KV](#v41-projection) → 索引器打分 → [DeepSelect 选历史位置](#deepselect-topk) → [FlashMLA 按选中的位置读 KV](#flashmla-flow)。这是工作分工，不能据此认为下面的 CUDA 与 Ascend 示例能直接拼在一起跑。
+- **跨层与算子尾部**：想看残差经过子层怎么读写，读 [mHC](#mhc-mega-mhc)；只想查乘积写回前还算了什么，读 [GEMM 尾处理](#gemm-epilogues)。
 
 <div id="一、最值得读的三条变化" aria-hidden="true"></div>
 
@@ -27,7 +31,7 @@ tags: [operators, hardware-communication]
 
 ## 一、六个库的更新范围
 
-下文按这次发布的固定提交分析。要核对 PR 或复现某一条路径，再展开版本表。
+下文按这次发布的固定提交分析。版本表给出每个库对应的合入 PR 和提交；各库小节里的改动清单可用来逐项查证，数据流示例只展开其中最能说明机制的路径。
 
 <details>
 <summary>六个库的 PR、固定提交与 UTC 合入时间</summary>

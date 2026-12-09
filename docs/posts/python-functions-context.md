@@ -170,17 +170,27 @@ with open("example.txt", "r", encoding="utf-8") as f:
 
 ```python
 class Managed:
+    def __init__(self, suppress_format_error):
+        self.suppress_format_error = suppress_format_error
+
     def __enter__(self):
         print("enter")
         return self
 
     def __exit__(self, exc_type, exc, traceback):
         print("exit")
-        return False  # 不抑制异常
+        return self.suppress_format_error and exc_type is ValueError
 
-with Managed():
-    print("using resource")
+for suppress in (False, True):
+    try:
+        with Managed(suppress):
+            int("invalid")
+        print("continued")
+    except ValueError:
+        print("caught outside")
 ```
+
+两轮都会打印 `enter`、`exit`：清理照常执行。第一轮 `__exit__()` 返回 `False`，异常传给外层，打印 `caught outside`；第二轮返回 `True`，只抑制这个例子里的 `ValueError`，程序从 `with` 后继续，打印 `continued`。
 
 如果 `__enter__()` 自身抛出异常，代码块不会执行，`__exit__()` 也不会被自动调用；获取了一部分资源后的回滚，需要由进入逻辑自己负责。
 

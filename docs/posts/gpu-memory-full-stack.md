@@ -193,7 +193,7 @@ torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到�
 
 ## 三、torch_memory_saver 怎样保留地址并归还显存
 
-回到那块 rollout 权重的存储。训练时希望让出物理显存，但如果推理 CUDA Graph 已经捕获过这块缓冲的地址，就不能任由重新分配换一个地址。TMS 管的是这一层：暂停时解除受管分配的映射，恢复时再把物理页映射到原虚拟地址。它不决定下一轮应该用哪一版权重。下面只看 NVIDIA CUDA 路径。
+回到那块 rollout 权重的存储。训练时希望让出物理显存，但如果推理 CUDA Graph 已经捕获过这块缓冲的地址，就不能任由重新分配换一个地址。TMS 管的是这一层：暂停时解除受管分配的映射，恢复时再把物理页映射到原虚拟地址。它不决定下一轮应该用哪一版权重。下面只看 NVIDIA CUDA 路径。读 VMM 接口时可以先看 3.1 的两态图：`ACTIVE` 有物理映射，`PAUSED` 保留地址但没有映射。它们只表示地址能不能访问，不表示权重是否已更新。
 
 <div id="_3-0-为什么采用-cuda-vmm-而非-del-重新-alloc" aria-hidden="true"></div>
 
@@ -610,11 +610,17 @@ TMS 提供受管分配的暂停能力，Selective Offload 则在训练层选择�
 
 ## 六、为什么恢复了权重显存，还不能开始 Rollout？
 
-以本文所引的 verl + SGLang 共卡路径为例：启用 `free_cache_engine`、采用 `sleep_level=2`，走 `naive` 权重同步分支。实际交接可以拆成三步：
+以本文所引的 verl + SGLang 共卡路径为例：启用 `free_cache_engine`、采用 `sleep_level=2`，走 `naive` 权重同步分支。从停止采样到恢复生成，对照权重和 KV 两块受管缓冲的状态：
 
-1. **训练前，停采样并让出显存。** verl 让推理侧退出生成，再让 SGLang 释放权重和 KV Cache 对应的受管显存。
-2. **训练后，先还权重区，再装权重。** SGLang 恢复权重区的映射；verl 再把训练后的参数写到这块存储里。此时即使地址已经能访问，也不能拿“映射恢复”代替“新权重写完”。
-3. **准备 KV Cache，最后恢复生成。** 引擎恢复 KV 缓冲的存储，后续请求重新填入有效 KV，而不是把上一轮的旧 KV 接着用。
+<table align="center">
+<thead><tr><th scope="col">阶段</th><th scope="col">虚拟地址与物理显存</th><th scope="col">推理数据能否使用</th></tr></thead>
+<tbody>
+<tr><th scope="row">暂停后</th><td>生成先停止；权重和 KV 的虚拟地址仍预留，物理映射已解除。</td><td>不能读这段缓冲。</td></tr>
+<tr><th scope="row">权重区刚映射</th><td>SGLang 把权重区的新物理页映射到原虚拟地址。</td><td>地址可访问，但还没有本轮训练后的权重。</td></tr>
+<tr><th scope="row">权重写完</th><td>仍用刚恢复的映射。</td><td>verl 已写入训练后的权重；KV 缓冲尚未恢复，不能开始生成。</td></tr>
+<tr><th scope="row">KV 区恢复</th><td>KV 缓冲也重新具备物理存储。</td><td>可以开始新一轮 Rollout；每条请求重新写入有效 KV，不沿用旧缓存。</td></tr>
+</tbody>
+</table>
 
 [verl 的实际权重同步顺序](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/workers/engine_workers.py)里，这几步分别由不同调用完成。框架负责顺序，TMS 负责存储映射；两者不能互相替代。
 
@@ -710,7 +716,7 @@ RL 训练框架
 - [TMS entrypoint.py](https://github.com/fzyzcjy/torch_memory_saver/blob/f67956841b39ffc1ab3103f23a717d7fcdc36222/torch_memory_saver/entrypoint.py) 与 [core.cpp](https://github.com/fzyzcjy/torch_memory_saver/blob/f67956841b39ffc1ab3103f23a717d7fcdc36222/csrc/core.cpp) 与 [磁盘备份实现](https://github.com/fzyzcjy/torch_memory_saver/blob/f67956841b39ffc1ab3103f23a717d7fcdc36222/csrc/disk_backend.cpp)：本文 CUDA pause/resume、Graph 接入与备份路径的实现依据。
 - [NCCL 2.29.7 通信器管理接口](https://docs.nvidia.com/deeplearning/nccl/archives/nccl_2297/user-guide/docs/api/comms.html#ncclcommsuspend) 与 [slime v0.1.0 的训练卸载说明](https://thudm.github.io/slime/zh/blogs/release_v0.1.0.html)：通信器显存的两种处理方式。
 - [vLLM CuMemAllocator](https://github.com/vllm-project/vllm/blob/955f85be04b6250d26e6915e26bdf6720fbc8258/vllm/device_allocator/cumem.py)：另一条 VMM 路线及原生 sleep level 语义。
-- [verl SGLang rollout](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/workers/rollout/sglang_rollout/sglang_rollout.py)、[engine workers](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/workers/engine_workers.py) 与 [colocate async trainer](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/trainer/ppo/v1/trainer_colocate_async.py)：核对 tag、LoRA base weights 保留分支和阶段钩子。
+- [verl SGLang rollout](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/workers/rollout/sglang_rollout/sglang_rollout.py)与 [colocate async trainer](https://github.com/verl-project/verl/blob/8612d0292c38dbe7b104a8c783594f5c57119fa7/verl/trainer/ppo/v1/trainer_colocate_async.py)：核对 tag、LoRA base weights 保留分支和阶段钩子。
 - [SGLang adapter](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/utils/torch_memory_saver_adapter.py) 与 [slime](https://github.com/THUDM/slime)：结合对应路径追踪引擎接入与编排。
 
 <style>
