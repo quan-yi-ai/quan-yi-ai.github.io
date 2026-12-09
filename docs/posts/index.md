@@ -69,4 +69,5 @@
 
 ## Robotic
 
+- <strong>[Diffusion Policy 与机器人动作生成](./diffusion-policy.md)</strong> — 用机械臂放杯子的例子讲清动作如何训练、生成和执行。
 - <strong>[SuperMimic](./supermimic.md)</strong> — 从单卡三小时的实验结果，看可微世界模型如何训练人形机器人的动作跟踪控制器。

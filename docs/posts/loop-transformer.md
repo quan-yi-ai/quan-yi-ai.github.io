@@ -286,7 +286,7 @@ GLM-5.4 固定执行两轮，不能根据门控大小把请求提前踢出 batch
 
 vllm-rlt 是以循环级执行为中心的独立推理引擎。它借鉴 vLLM 的工程设计，在开源循环模型上将深度进度纳入调度与状态管理。
 
-它的公开架构将职责分为：
+[vllm-rlt 的执行架构说明](https://github.com/InferMatrixLab/vllm-rlt/blob/main/docs/unified_execution.md)将职责分为：
 
 <table align="center">
 <thead><tr><th scope="col">组件</th><th scope="col">职责与边界</th></tr></thead>
@@ -317,13 +317,13 @@ vllm-rlt 是以循环级执行为中心的独立推理引擎。它借鉴 vLLM �
 
 上面的波前图展示了同一请求的计算依赖。C1 第一轮可以在 C0 第一轮完成后就绪；C0 第二轮也可能就绪。是否把它们放在同一批，仍取决于操作类型、预算和缓存布局。
 
-vllm-rlt 的波前分块 Prefill 批处理（WCPB）按循环深度记录已就绪的前缀范围。一个批次只执行一种操作（PRELUDE 或 RECURRENT），但需要同一种操作的兼容非投机 Prefill 和 Decode 工作可以混在同一批。WCPB 不支持 SHARED KV 布局，因为这种布局的跨位置依赖顺序不同。
+vllm-rlt 的[波前分块 Prefill 批处理（WCPB）](https://github.com/InferMatrixLab/vllm-rlt/blob/main/docs/split-prefill-wavefront.md)按循环深度记录已就绪的前缀范围。一个批次只执行一种操作（PRELUDE 或 RECURRENT），但需要同一种操作的兼容非投机 Prefill 和 Decode 工作可以混在同一批。WCPB 不支持 SHARED KV 布局，因为这种布局的跨位置依赖顺序不同。
 
 这也说明“支持 Loop 模型”“支持 WCPB”“支持任意 KV 共享方案”不是同一回事。GLM-5.4 的跨轮稀疏 KV 与局部滑窗，需要根据自身读取语义重新分析依赖，不能直接套用另一个模型的调度器。
 
 ### 5.3 按轮次管理缓存有效性
 
-vllm-rlt 的 LAST_EXITED 为不同循环深度保留物理存储平面；token 提前退出后，会将最后已计算深度的内容补到跳过的平面，并维护有效性。SHARED 使用一个平面，不需要相同的补拷贝。这些布局展示了循环模型的另一组缓存选择，可与前文 GLM-5.4 的两路读取对照理解。
+vllm-rlt 的 [LAST_EXITED 缓存布局](https://github.com/InferMatrixLab/vllm-rlt/blob/main/docs/kv_cache_walkthrough.md)为不同循环深度保留物理存储平面；token 提前退出后，会将最后已计算深度的内容补到跳过的平面，并维护有效性。SHARED 使用一个平面，不需要相同的补拷贝。这些布局展示了循环模型的另一组缓存选择，可与前文 GLM-5.4 的两路读取对照理解。
 
 不管使用哪个布局，拿回刚才同一个 token 的下一轮来检查：看见页表里有地址，并不能证明所需的 KV 已写入，或者它所属的 stream 已经结束。下面把这条依赖拆成四个可核对的状态。
 
