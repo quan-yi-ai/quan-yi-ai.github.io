@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 300" role="img" aria-labelledby="title">
+<title id="title">SuperMimic 的仿真采样与策略更新</title>
+<defs><marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#487064"/></marker></defs>
+<rect x="2" y="2" width="456" height="296" rx="16" fill="#fafbf9" stroke="#cddbd3"/>
+<g font-family="system-ui, sans-serif" fill="#1a3029" text-anchor="middle">
+<rect x="39" y="16" width="375" height="66" rx="10" fill="#e9f2ef"/>
+<text x="226" y="43" font-size="22" font-weight="700">仿真器记录动作和结果</text><text x="226" y="65" font-size="18">用当前控制器试走</text>
+<path d="M226 83v24" stroke="#487064" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="39" y="109" width="375" height="68" rx="10" fill="#e9f2ef"/>
+<text x="226" y="136" font-size="22" font-weight="700">世界模型用记录来学习</text><text x="226" y="160" font-size="18">预测动作后的身体状态</text>
+<path d="M226 178v24" stroke="#487064" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="39" y="205" width="375" height="76" rx="10" fill="#deefe3"/>
+<text x="226" y="235" font-size="22" font-weight="700">用模型推演，更新控制器</text><text x="226" y="261" font-size="18">更新时固定世界模型参数</text>
+<path d="M414 244h20V49h-19" fill="none" stroke="#487064" stroke-width="2" marker-end="url(#arr)"/>
+</g>
+</svg>

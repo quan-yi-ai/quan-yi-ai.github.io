@@ -65,3 +65,7 @@
 
 - <strong>[Python 并发模型：从 asyncio、GIL 到多进程](./python-concurrency-runtime.md)</strong> — 协程、线程、TaskGroup 与独立进程的并发边界。
 - <strong>[Python 函数对象与资源协议：闭包、装饰器、生成器和 with](./python-functions-context.md)</strong> — 词法环境、延迟执行与资源收尾。
+
+## Robotic
+
+- <strong>[SuperMimic](./supermimic.md)</strong> — 从单卡三小时的实验结果，看可微世界模型如何训练人形机器人的动作跟踪控制器。

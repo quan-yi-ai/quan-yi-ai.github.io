@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 248" role="img" aria-labelledby="title">
+<title id="title">SuperMimic 缩短训练的两种收益</title>
+<rect x="2" y="2" width="456" height="244" rx="16" fill="#fafbf9" stroke="#cddbd3"/>
+<g font-family="system-ui, sans-serif" fill="#1a3029">
+<text x="26" y="35" font-size="23" font-weight="700">单步算得更快</text>
+<text x="26" y="68" font-size="24" fill="#215a45" font-weight="700">超过 10 倍</text>
+<text x="26" y="96" font-size="18">对照：H100 上的 MuJoCo Warp</text>
+<path d="M26 118H434" stroke="#cddbd3"/>
+<text x="26" y="157" font-size="23" font-weight="700">达到目标所需步数更少</text>
+<text x="26" y="190" font-size="24" fill="#215a45" font-weight="700">约 1/64</text>
+<text x="26" y="220" font-size="18">对照：同用世界模型的 PPO-WM</text>
+</g></svg>
