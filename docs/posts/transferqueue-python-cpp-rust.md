@@ -1,6 +1,6 @@
 ---
 title: TransferQueue 为什么用 Rust，而不是 C++？
-description: 从 TransferQueue 的 Rust Controller RFC 出发，拆解 Python 热路径、C++ 的等价方案、Rust 的工程取舍，以及后来优化过的 Python 基线。
+description: 以 TransferQueue v0.2.0 的实际实现为准，拆解 Python 热路径、Rust Controller 和 C++ 的等价方案。
 sidebar: false
 aside: right
 outline: [2, 2]
@@ -13,51 +13,51 @@ tags: [training]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">TransferQueue 为什么用 Rust，而不是 C++？</h1>
-  <p class="asb-story-subtitle"><strong>从一个 Controller RFC，看 Python、C++ 和 Rust 的工程取舍</strong></p>
+  <p class="asb-story-subtitle"><strong>以 v0.2.0 的实际实现为准</strong></p>
 </div>
 
-第一次看到 [TransferQueue 的 Rust Controller RFC](https://github.com/Ascend/TransferQueue/issues/220)，我先想到的是：**既然要把热点从 Python 挪出来，为什么不用 C++？** C++ 本来就能控制内存布局、调度原生线程，也能接 ZeroMQ 和 Python。对这个 Controller 来说，C++ 和 Rust 都能直接实现位图、索引和二进制编解码；没有理由仅凭语言认定 C++ 会慢。
+第一次看到 [TransferQueue 的 Rust Controller RFC](https://github.com/Ascend/TransferQueue/issues/220)，我先想到的是：**既然要把热点从 Python 挪出来，为什么不用 C++？** C++ 本来就能控制内存布局、调度原生线程，也能接入 Python。对这个 Controller 来说，C++ 和 Rust 都能直接实现位图、索引和二进制编解码；没有理由仅凭语言认定 C++ 会慢。
 
-要回答这个问题，先跟一条请求走。Trainer 想取一批已打分的回答，先发 `GET_META` 查哪些样本已就绪，再到存储后端取 Tensor。**这次重写的是查索引、更新状态和回 RPC 的 Controller，不是搬 Tensor 的存储引擎。** 下文把两件事分开：原 Python 路径为什么慢，以及如果做成同样的原生模块，Rust 和 C++ 的真正差别是什么。后来 Python Controller 本身也有优化，这让区分两类收益更重要。
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="790" height="367" src="../public/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue 控制面与数据面两条重构路线的架构图" /></button></div>
-  <figcaption><div align="center">同一条数据管道中，控制元数据的流转与 Tensor Payload 的传输不是同一件事。</div></figcaption>
-</figure>
-</div>
+**这次重写的是查索引、更新状态和回复 RPC 的 Controller，不是搬 Tensor 的存储引擎。** 要解释为什么用了 Rust，得把旧 Python 热路径为什么慢，与 Rust 和 C++ 之间怎么选分开看。
 
 这个 Rust 后端已进入 [v0.2.0 正式版](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)。Python / Ray 仍负责外围编排，预构建 Linux wheel（x86_64、aarch64）自带 Rust 扩展，不用装 Rust 工具链；但 **Python 仍是库默认后端**。要切换可用 `tq.init({"controller": {"backend": "rust"}})` 或 `TQ_CONTROLLER_BACKEND=rust`。本版 Rust 使用内置 FIFO，不能直接沿用 Python Controller 的自定义 Sampler。控制面非阻塞、MessagePack 的升级影响及样本数据怎么交付，见[《TransferQueue：RL 训推分离中的样本读写》](./transferqueue.md)。
 
 ## 一　TransferQueue 的控制面与数据面
 
-系统里有两类容易混淆的流量：
+**ZeroMQ（简称 ZMQ）** 是一个让进程之间收发消息的通信库。Controller 这条路上，ZMQ 负责把 `GET_META` 请求和回复送到对端，MessagePack 则负责把元数据编码成字节。一个管传输，一个管编码。
 
 <table align="center">
 <thead>
 <tr>
-<th>路径</th>
-<th>传递什么</th>
-<th>关注什么</th>
+<th scope="col">路径</th>
+<th scope="col">传递什么</th>
+<th scope="col">关注什么</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>控制面（Controller）</td>
-<td>样本就绪状态、索引、批次元数据、消费状态、KV 元数据请求等</td>
-<td>高频 RPC、状态更新、并发调度、编码和尾延迟</td>
+<th scope="row" style="white-space: nowrap">控制面</th>
+<td>样本就绪状态、索引、批次及 KV 元数据、消费状态</td>
+<td>高频 RPC、状态更新、编码与尾延迟</td>
 </tr>
 <tr>
-<td>数据面（Storage）</td>
+<th scope="row" style="white-space: nowrap">数据面</th>
 <td>Tensor、字符串等实际字段值</td>
-<td>传输吞吐、内存布局、缓冲区生命周期、跨节点复制</td>
+<td>吞吐、缓冲区生命周期与跨节点复制</td>
 </tr>
 </tbody>
 </table>
 
-按照 [Rust Controller RFC #220](https://github.com/Ascend/TransferQueue/issues/220) 的描述，Ray 的主要作用是启动、发现和配置 Controller Actor；Controller 客户端与存储组件取得 Endpoint 后，运行时的元数据 RPC 可以直接经 ZMQ 通信。存储后端则在另一条路径上移动实际 Payload。
+以 v0.2.0 为准，Trainer 先向 **Controller** 发 `GET_META`。没凑齐数据就立即返回空 `BatchMeta`，由调用方按需重试；拿到元数据后，Trainer 再通过**存储后端**读字段值。Ray 负责启动、发现和配置 Controller Actor；选用 Rust 后端时，同一 Actor 进程内的 Rust 引擎直接处理 ZMQ 元数据请求。
 
-因此，<strong>用 Rust 重写 Controller 不等于使用 RDMA 传 Tensor</strong>，而给 SimpleStorage 增加可插拔传输接口，也不等于让 Controller 自动获得更高并发。
+数据面单独选后端：**SimpleStorage** 默认仍使用 ZeroMQ，通过本版已经交付的 `PayloadTransfer` 接口传输；**MooncakeStore** 的 RDMA 优化属于另一个后端，并不是 SimpleStorage 换成了 RDMA。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="790" height="367" src="../public/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue v0.2.0 的可选 Rust Controller 和 SimpleStorage 数据面" /></button></div>
+  <figcaption><div align="center">v0.2.0 启用 Rust 时，Ray Actor 负责启动和配置，Rust 处理控制 RPC。右侧是 SimpleStorage 的数据路径。</div></figcaption>
+</figure>
+</div>
 
 ## 二　Python Controller 的性能瓶颈
 
@@ -69,17 +69,15 @@ tags: [training]
 
 ## 三　Rust Controller 的热路径重构
 
-[PR #221](https://github.com/Ascend/TransferQueue/pull/221) 和 [PR #223](https://github.com/Ascend/TransferQueue/pull/223) 分别涉及元数据线协议和 Rust Controller 的实现方向。
+[PR #221](https://github.com/Ascend/TransferQueue/pull/221) 和 [PR #223](https://github.com/Ascend/TransferQueue/pull/223) 分别引入了新的元数据线协议和 Rust Controller。
 
 ### Python Actor Shell 与 Rust 引擎的职责
 
-方案没有要求把整个 RL 框架改写成 Rust。Ray Actor 仍承担启动、发现和配置等工作；Rust 引擎通过 PyO3 集成在同一个 Actor 进程内，处理高频 ZMQ 元数据请求。
-
-Python 保留 Ray 编排与应用 API，Rust 接管元数据请求循环。PyO3 用于同进程的语言边界，不代表每次 RPC 都回调 Python。v0.2.0 的 Rust 后端按插入顺序做 FIFO 采样。`tq.init` 收到自定义 Sampler 配置时会告警，继续用 Rust Controller 的内置 FIFO，不切回 Python Controller，也不调用该自定义 Sampler。[初始化分支](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/interface.py#L207-L216)
+Python 保留 Ray 编排与应用 API；Rust 引擎通过 PyO3 装入同一个 Actor 进程并接管元数据请求循环。PyO3 连接 Python 和 Rust，不代表每次 RPC 都回调 Python。v0.2.0 的 Rust 后端按插入顺序做 FIFO 采样。`tq.init` 收到自定义 Sampler 配置时会告警，继续用 Rust Controller 的内置 FIFO，不切回 Python Controller，也不调用该自定义 Sampler。[初始化分支](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/interface.py#L207-L216)
 
 ### Dense Row、Bitset 与并发请求处理
 
-RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row，并以 u64 Bitset 维护状态。与按最大索引跨度扫描 Tensor 相比，位图操作可以利用按机器字批量处理的方式，并减少索引稀疏度对工作量的影响。
+v0.2.0 的 Rust Controller 将活跃样本映射到较稠密的本地 Row，并以 u64 Bitset 维护状态。与按最大索引跨度扫描 Tensor 相比，位图操作可以利用按机器字批量处理的方式，并减少索引稀疏度对工作量的影响。
 
 下面只用三个活跃样本说明映射。位图按 row 0、1、2 展开，不表示机器字的高低位顺序；真实实现还会合并本次请求需要的多个字段状态。
 
@@ -152,7 +150,7 @@ RFC 和 PR 描述的 Rust 实现将活跃样本映射到较稠密的本地 Row�
 
 RFC 中恰好有人提出「一个 Partition 配一个 Python 进程」。[作者给出的理由](https://github.com/Ascend/TransferQueue/issues/220#issuecomment-7210112401)是：每个进程要管理自己的 ZMQ 上下文和 socket，还要把请求路由到正确的分区；实际同时活跃的分区通常不多，收益未必抵得上复杂度。这是在解释为什么没走 Python 多进程，不是为什么不用 C++。
 
-[Ray Actor](./ray-distributed-framework.md)解决的是进程的部署、发现和调用，不会自动把这个 Actor 内的元数据循环拆到多核。该 RFC 选择在原 Actor **进程内**替换请求引擎，让状态不额外跨进程；已有的客户端 ZMQ 通信仍然存在。C++ 也能做出同样的进程内设计。
+[Ray Actor](./ray-distributed-framework.md)解决的是进程的部署、发现和调用，不会自动把这个 Actor 内的元数据循环拆到多核。实际实现是在原 Actor **进程内**替换请求引擎，让状态不额外跨进程；已有的客户端 ZMQ 通信仍然存在。C++ 也能做出同样的进程内设计。
 
 ### C++ 和 Rust 都能跑这条路径，差别在哪？
 
@@ -185,9 +183,7 @@ RFC 中恰好有人提出「一个 Partition 配一个 Python 进程」。[作�
 
 回到开头的例子：控制面告诉 Trainer 哪些样本可用，训练进程接下来还要取回实际的 Tensor。
 
-另一个方向见 [RFC #208](https://github.com/Ascend/TransferQueue/issues/208) 与 [PR #214](https://github.com/Ascend/TransferQueue/pull/214)。它们关注 SimpleStorage 的 PUT / GET / UPDATE 如何不依赖某个固定网络后端。
-
-合入的实现引入 <strong>PayloadTransfer</strong>，使 Manager 继续负责路由与结果组装，StorageUnit 继续负责字段读取、解析和写入，而传输适配器负责连接、消息协议、数据搬运与完成语义。
+v0.2.0 已经交付 [PayloadTransfer](https://github.com/Ascend/TransferQueue/pull/214)，把 SimpleStorage 的存储操作与传输实现分开： Manager 继续负责路由与结果组装，StorageUnit 继续负责字段读取、解析和写入，而传输适配器负责连接、消息协议、数据搬运与完成语义。
 
 抽象之所以重要，是因为 ZMQ、UCX、NIXL 或 RDMA 相关方案的差别不只是更换一个 Socket：它们可能使用不同的 Buffer 注册、内存区域描述、直接写入最终输出、请求完成确认和失败恢复机制。
 

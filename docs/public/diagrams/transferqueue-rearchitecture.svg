@@ -5,7 +5,7 @@
 <rect width="1120" height="520" rx="18" fill="url(#bg)"/>
 <g font-family="system-ui, PingFang SC, sans-serif">
 <text x="38" y="42" font-size="14" letter-spacing="2" fill="#087f55">TRANSFERQUEUE / SYSTEM ARCHITECTURE</text>
-<text x="38" y="83" font-size="27" font-weight="750" fill="#172d43">控制面与数据面：两种不同的重构</text>
+<text x="38" y="83" font-size="27" font-weight="750" fill="#172d43">v0.2.0 的控制面与数据面</text>
 <text x="38" y="112" font-size="14" fill="#172d43">控制 RPC 和 Tensor Payload 沿不同路径流动，不应把 Rust Controller 与 RDMA 传输混成一次替换。</text>
 <g fill="#def8e9" stroke="#4583bd" stroke-width="1.6">
 <rect x="38" y="148" width="214" height="297" rx="12"/>
@@ -29,11 +29,11 @@
 </g>
 <g text-anchor="middle" font-size="12" fill="#087f55">
 <text x="465" y="262">发现 · 启动 · 配置</text>
-<text x="465" y="361">ZMQ RPC · MsgPack · Bitset</text>
+<text x="465" y="361">ZMQ RPC · MessagePack · Bitset</text>
 <text x="465" y="382">PyO3 进程内集成</text>
 <text x="881" y="264">PUT / GET · 数据存储</text>
-<text x="881" y="357">ZMQ 适配器（已提案实现）</text>
-<text x="881" y="380">UCX / NIXL（设计目标）</text>
+<text x="881" y="357">默认：ZeroMQ 适配器</text>
+<text x="881" y="380">UCX / NIXL（本版未接入）</text>
 </g>
 <g fill="none" stroke="#4583bd" stroke-width="2" marker-end="url(#arr)">
 <path d="M254 244H299"/><path d="M299 343H254"/>
@@ -43,5 +43,5 @@
 </g>
 <g font-size="12" fill="#172d43"><text x="258" y="232">RPC →</text><text x="645" y="328">路由 →</text><text x="636" y="234">← 数据状态</text></g>
 <line x1="38" y1="468" x2="1082" y2="468" stroke="#4583bd" opacity=".7"/>
-<text x="38" y="491" font-size="13" fill="#172d43">示意图：两条重构路线的职责边界；并非逐个 RPC 的完整时序图。</text>
+<text x="38" y="491" font-size="13" fill="#172d43">示意图：Rust 后端为可选项，数据面以 SimpleStorage 为例；并非逐个 RPC 的完整时序图。</text>
 </g></svg>
