@@ -93,7 +93,7 @@ async function changePage(target) {
 <div class="asb-container">
   <section id="all-articles" aria-labelledby="asb-articles-title">
     <div class="asb-section-head">
-      <div><h1 id="asb-articles-title" ref="articleHeading" tabindex="-1">技术文章</h1><p class="asb-description">目前主要是 AI Infra 学习笔记，部分内容参考公开视频或其他作者的技术博客整理。</p><p class="asb-description" role="status">共 {{ filteredArticles.length }} 篇</p></div>
+      <div><h1 id="asb-articles-title" ref="articleHeading" tabindex="-1">技术文章</h1><p class="asb-description">目前主要是 AI Infra 学习笔记，部分内容参考公开视频或其他作者的技术博客整理。</p><p class="asb-description">写技术笔记，先看一手资料，能动手验证的就自己试。亲手验证的结果、原作者报告的结论和自己的推测，分开写。</p><p class="asb-description" role="status">共 {{ filteredArticles.length }} 篇</p></div>
       <div class="asb-catalog-options"><a class="asb-more" href="/posts/">查看完整目录</a><a class="asb-more" href="/posts/tags">按标签浏览</a></div>
     </div>
     <img class="asb-home-visual" src="/images/home-systems-strip.svg" alt="" width="1080" height="128" decoding="async">
