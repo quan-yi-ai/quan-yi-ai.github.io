@@ -11,6 +11,7 @@
 
 ## 注意力与模型架构
 
+- <strong>[Flow Matching 原理与训练推理应用](./flow-matching.md)</strong> — 用同一个例子讲清 CFM 如何构造速度标签、ODE 如何生成样本，以及 π₀ 怎样生成连续动作。
 - <strong>[Pre-Norm 与 Post-Norm：归一化放在哪里，为什么影响 Transformer 训练？](./transformer-pre-post-norm.md)</strong> — 沿同一个残差子层解释两种归一化位置，以及它们如何影响梯度和 warmup。
 - <strong>[注意力机制：从多头注意力到线性、稀疏与混合架构](./attention-mechanisms-guide.md)</strong> — 从头共享、稀疏读取和固定状态理解不同注意力设计。
 - <strong>[线性注意力的原理与优化思路：以 GDN 和 KDA 为例](./linear-attention-gdn-kda.md)</strong> — 从固定大小的状态矩阵到门控、分块推导与算子优化。

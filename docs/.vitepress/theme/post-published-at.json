@@ -7,6 +7,7 @@
   "deepseek-v41-flash-kv-cache": "2026-12-03T22:43:44+08:00",
   "dram-hbm-roofline": "2026-12-05T10:20:12+08:00",
   "eplb-expert-parallel-load-balancing": "2026-12-03T23:29:15+08:00",
+  "flow-matching": "2026-12-09T16:23:22+08:00",
   "forward-reverse-kl": "2026-12-03T22:43:44+08:00",
   "gpu-memory-full-stack": "2026-12-03T22:43:44+08:00",
   "gpu-memory-vmm-tms-offload": "2026-12-03T22:43:44+08:00",
