@@ -15,7 +15,7 @@ tags: [training]
   <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">TransferQueue 重构：为什么用 Rust 而不是 C++？</h1>
 </div>
 
-第一次看到 TransferQueue 的重构提案时，我的第一反应是：**既然要把处理样本状态的代码从 Python 挪出去，为什么选 Rust，而不是 C++？**
+第一次看到 [TransferQueue 的重构提案（RFC）](https://github.com/Ascend/TransferQueue/issues/220) 时，我的第一反应是：**既然要把处理样本状态的代码从 Python 挪出去，为什么选 Rust，而不是 C++？**
 
 **TransferQueue 是 RL 后训练中用来交接样本的数据系统。** 比如用问答训练模型：Rollout（采样进程）生成回答，Reward（打分进程）给回答补上分数，Trainer（训练进程）拿回答和分数更新模型。这三步可以由不同进程完成：回答和分数分别写入 TransferQueue，训练端等所需字段齐了，再取走可用样本。TransferQueue 不生成回答、不打分，也不负责同步新权重。
 
