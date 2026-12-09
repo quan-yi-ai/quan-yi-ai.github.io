@@ -1,7 +1,7 @@
 ---
 title: Online／Offline 与 On-policy／Off-policy
 description: 用同一道数学题和 v10、v12 两版策略，分清数据何时采、由谁采，以及异步后训练为什么允许策略滞后。
-tags: [training]
+tags: [training, agentic]
 sidebar: false
 aside: right
 outline: [2, 3]
