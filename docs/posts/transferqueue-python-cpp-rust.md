@@ -1,6 +1,6 @@
 ---
 title: TransferQueue 为什么用 Rust，而不是 C++？
-description: 以 TransferQueue v0.2.0 的实际实现为准，拆解 Python 热路径、Rust Controller 和 C++ 的等价方案。
+description: 以 TransferQueue v0.2.0 为例，区分原生后端的提速与 Rust 相对 C++ 的内存安全取舍。
 sidebar: false
 aside: right
 outline: [2, 2]
@@ -13,73 +13,52 @@ tags: [training]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">TransferQueue 为什么用 Rust，而不是 C++？</h1>
-  <p class="asb-story-subtitle"><strong>以 v0.2.0 的实际实现为准</strong></p>
 </div>
 
-第一次看到 [TransferQueue 的 Rust Controller RFC](https://github.com/Ascend/TransferQueue/issues/220)，我先想到的是：**既然要把热点从 Python 挪出来，为什么不用 C++？** C++ 本来就能控制内存布局、调度原生线程，也能接入 Python。对这个 Controller 来说，C++ 和 Rust 都能直接实现位图、索引和二进制编解码；没有理由仅凭语言认定 C++ 会慢。
-
-**这次重写的是查索引、更新状态和回复 RPC 的 Controller，不是搬 Tensor 的存储引擎。** 要解释为什么用了 Rust，得把旧 Python 热路径为什么慢，与 Rust 和 C++ 之间怎么选分开看。
-
-这个 Rust 后端已进入 [v0.2.0 正式版](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)。Python / Ray 仍负责外围编排，预构建 Linux wheel（x86_64、aarch64）自带 Rust 扩展，不用装 Rust 工具链；但 **Python 仍是库默认后端**。要切换可用 `tq.init({"controller": {"backend": "rust"}})` 或 `TQ_CONTROLLER_BACKEND=rust`。本版 Rust 使用内置 FIFO，不能直接沿用 Python Controller 的自定义 Sampler。控制面非阻塞、MessagePack 的升级影响及样本数据怎么交付，见[《TransferQueue：RL 训推分离中的样本读写》](./transferqueue.md)。
+TransferQueue 把高频元数据请求交给原生代码处理，**但 C++ 也能做。Rust 的区别是能在编译期拦下一部分内存安全错误，包括单线程的悬空引用和跨线程的无同步访问。** 至于性能，项目发布的是 Python 与 Rust 后端的对照，没有同条件的 C++ Controller 跑分。
 
 ## 一　TransferQueue 的控制面与数据面
 
-**ZeroMQ（简称 ZMQ）** 是一个让进程之间收发消息的通信库。Controller 这条路上，ZMQ 负责把 `GET_META` 请求和回复送到对端，MessagePack 则负责把元数据编码成字节。一个管传输，一个管编码。
+<p id="zeromq"><strong>ZeroMQ（ZMQ）</strong>是进程之间收发消息的通信库。在这里，它负责传 Controller 的请求和回复；<strong>MessagePack</strong> 负责编码消息里的元数据。一个负责送，一个负责把内容变成字节。</p>
+
+假设 Trainer 要取一批已打分的样本，它先发 `GET_META` 问 Controller 哪些样本已就绪，再去存储后端读实际字段。v0.2.0 中，批次还没凑齐时，Controller 立即返回空的批次元数据（`BatchMeta`），由调用方按需重试。
 
 <table align="center">
 <thead>
 <tr>
 <th scope="col">路径</th>
-<th scope="col">传递什么</th>
-<th scope="col">关注什么</th>
+<th scope="col">传什么</th>
+<th scope="col">v0.2.0 怎么走</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <th scope="row" style="white-space: nowrap">控制面</th>
-<td>样本就绪状态、索引、批次及 KV 元数据、消费状态</td>
-<td>高频 RPC、状态更新、编码与尾延迟</td>
+<td>就绪状态、样本索引、批次元数据</td>
+<td>客户端通过 ZMQ 请求 Controller</td>
 </tr>
 <tr>
 <th scope="row" style="white-space: nowrap">数据面</th>
 <td>Tensor、字符串等实际字段值</td>
-<td>吞吐、缓冲区生命周期与跨节点复制</td>
+<td>客户端从选定的存储后端取数据</td>
 </tr>
 </tbody>
 </table>
 
-以 v0.2.0 为准，Trainer 先向 **Controller** 发 `GET_META`。没凑齐数据就立即返回空 `BatchMeta`，由调用方按需重试；拿到元数据后，Trainer 再通过**存储后端**读字段值。Ray 负责启动、发现和配置 Controller Actor；选用 Rust 后端时，同一 Actor 进程内的 Rust 引擎直接处理 ZMQ 元数据请求。
-
-数据面单独选后端：**SimpleStorage** 默认仍使用 ZeroMQ，通过本版已经交付的 `PayloadTransfer` 接口传输；**MooncakeStore** 的 RDMA 优化属于另一个后端，并不是 SimpleStorage 换成了 RDMA。
+**重写的是 Controller，不是 Tensor 传输。** 图右侧的 SimpleStorage 在 v0.2.0 已经把传输抽成独立接口（`PayloadTransfer`），默认仍用 ZeroMQ。发布说明里的 RDMA 加速属于另一个存储后端 MooncakeStore。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 TransferQueue 架构图"><img width="790" height="367" src="../public/diagrams/transferqueue-rearchitecture.svg" alt="TransferQueue v0.2.0 的可选 Rust Controller 和 SimpleStorage 数据面" /></button></div>
-  <figcaption><div align="center">v0.2.0 启用 Rust 时，Ray Actor 负责启动和配置，Rust 处理控制 RPC。右侧是 SimpleStorage 的数据路径。</div></figcaption>
+  <figcaption><div align="center">图中画的是启用 Rust 后端的情况。Ray 负责发现和启动 Actor，Rust 引擎就在这个 Actor 进程里。</div></figcaption>
 </figure>
 </div>
 
-## 二　Python Controller 的性能瓶颈
+## 二　为什么把 Controller 的热路径移出 Python？
 
-回到 RFC 对比的旧 Python 实现。Trainer 发出 `GET_META` 时，Reward 可能还没写完。拿不到完整 Batch 的消费者会继续轮询，于是同一个等待期会产生多次请求。GET_META、NOTIFY_DATA_UPDATE 和 KV 相关 RPC 又共用 Python 的请求循环。事件循环能重叠 I/O 等待，却不会让这些 CPU 密集的处理并行；GIL 是其中一个约束。
+训练端轮询就绪状态时，生产端也在发就绪通知。旧 Python Controller 的请求循环既要回复查询，也要处理这些通知。通常启用 GIL 的 CPython 中，异步能重叠网络等待，却不会让这些 Python 状态检查自动并行。旧实现还要在覆盖整个索引跨度的状态表里找样本，即使跨度很大、实际只有少数位置有数据，也要扫描较大的范围。请求频率和每次查询成本叠在一起，最后排队的是同一个 Controller。
 
-请求进入处理逻辑后，Controller 还要在按索引跨度分配的稀疏 `torch.int8` Tensor 上查找就绪状态。某些检查先构造临时 Mask，再扫描较大的范围。选出样本不等于处理完：部分 `BatchMeta`、dtype 等元数据还要走 Python 侧的序列化路径才能回复 Trainer。这样一来，负担既可能是同一批数据被频繁查询，也可能是每次查询本身处理得太慢。
-
-这说明潜在收益至少有三部分：<strong>执行模型、数据结构、线协议</strong>。即使不换语言，优化索引表示和轮询策略也可能带来收益；即使换成 C++ 或 Rust，若仍保留昂贵的扫描与锁竞争，也不能保证高吞吐。
-
-## 三　Rust Controller 的热路径重构
-
-[PR #221](https://github.com/Ascend/TransferQueue/pull/221) 和 [PR #223](https://github.com/Ascend/TransferQueue/pull/223) 分别引入了新的元数据线协议和 Rust Controller。
-
-### Python Actor Shell 与 Rust 引擎的职责
-
-Python 保留 Ray 编排与应用 API；Rust 引擎通过 PyO3 装入同一个 Actor 进程并接管元数据请求循环。PyO3 连接 Python 和 Rust，不代表每次 RPC 都回调 Python。v0.2.0 的 Rust 后端按插入顺序做 FIFO 采样。`tq.init` 收到自定义 Sampler 配置时会告警，继续用 Rust Controller 的内置 FIFO，不切回 Python Controller，也不调用该自定义 Sampler。[初始化分支](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/interface.py#L207-L216)
-
-### Dense Row、Bitset 与并发请求处理
-
-v0.2.0 的 Rust Controller 将活跃样本映射到较稠密的本地 Row，并以 u64 Bitset 维护状态。与按最大索引跨度扫描 Tensor 相比，位图操作可以利用按机器字批量处理的方式，并减少索引稀疏度对工作量的影响。
-
-下面只用三个活跃样本说明映射。位图按 row 0、1、2 展开，不表示机器字的高低位顺序；真实实现还会合并本次请求需要的多个字段状态。
+v0.2.0 的 Rust 后端把活跃样本放进连续的内部槽位（Dense Row），再用位图记哪些样本已就绪、哪些已被消费。这样不用按原来的稀疏索引扫空位。Python 和 Ray 还保留应用接口与进程编排，Rust 通过 PyO3 接管同一进程内的请求循环，不用每次请求都回到 Python。查看[正式版请求循环](https://github.com/Ascend/TransferQueue/blob/v0.2.0/crates/controller/src/transport.rs#L130-L176)会发现，单个应用层请求线程仍逐个处理和编码回复；提速并不是因为多个 Controller worker 同时处理请求。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
@@ -88,116 +67,37 @@ v0.2.0 的 Rust Controller 将活跃样本映射到较稠密的本地 Row，并�
 </figure>
 </div>
 
-还要区分 RFC 的并发设计和实际合入的实现。RFC 提议用多个 worker 并行编解码；但 [PR #223 合入的代码](https://github.com/Ascend/TransferQueue/blob/72f9672232c6/crates/controller/src/engine.rs#L40-L55) 启动的是一个应用层 ZMQ 请求线程。[v0.2.0 的请求循环](https://github.com/Ascend/TransferQueue/blob/v0.2.0/crates/controller/src/transport.rs#L130-L176) 仍在这个线程里逐个处理和编码回复，Controller 状态由互斥锁保护。ZMQ 的 I/O 线程不等于多个 Controller 请求线程。**移出 Python 热路径，不等于多个 RPC 在多核上同时处理。**
+Rust 是 [v0.2.0 的可选后端](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)，默认仍是 Python。可用 `tq.init({"controller": {"backend": "rust"}})` 启用。内置采样按插入顺序取样本（FIFO），不会执行 Python 的自定义采样器。
 
-下一节测的是原生请求循环、状态表示和编解码一起改动后的结果，不能把收益全归因于 Rust，更不能归因于 RFC 提议的并行 worker 池。
+## 三　Rust 和 C++ 的区别在哪里？
 
-## 四　Controller 性能测试与结果分析
+**两者都可以把请求循环、位图和编码移到原生代码。** C++ 也可以用 pybind11 接进 Python，在不访问 Python 对象的原生代码里释放全局解释器锁（GIL）。所以，能接 Python、能绕开 GIL，都不是只能选 Rust 的理由。
 
-[PR #223](https://github.com/Ascend/TransferQueue/pull/223) 已于 2026 年 11 月 25 日合入（提交 `72f9672232c6`），Rust Controller 仍为显式启用的可选后端。其描述提供了 Controller-only ZMQ Metadata RPC 的测试结果。下面取报告中 128 个连接、混合请求的闭环测试：每条连接同时最多有 1 个未完成的 RPC，收到结果再发送下一个。
+### 单线程：手里的引用还能用吗？
 
-<table align="center">
-<thead>
-<tr><th scope="col">索引跨度</th><th scope="col">吞吐（Python → Rust）</th></tr>
-</thead>
-<tbody>
-<tr><th scope="row">稠密：4,096</th><td>1,917 → 65,819 req/s<br /><strong>报告比值：34.3×</strong></td></tr>
-<tr><th scope="row">稀疏：262,144</th><td>158 → 66,786 req/s<br /><strong>报告比值：421.6×</strong></td></tr>
-</tbody>
-</table>
+先拿到容器第一个元素的引用，再往容器尾部插入一个元素，最后使用旧引用。C++ 的 `std::vector::push_back` 如果触发扩容，会使旧元素引用失效；程序通常仍能编译。安全 Rust 里，`Vec::push` 需要独占借用容器。如果后面还要用原来的元素引用，编译器会发现两个借用重叠，直接拒绝，不需要猜这次会不会真的扩容。[Rust 官方示例](https://doc.rust-lang.org/book/ch08-01-vectors.html#reading-elements-of-vectors)
 
-该测试使用 Xeon 6986P-C，将 Controller 固定到 4 个物理核，8 个负载进程放在同一 NUMA 节点的另外 8 个核上；活跃样本为 4,096、字段为 16、Batch Size 为 32，预热 10 秒后测量 30 秒。
+### 跨线程：谁负责保活，谁可以改？
 
-[v0.2.0 发布说明](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0) 沿用了这组数。最高 **421.6×** 对应上表的 **128 连接、稀疏索引**，并不是 1,024 并发的那一行。1,024 连接看的是另一组指标：Rust 的 RPC P99 在稠密、稀疏负载下分别为 **18.6 ms、17.9 ms**，即 99% 的请求端到端 RPC 延迟不超过各自的门槛。这些都来自单 Controller 压测，**不是独立复测，不包括搬 Tensor，也不等于万卡端到端训练加速**。
+假设已经拿到回复用的字节，这时原来的分区被清理。只要回复仍通过 `Arc<[u8]>` 持有这块字节缓冲区，删掉分区并不会让那段共享字节提前释放；如果多个线程还要修改共享状态，则需要用锁等同步机制，而不是只加一个 `Arc`。C++ 可以用 `shared_ptr` 和锁实现同样的设计；区别在于，**安全 Rust 会检查引用能活多久、数据能不能跨线程传递或共享，C++ 通常把这部分正确性留给实现、审查和测试。**
 
-稀疏索引场景的吞吐差异更为明显。根据实现说明，Python 路径的某些扫描成本依赖索引跨度，而 Rust 的 Dense Row 与 Bitset 设计更接近按活跃分区规模处理。因而这里比较的不只是语言性能，也包括<strong>算法和状态结构的复杂度差异</strong>。
+这能减少一类维护成本，但不等于编译器能找出死锁、业务时序错误，或替你保证 `unsafe` 与跨语言接口的正确性。如果团队已有可靠的 C++ 组件和维护经验，选 C++ 也说得通。
 
-### Python 也在优化，旧跑分不能代表今天的差距
+## 四　性能数据能说明什么？
 
-后来合入的 [PR #245](https://github.com/Ascend/TransferQueue/pull/245) 让 Python 查询直接取所需的行和列，避免先复制大范围状态。该 PR 的本地 ZMQ 测试里，64 条高索引样本的生产状态查询从 **2.110 ms 降到 0.381 ms**；4,096 行的稠密查询则几乎没变。[PR #246](https://github.com/Ascend/TransferQueue/pull/246) 又移除了消费标记时重复的索引构造，并减少 `BatchMeta` 打包时的临时对象。
+**项目压测：旧 Python Controller 对比重构后的 Rust Controller。** 在单 Controller、128 个连接、4,096 个活跃样本、16 个字段的混合元数据请求压测中（Controller 固定到 4 个 CPU 核），索引跨度为 4,096 时吞吐是 1,917 → 65,819 req/s（34.3×）；跨度增到 262,144 时是 158 → 66,786 req/s（421.6×）。这里同时换了请求循环、状态布局和编码方式；测的也不是 Tensor 传输或训练吞吐。Python 后端随后也优化了状态查询，不能把这组数当成新版 Python 与 Rust 的新对照。另一次测试将连接数增到 1,024，Rust 的请求 P99 是 18.6 ms（稠密）和 17.9 ms（稀疏）；这些延迟不对应上面的 421.6×。
 
-这两项都没换语言。它们不能和上面的 34.3×、421.6× 直接相除：请求类型、负载和计时口径都不同。**发布表列的是那一组旧基线与 Rust 实现的整体差距，不能当作升级后的 Python 对 Rust 的新对照。** [v0.2.0 库默认配置](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml)仍是 Python；[跨节点压测脚本](https://github.com/Ascend/TransferQueue/pull/251)可选择后端，并默认选 Rust。压测脚本的默认值不是库的默认值。
-
-### 小实验：固定查询逻辑，只换语言或布局
-
-官方的 421.6× 同时换了请求循环、状态结构和编解码。为了拆开看，我在同一颗 CPU 的一个逻辑核上，写了三个等价的**单线程查找循环**：从给定起点按顺序找前 32 条就绪记录。固定 4,096 条样本、相同的就绪状态和查询起点；只改变实现语言，或把状态表从「每 64 个槽才有一条有效样本」压紧为连续 4,096 个槽。压紧前后都返回相同的逻辑行，六种组合的校验和一致。
-
-每格为 7 轮中位数，单位 **µs/查询，越小越好**。AMD EPYC 9V74，CPython 3.12.16、GCC 14.2.0 `-O3`、rustc 1.86.0 `-C opt-level=3`。计时不含进程启动、建表或编译。[三个版本的源码与逐轮结果](https://github.com/quan-yi-ai/quan-yi-ai.github.io/tree/main/examples/transferqueue-metadata-scan)
-
-| 实现 | 紧凑表：4,096 槽 | 稀疏表：262,144 槽 |
-| --- | ---: | ---: |
-| 纯 Python | 4.32 | 178.12 |
-| C++ | 0.0294 | 1.46 |
-| Rust | 0.0374 | 2.39 |
-
-横着读，是**布局**：三种语言都能靠压紧状态表减少空槽扫描。竖着读，是**执行方式**：同布局下，两个原生循环都明显快于纯 CPython 逐项执行；而且在这个小实验里 **C++ 两列都比 Rust 快**。这是这两份编译实现的结果，不是所有场景的语言排名。
-
-这个实验没有多线程、ZMQ、MessagePack、Ray 或 Tensor 传输，也没有复现项目实际的位图、并发采样和元数据编码。因此它不测 GIL 竞争、不比较两种原生 Controller 的吞吐，更不能和官方 421.6× 直接相乘或相除。如果把扫描交给 NumPy 或 PyTorch 的原生算子，那也不是此处的纯 Python 循环。
-
-## 五　Python、C++ 与 Rust 的系统选型
-
-回到开头的 `GET_META`：Trainer 只想知道一批样本是否就绪，这次请求不需要把 Tensor 搬进 Controller。选型要分成两步：**先判断这段逻辑要不要移出 Python，再判断原生模块用 Rust 还是 C++。** 后一个问题不能用前一个问题的跑分来回答。
-
-### 为什么不全用 Python？
-
-<strong>Python 的长处是把系统接起来。</strong> Ray Actor 的部署和发现、训练侧的调用、配置和调试都能沿用现有生态。NumPy、PyTorch 等库的大块计算本来也可以在原生代码里执行，所以「用 Python」不等于「每一步都在解释器里算」。
-
-这里的问题是高频 RPC 一次只处理少量元数据，每次却都要经过 Python 请求循环、对象处理、状态检查和回复编码。在 PR 使用的普通 CPython 配置下，同一进程的 Python 线程不能靠加线程并行执行这些 Python 字节码；`asyncio` 能重叠 I/O 等待，不会替状态扫描并行计算。先改轮询、状态表示和编码仍然有价值；把整个高频路径放进原生模块，则能避免在每次 RPC 上反复跨回 Python。这个判断针对该实现，不适用于所有 Python 运行时。[CPython 的 Free-threading 说明](https://docs.python.org/3/howto/free-threading-python.html)
-
-### 为什么不改成 Python 多进程？
-
-[Python 多进程](./python-concurrency-runtime.md)可以让独立 CPU 任务并行，但 Controller 不只是一个计算函数。比如一个 worker 收到字段就绪通知，另一个 worker 正在判断同一 Partition 哪些样本可取，它们必须看到一致的状态，不能各自复制一份后随意更新。多进程方案仍可做，但要设计进程间通信、共享内存与同步，或把 Partition 按进程分片并处理跨分片请求。
-
-RFC 中恰好有人提出「一个 Partition 配一个 Python 进程」。[作者给出的理由](https://github.com/Ascend/TransferQueue/issues/220#issuecomment-7210112401)是：每个进程要管理自己的 ZMQ 上下文和 socket，还要把请求路由到正确的分区；实际同时活跃的分区通常不多，收益未必抵得上复杂度。这是在解释为什么没走 Python 多进程，不是为什么不用 C++。
-
-[Ray Actor](./ray-distributed-framework.md)解决的是进程的部署、发现和调用，不会自动把这个 Actor 内的元数据循环拆到多核。实际实现是在原 Actor **进程内**替换请求引擎，让状态不额外跨进程；已有的客户端 ZMQ 通信仍然存在。C++ 也能做出同样的进程内设计。
-
-### C++ 和 Rust 都能跑这条路径，差别在哪？
+**我们的小实验：同一段扫描逻辑，分别用三种语言写。** 同一个 AMD EPYC 9V74 的一个逻辑核，固定 4,096 条样本，从同样的位置找前 32 条就绪记录。把有效状态分散到稀疏表，或者压进紧凑表，返回的逻辑行相同。下表为 7 轮中位数，单位 **µs/查询**，使用 CPython 3.12.16、GCC 14.2.0（`-O3`）和 rustc 1.86.0（`-C opt-level=3`），不计建表与进程启动时间。[源码和逐轮数据](https://github.com/quan-yi-ai/quan-yi-ai.github.io/tree/main/examples/transferqueue-metadata-scan)
 
 <table align="center">
 <thead>
-<tr><th scope="col">语言</th><th scope="col">优势与代价</th></tr>
+<tr><th scope="col">语言</th><th scope="col">紧凑表（4,096 槽）</th><th scope="col">稀疏表（262,144 槽）</th></tr>
 </thead>
 <tbody>
-<tr><th scope="row">Python</th><td>编排和迭代快，容易接 Ray、PyTorch；高频小请求要警惕解释器、对象和序列化的固定开销。</td></tr>
-<tr><th scope="row">C++</th><td>原生性能、数据布局控制强，容易复用已有 C++ / CUDA / 通信库；用 RAII 和智能指针管理资源，但共享对象的生命周期和同步仍需代码、审查和测试保证。</td></tr>
-<tr><th scope="row">Rust</th><td>同样能直接操作紧凑数据、运行原生并发；Safe Rust 把借用、生命周期和线程间共享的部分约束交给编译器检查。代价是共享状态设计、学习成本、Rust 工具链和跨语言打包。</td></tr>
+<tr><th scope="row" style="white-space: nowrap">Python</th><td>4.32</td><td>178.12</td></tr>
+<tr><th scope="row" style="white-space: nowrap">C++</th><td>0.0294</td><td>1.46</td></tr>
+<tr><th scope="row" style="white-space: nowrap">Rust</th><td>0.0374</td><td>2.39</td></tr>
 </tbody>
 </table>
 
-如果用 C++，同样能在 Ray Actor 里通过 [pybind11](https://pybind11.readthedocs.io/en/stable/advanced/misc.html#global-interpreter-lock-gil) 嵌入模块，让不碰 Python 对象的原生路径脱离 GIL；Dense Row、位图和 MessagePack 也都能照样实现。<strong>绕开 GIL、使用紧凑数据结构，都不是 Rust 独有的能力。</strong>
-
-即使只比较性能，C++ 也不是退而求其次。两者都编译为机器码，都能用连续内存、位操作和 SIMD。比如每次用一个 64 位机器字筛 64 个候选位，C++ 的 `uint64_t` 和 Rust 的 `u64` 都能表达同样的操作。这个请求最终跑多快，更值得看实际扫描了多少内存、分配和复制了几次、线程等锁多久，而不是仅看语言。已有 C++、CUDA 或通信库需要复用时，C++ 的集成成本也可能更低。
-
-举个并发例子：线程 A 正在编码 `GET_META` 的回复，线程 B 这时清理同一个 Partition。**Rust 会在编译期检查数据能不能交给别的线程、能不能被多个线程共享，以及借用会不会活得比数据本身更久。** [`Send` 和 `Sync`](https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html) 分别表达能否跨线程传递、能否跨线程共享引用。这个 PR 用 `Arc<[u8]>` 持有一部分不可变的 MessagePack 字节：只要回复还持有一份引用，清理 Partition 就不会提前释放这块内存。
-
-**C++ 也能做到**：用 `shared_ptr` 保证字节缓冲的生命周期，再用不可变设计或锁来约束读写。`shared_ptr` 只管对象什么时候释放，不负责同步对对象内容的访问。这里 Rust 的收益，是把一部分越界借用、悬空引用和不安全共享挡在编译阶段，减少开发和维护时靠评审、测试兜底的工作。它不会替你安排线程，也不保证没有死锁、锁竞争或业务顺序问题；FFI 和 `unsafe` 边界仍要人工检查。
-
-### 放回 TransferQueue：为什么这个模块适合 Rust？
-
-<strong>公开材料能确认的是实现取舍，不是团队淘汰 C++ 的全部理由。</strong> [RFC #220](https://github.com/Ascend/TransferQueue/issues/220) 提出保留 Python/Ray 外壳，用 PyO3 把 Rust 元数据引擎放进同一进程；[合入的 PR #223](https://github.com/Ascend/TransferQueue/pull/223) 用原生代码处理 ZMQ、位图状态和编解码，并为 Linux 构建预编译的 `abi3` wheel。项目公开对比是原 Python Controller 与重构后的 Rust Controller，没有同条件的原生 C++ Controller 对照。上面的小实验能回答「C++ 能不能把同样一段循环跑快」，不能回答「团队为什么没选 C++」。
-
-从这个模块的职责看，**选择 Rust 比较实际的理由，是在保留原生性能的同时，把一部分并发正确性约束交给编译器，降低维护共享状态的成本。** 这条热路径可以单独用 Rust 实现，不用重写 Python 调度层。 如果团队已有可复用的 C++ Controller、依赖大量现成 C++ 库，或主要维护者更熟悉 C++，选择 C++ 也合理。这里值得借鉴的是拆分边界，而不是「遇到性能问题就换成 Rust」。要比较两种原生实现的性能，至少应固定协议、数据结构、线程模型和负载，再测吞吐、P99 与资源开销。
-
-## 六　数据面抽象与 PayloadTransfer
-
-回到开头的例子：控制面告诉 Trainer 哪些样本可用，训练进程接下来还要取回实际的 Tensor。
-
-v0.2.0 已经交付 [PayloadTransfer](https://github.com/Ascend/TransferQueue/pull/214)，把 SimpleStorage 的存储操作与传输实现分开： Manager 继续负责路由与结果组装，StorageUnit 继续负责字段读取、解析和写入，而传输适配器负责连接、消息协议、数据搬运与完成语义。
-
-抽象之所以重要，是因为 ZMQ、UCX、NIXL 或 RDMA 相关方案的差别不只是更换一个 Socket：它们可能使用不同的 Buffer 注册、内存区域描述、直接写入最终输出、请求完成确认和失败恢复机制。
-
-例如 GET 时，若接收方已经知道 Tensor 的布局并预先分配最终输出 Buffer，支持 Direct Placement 的后端可能直接填充指定 Span；但前提是要正确处理 <strong>dtype / shape 校验、内存所有权、Buffer 生命周期、异步完成和失败后的重试</strong>。接口不清晰，低层通信再快也可能造成数据覆盖或过早释放。
-
-PR #214 引入的抽象已随 v0.2.0 交付，SimpleStorage 默认仍走 ZMQ；**UCX、NIXL 或 RDMA 在这里是后续可接入的方向，不是本版随包交付的 SimpleStorage 传输后端。** 本版已发布的 RDMA BufferPool 优化对应 MooncakeStore，不能把那组吞吐提升归到 `PayloadTransfer` 或 Rust Controller 上。
-
-## 七　总结：控制面与数据面的架构取舍
-
-TransferQueue 的这两条路线形成了一个有用的对照：
-
-- <strong>控制面重构</strong>：高频请求集中在 Python 热路径，问题涉及串行处理、编解码和稀疏状态结构。解决思路是 Rust 引擎与数据结构、协议共同重构。
-- <strong>数据面解耦</strong>：业务逻辑绑定既有 ZMQ 通信路径，问题是后续扩展不同传输后端困难。解决思路是先定义可替换的接口，再在可靠的内存与完成语义下实现不同后端。
-
-基础设施性能问题可以沿以下顺序分析：先定位<strong>控制面还是数据面</strong>，再判断瓶颈来自<strong>算法复杂度、数据表示、运行时并发还是通信带宽</strong>，最后才决定用 Python、C++、Rust 或新的网络后端。
-
-对 RL 后训练基础设施而言，真正重要的是让高频调度、样本状态管理与大规模 Payload 传输各自有清晰的所有权和扩展边界。
+压紧状态表让三种实现都变快；本例里 C++ 两列都比 Rust 快。这不是完整 Controller 压测，只说明 **C++ 完全能把同样的单线程扫描跑快**。原生重构的吞吐收益是一回事，选 Rust 来减少一类内存安全风险是另一回事。
