@@ -23,9 +23,12 @@ tags: [training]
 
 ## 一　TransferQueue 的控制面与数据面
 
-<p id="zeromq"><strong>ZeroMQ（ZMQ）</strong>是进程之间收发消息的通信库。在这里，它负责传 Controller 的请求和回复；<strong>MessagePack</strong> 负责编码消息里的元数据。一个负责送，一个负责把内容变成字节。</p>
+Metadata 和 Payload 说的是**传什么**；控制面和数据面说的是**走哪条路径**。以一条编号为 42 的样本为例：
 
-具体到 v0.2.0，Trainer 先发 `GET_META`。批次齐了，Controller 返回样本索引等批次元数据（`BatchMeta`），Trainer 再按索引去存储端取数据；还没齐，就立即返回空的 `BatchMeta`，由调用方按需重试。
+- **Metadata（元数据）**：描述数据的信息，比如样本编号是 42、回答和分数两个字段都已就绪。Trainer 走**控制面**，发 `GET_META` 向 Controller 查可用批次。Controller 返回样本索引和字段描述；如果还没凑齐，就返回空的 `BatchMeta`，由调用方按需重试。
+- **Payload（实际数据）**：样本 42 的回答 token 和分数本身。拿到索引后，Trainer 再走**数据面**，从存储端把这些字段值取回来。
+
+<p id="zeromq"><strong>ZeroMQ（ZMQ）</strong>是进程之间收发消息的通信库。在控制面，它传送 Controller 的请求和回复；<strong>MessagePack</strong> 则把回复里的元数据编码成字节。</p>
 
 <table align="center">
 <thead>
