@@ -49,7 +49,7 @@ $$
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 520px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：整段可见前缀的 K 为 N × d_k，V 为 N × d_v，K 转置乘 V 沿 N 求和，得到 d_k × d_v 的 H"><img width="520" height="194" src="../public/diagrams/linear-attention-gdn-kda/linear-state-shape.svg" alt="整段可见前缀的 K 为 N × d_k，V 为 N × d_v，K 转置乘 V 沿 N 求和，得到 d_k × d_v 的 H" loading="lazy" /></button></div>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：键和值按 token 排成矩阵，键矩阵转置乘值矩阵，沿 token 维求和得到状态矩阵 H"><img width="520" height="194" src="../public/diagrams/linear-attention-gdn-kda/linear-state-shape.svg" alt="键和值按 token 排成矩阵，键矩阵转置乘值矩阵，沿 token 维求和得到状态矩阵 H" loading="lazy" /></button></div>
   <figcaption><div align="center">整段的 K 是 N × dₖ，V 是 N × dᵥ。KᵀV 沿 N 求和，得到 dₖ × dᵥ 的状态 H。</div></figcaption>
 </figure>
 </div>

@@ -223,7 +223,7 @@ Dispatch 接收激活和路由信息，把 token 数据及元数据交给专家�
 
 沿另一个例子看：一个 Decode Query 拿到历史位置之后，真正的 KV 读取和输出量化怎样接上？
 
-`h_q = 128` 指 query heads 数量，不能写成 head dimension 为 128。重大融合主要属于这里明确标注的 Ascend 路径，也不能概括成 CUDA 注意力实现全部重写。
+这里的 128 指 Query 头数，不是每个头的维度。重大融合主要属于这里明确标注的 Ascend 路径，也不能概括成 CUDA 注意力实现全部重写。
 
 #### FlashMLA 融合前后怎样传递数据 {#flashmla-flow}
 
@@ -273,7 +273,7 @@ Dispatch 接收激活和路由信息，把 token 数据及元数据交给专家�
 依据 [PR #255](https://github.com/deepseek-ai/FlashMLA/pull/255)：
 
 - 为 Ascend 950 增加 norm + RoPE + attention + RoPE + cast 融合内核。
-- Ascend prefill 和 decoding 支持 `h_q = 128`。
+- Ascend Prefill 和 Decode 支持 128 个 Query 头。
 - 优化 Ascend sparse prefill/decoding，另有少量 NVIDIA 内核调整。
 
 </details>
