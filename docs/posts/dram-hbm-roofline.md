@@ -1,5 +1,5 @@
 ---
-title: "从 DRAM 到 HBM：为什么显存带宽跑不满？"
+title: "DRAM 的组织与访存机制"
 description: "沿一次读请求走进 DRAM，再用 Roofline 看瓶颈。"
 tags: [hardware-communication]
 sidebar: false
@@ -12,7 +12,7 @@ lastUpdated: false
 
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
-  <h1 id="dram-hbm-roofline" tabindex="-1">从 DRAM 到 HBM：为什么显存带宽跑不满？</h1>
+  <h1 id="dram-hbm-roofline" tabindex="-1">DRAM 的组织与访存机制</h1>
 </div>
 
 显存拖慢一个 kernel，并不总是因为带宽跑不满。有时链路空着，GPU 没发出足够多的读请求；有时链路很忙，搬的却是程序用不到的字节。前一种要想办法增加访存并发，后一种要少搬数据。先跟着一次没命中缓存的读请求走进 DRAM，再用一个假设的 2 TB/s 链路算清楚这两笔账。
