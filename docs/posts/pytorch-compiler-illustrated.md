@@ -46,6 +46,8 @@ rows = relu.sum(dim=1)
 return (rows,)
 ```
 
+整段最后打印 `tensor([ 1., 12.])`。
+
 这个打印后端走的是 `gm.forward`，不是 Inductor，不能拿它的用时当作编译加速。**FX 图里仍有四个节点，不意味着设备上就要发四个 Kernel。**
 
 如果在 `z` 后插入 `if z.mean().item() > 0: print("positive")`，分支需要 Tensor 的真实值，`print` 也有 Python 副作用。默认设置下可能发生 **Graph Break**：先执行可捕获区域，回到 Python 处理这段，再尝试继续抓图。要定位断点，可以先试 `fullgraph=True`；不能抓成一张图时会报错。它要求的一张图仍是 **FX Graph**，并不是一条 GPU Kernel。
@@ -61,9 +63,9 @@ return (rows,)
 把 `f(x, w).sum()` 当作 Loss。反向会用到 `z > 0` 的信息，因为 ReLU 在不通过的位置输出梯度 0。对一般的逐行上游梯度，先把每行那个值广播回该行，再用掩码得到 `dZ`。需要输入梯度时算 `dX = dZ @ Wᵀ`；需要权重梯度时算 `dW = Xᵀ @ dZ`。这里 `z` 不是模型最终输出，却可能影响反向，这就是为什么只看前向输出还不够。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 740px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：沿同一矩阵算例标出切分后反向需要的值"><img width="740" height="298" src="../public/diagrams/pytorch-compiler-night/compiler-aot-cut.svg" alt="沿同一矩阵算例标出切分后反向需要的值" loading="lazy" /></button></div>
-  <figcaption>跨过切分边界的是反向真正要用的值。图中 ReLU 信息可以来自保存的结果，也可以在满足条件时重算；它不是指定的真实保存列表。</figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 440px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：上游梯度和掩码先形成 dZ，再计算 dX 和 dW"><img width="440" height="320" src="../public/diagrams/pytorch-compiler-night/compiler-aot-cut.svg" alt="上游梯度和掩码先形成 dZ，再计算 dX 和 dW" loading="lazy" /></button></div>
+  <figcaption>上游梯度与 ReLU 掩码先得到 dZ。X 和 W 用在下一步矩阵乘；掩码来自前向保存或按分区策略重算。</figcaption>
 </figure>
 </div>
 
@@ -74,8 +76,8 @@ AOTAutograd 在编译路径上追踪前向与反向的联合图，再由分区�
 看一个最小反例：`x=[2,4,6]`，`v=x[:2]`，执行 `v.add_(1)` 后，后续读 `x` 应得到 `[3,5,6]`，因为 `v` 和 `x` 共用存储。单把 `add_` 换成 `v = v + 1` 会把修改留在新值里，后面读到旧 `x`，语义就错了。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 740px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：对 view 原地写入前后，读取原 tensor 必须看到更新"><img width="740" height="269" src="../public/diagrams/pytorch-compiler-night/compiler-functionalization-alias.svg" alt="对 view 原地写入前后，读取原 tensor 必须看到更新" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 440px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：对 view 原地写入前后，读取原 tensor 必须看到更新"><img width="440" height="294" src="../public/diagrams/pytorch-compiler-night/compiler-functionalization-alias.svg" alt="对 view 原地写入前后，读取原 tensor 必须看到更新" loading="lazy" /></button></div>
   <figcaption>函数化把内部的原地更新表达为新值和依赖；输入可观察的修改仍要保留。</figcaption>
 </figure>
 </div>
@@ -87,8 +89,8 @@ AOTAutograd 在编译路径上追踪前向与反向的联合图，再由分区�
 假设先让外部 GEMM 产出 `P = X @ W`，并把 `P` 保留为一块设备缓冲区。没有融合时，后面可能分别写出 `Z = P + 1` 和 `R = ReLU(Z)`，求和 Kernel 再读 `R`。如果调度和归约布局允许，Inductor 可以把这三步组合起来：**读入 P 的元素时就做加法和 ReLU，直接参与行归约，只写行结果**。此时 `Z` 和 `R` 不需要各占一个全局缓冲区。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 740px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：保留 GEMM 边界时，三步分别执行和归约融合的缓冲区对照"><img width="740" height="322" src="../public/diagrams/pytorch-compiler-night/compiler-fusion-boundaries.svg" alt="保留 GEMM 边界时，三步分别执行和归约融合的缓冲区对照" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 440px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：保留 GEMM 边界时，三步分别执行和归约融合的缓冲区对照"><img width="440" height="335" src="../public/diagrams/pytorch-compiler-night/compiler-fusion-boundaries.svg" alt="保留 GEMM 边界时，三步分别执行和归约融合的缓冲区对照" loading="lazy" /></button></div>
   <figcaption>这里比较的是一种可行的调度：GEMM 的 P 仍然物化，省掉的是 Z 和 R 两个中间缓冲区，不是把所有显存流量都省掉。</figcaption>
 </figure>
 </div>
@@ -104,7 +106,7 @@ Triton 代码描述每个程序实例负责的一块索引。下面只用伪代�
 写行结果
 ```
 
-想知道自己的模型用了哪条路径，用 `TORCH_LOGS=output_code` 看 Inductor 输出的代码，再用 profiler 核对实际启动次数、张量流量和耗时。融合变大也可能增加寄存器压力，因此 Kernel 数少不是性能结论。
+想知道自己的模型用了哪条路径，用 `TORCH_LOGS=output_code` 看 Inductor 输出的代码，再用 profiler 核对实际的 Kernel 启动与耗时。若要量 HBM 流量，用 GPU 的 DRAM 硬件计数器；张量分配记录不能替代字节流量。融合变大也可能增加寄存器压力，因此 Kernel 数少不是性能结论。
 
 ## 六、编译成本、Autotune 和 CUDA Graph 不是一回事
 

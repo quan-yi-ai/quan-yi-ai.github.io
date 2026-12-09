@@ -65,7 +65,7 @@ $$
 
 ## 3. VAE：代码里的先验项，不是推导里的后验误差
 
-变分自编码器是一个生成模型。给定观测 $x$，编码器给出潜变量的近似后验 $q_\phi(z\mid x)$；解码器用 $p_\theta(x\mid z)$ 描述给定 $z$ 时如何生成数据。训练时从编码器分布采样以重构；无条件生成时，通常从先验 $p(z)$ 采样再解码。
+变分自编码器（VAE）是一个生成模型。给定观测 $x$，编码器给出潜变量的近似后验 $q_\phi(z\mid x)$；解码器用 $p_\theta(x\mid z)$ 描述给定 $z$ 时如何生成数据。训练时从编码器分布采样以重构；无条件生成时，通常从先验 $p(z)$ 采样再解码。
 
 要区分三个分布：
 
@@ -82,7 +82,7 @@ $$
 
 ### 3.1 为什么说变分推断用 Reverse KL？
 
-把 $p_\theta(z\mid x)$ 当目标，$q_\phi(z\mid x)$ 当模型。由贝叶斯公式 $p_\theta(z\mid x)=p_\theta(x,z)/p_\theta(x)$，把它代入 KL：
+把 $p_\theta(z\mid x)$ 当目标，$q_\phi(z\mid x)$ 当模型。记证据下界（ELBO）为近似后验下联合对数概率与近似后验对数概率之差的期望。再用贝叶斯公式 $p_\theta(z\mid x)=p_\theta(x,z)/p_\theta(x)$ 展开 KL：
 
 $$
 \begin{aligned}
@@ -131,7 +131,7 @@ $$
 \end{aligned}
 $$
 
-例如编码器用对角高斯，$\sigma_i$ 是第 $i$ 维标准差，先验为标准正态，则可以直接算：
+例如编码器用对角高斯，第 $i$ 维均值为 $\mu_i$、标准差为 $\sigma_i$，先验为标准正态，则可以直接算：
 
 $$
 \begin{aligned}
@@ -161,7 +161,7 @@ $$
 
 ### 4.1 TRPO 和 PPO 的更新控制：旧策略对当前策略
 
-TRPO 原论文的实用平均 KL 约束是：
+TRPO 的实用约束是：在旧策略访问的状态分布 $\rho_{\mathrm{old}}$ 下，平均 KL 不能超过阈值 $\delta$：
 
 $$
 \begin{aligned}
@@ -178,7 +178,7 @@ $$
 
 ### 4.2 RLHF 的参考约束：当前策略对固定参考
 
-以 InstructGPT 为例，给定 prompt $x$，用当前策略生成回答 $y$，在奖励里减去：
+以 InstructGPT 为例，给定 prompt $x$，用当前策略生成回答 $y$，再用系数 $\beta$ 控制从奖励里扣掉的惩罚：
 
 $$
 \beta\log\frac{\pi_\theta(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}.

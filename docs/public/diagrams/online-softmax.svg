@@ -25,9 +25,9 @@
     <text x="142" y="202">KV tile 0</text><text x="358" y="202">KV tile 1</text><text x="574" y="202">KV tile 2</text>
   </g>
   <g fill="#087f55" font-size="13" text-anchor="middle">
-    <text x="142" y="227">S₀ = Q K₀ᵀ</text>
-    <text x="358" y="227">S₁ = Q K₁ᵀ</text>
-    <text x="574" y="227">S₂ = Q K₂ᵀ</text>
+    <text x="142" y="227">S₀ = Q K₀ᵀ / √Dₕ</text>
+    <text x="358" y="227">S₁ = Q K₁ᵀ / √Dₕ</text>
+    <text x="574" y="227">S₂ = Q K₂ᵀ / √Dₕ</text>
   </g>
   <g fill="#def8e9">
     <rect x="80" y="250" width="27" height="28" rx="4"/><rect x="114" y="250" width="27" height="28" rx="4"/><rect x="148" y="250" width="27" height="28" rx="4"/><rect x="182" y="250" width="27" height="28" rx="4"/>

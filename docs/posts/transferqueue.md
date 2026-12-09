@@ -88,7 +88,7 @@ D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字�
 
 ## 三、PUT / GET 请求的完整执行路径
 
-沿用回答与奖励分开产出的例子。本节先追踪生产方怎样写字段、更新就绪状态，再看训练方怎样按要求选出样本并取回数据。调用路径对应 [TransferQueueClient](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)、[Python Controller](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py) 和 [AsyncSimpleStorageManager](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py)，聚焦正常读写流程。
+沿用回答与奖励分开产出的例子。本节先追踪生产方怎样写字段、更新就绪状态，再看训练方怎样按要求选出样本并取回数据。调用路径对应 [TransferQueueClient](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/client.py)、[Python Controller](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/controller.py) 和 [AsyncSimpleStorageManager](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/managers/simple_storage_manager.py)，聚焦正常读写流程。
 
 ### PUT：索引分配、字段存储与状态更新
 
@@ -115,15 +115,15 @@ if meta.size:
     batch = await client.async_get_data(meta)
 ```
 
-这个例子只放了同一题的四条回答，所以批大小设成 4 就够。一个 Partition 如果混有多道题，`batch_size=4` 只限制数量，不保证同题；要由上层组织候选，或用能保持 prompt 分组的 Sampler。
+这个例子只放了同一题的四条回答，所以批大小设成 4 就够。一个 Partition 如果混有多道题，`batch_size=4` 只限制数量，不保证同题；要由上层组织候选，或在支持自定义 Sampler 的后端保持 prompt 分组。v0.2.0 的 Rust Controller 在 `tq.init` 收到自定义 Sampler 配置时会告警，仍用 Rust Controller 的内置 FIFO 采样，不切回 Python。
 
 对应的核心源码职责：
 
-1. **Client 发出 Metadata 请求**：[`async_get_meta`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/client.py#L272)。发送 `GET_META` ZMQ 请求，接收 `BatchMeta`。
-2. **Controller 选样本并标记消费**：[`get_metadata`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/controller.py#L1382)。执行 `fetch` 时，筛选字段已就绪且尚未被当前任务消费的索引；按 Sampler 的结果登记消费并生成 Metadata。
-3. **Client 发起 Tensor 读取**：[`async_get_data`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/client.py#L503)。根据 `BatchMeta` 调用 StorageManager 的读取方法。
-4. **StorageManager 按索引路由**：[`get_data`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/storage/managers/simple_storage_manager.py#L739)。将索引转发到相应 StorageUnit，读完后按原顺序组装。
-5. **StorageUnit 返回数据**：[`get_data`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/storage/simple_storage.py#L219)。按字段名和 Global Index 读取对应的数据。
+1. **Client 发出 Metadata 请求**：[`async_get_meta`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/client.py#L272)。发送 `GET_META` ZMQ 请求，接收 `BatchMeta`。
+2. **Controller 选样本并标记消费**：[`get_metadata`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/controller.py#L1382)。执行 `fetch` 时，筛选字段已就绪且尚未被当前任务消费的索引；按 Sampler 的结果登记消费并生成 Metadata。
+3. **Client 发起 Tensor 读取**：[`async_get_data`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/client.py#L503)。根据 `BatchMeta` 调用 StorageManager 的读取方法。
+4. **StorageManager 按索引路由**：[`get_data`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/managers/simple_storage_manager.py#L739)。将索引转发到相应 StorageUnit，读完后按原顺序组装。
+5. **StorageUnit 返回数据**：[`get_data`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/simple_storage.py#L219)。按字段名和 Global Index 读取对应的数据。
 
 **v0.2.0：没取到就绪样本，立即返回空 `BatchMeta`（`size == 0`）。** 比如 Trainer 还缺 Reward，这次 `get_meta()` / `async_get_meta()` 不会在 Controller 里等 Reward 写回来。等数据的是调用方：`StreamingDataset` 已内置重试，自定义调用方要判断空结果并安排重试。旧的 `polling_mode` 在这版已弃用且不再生效。这样，消费者的等待不会占住 Controller，挡在生产者的就绪通知前面。
 
@@ -149,7 +149,7 @@ if meta.size:
 </figure>
 </div>
 
-这段逻辑在 [`_group_by_hash`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/storage/managers/simple_storage_manager.py#L305) 中明确可见：一边记录各 Unit 需要的 `global_indexes`，一边保留它们在原 Batch 的 `batch_positions`。<strong>并发读写不仅要搬对数据，还要把它放回正确位置。</strong>
+这段逻辑在 [`_group_by_hash`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/managers/simple_storage_manager.py#L305) 中明确可见：一边记录各 Unit 需要的 `global_indexes`，一边保留它们在原 Batch 的 `batch_positions`。<strong>并发读写不仅要搬对数据，还要把它放回正确位置。</strong>
 
 ## 四、基于 DataFlow 的异步任务编排
 
@@ -367,12 +367,12 @@ v0.2.0 将这个做法扩到 CPU Tensor PUT（`use_put_buffer_pool: true` 显式
 
 下列源码入口分别对应前文讨论的元数据选择、样本路由和字段访问流程。
 
-1. [`interface.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py)：先看对训练和推理 Worker 暴露的 API。
-1. [`client.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/client.py)：分别跟进读取 Metadata、读取 Payload 与写入这三条请求。
-1. [`controller.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/controller.py)：看如何筛选已就绪、未消费的索引，以及怎样把候选交给 Sampler。
-1. [`simple_storage_manager.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/managers/simple_storage_manager.py)：看 Global Index 怎样路由到 Unit，以及怎样恢复 Batch 顺序。
-1. [`simple_storage.py`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/simple_storage.py)：跟踪字段值怎样按 Index 写入与取回。
-1. [`config.yaml`](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml)：最后核对实际启用的存储后端、协议和内存选项。
+1. [`interface.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/interface.py)：先看对训练和推理 Worker 暴露的 API。
+1. [`client.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/client.py)：分别跟进读取 Metadata、读取 Payload 与写入这三条请求。
+1. [`controller.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/controller.py)：看如何筛选已就绪、未消费的索引，以及怎样把候选交给 Sampler。
+1. [`simple_storage_manager.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/managers/simple_storage_manager.py)：看 Global Index 怎样路由到 Unit，以及怎样恢复 Batch 顺序。
+1. [`simple_storage.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/simple_storage.py)：跟踪字段值怎样按 Index 写入与取回。
+1. [`config.yaml`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml)：最后核对实际启用的存储后端、协议和内存选项。
 
 <strong>阅读时要注意版本边界。</strong> 这些路径和行为按公开源码快照整理，正常读写示例追踪的是 Python Controller 路径。其他 Controller 后端或未来版本的采样、模块位置与接口可能不同。项目代码的提交版本和运行配置决定实际行为。
 
@@ -390,11 +390,11 @@ v0.2.0 的 Rust Controller 是可选后端：预构建 Linux wheel 已带扩展�
 
 TransferQueue README：[github.com/Ascend/TransferQueue](https://github.com/Ascend/TransferQueue)
 
-TransferQueue 配置文件（默认 SimpleStorage、MooncakeStore 配置）：[github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/config.yaml)
+TransferQueue 配置文件（默认 SimpleStorage、MooncakeStore 配置）：[github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml)
 
-MooncakeStore Client 源码：[github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/clients/mooncake_client.py](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/storage/clients/mooncake_client.py)
+MooncakeStore Client 源码：[github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/clients/mooncake_client.py](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/clients/mooncake_client.py)
 
-Mooncake GPUDirect RDMA 使用说明：[github.com/Ascend/TransferQueue/blob/main/docs/storage_backends/mooncake_gdr.md](https://github.com/Ascend/TransferQueue/blob/main/docs/storage_backends/mooncake_gdr.md)
+Mooncake GPUDirect RDMA 使用说明：[github.com/Ascend/TransferQueue/blob/v0.2.0/docs/storage_backends/mooncake_gdr.md](https://github.com/Ascend/TransferQueue/blob/v0.2.0/docs/storage_backends/mooncake_gdr.md)
 
 verl TransferQueue 文档：[github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md](https://github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md)
 

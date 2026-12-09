@@ -15,7 +15,7 @@ tags: [model-architecture, operators]
   <h1 id="linear-attention-gdn-kda" tabindex="-1">线性注意力的原理与优化思路：以 GDN 和 KDA 为例</h1>
 </div>
 
-自回归解码时，标准 Attention 要为每个新 token 读取此前缓存的 Key 和 Value。序列越长，KV Cache 越大，每步读取的数据也越多。GDN 和 KDA 用一个大小与序列长度无关的矩阵来保存历史的摘要。每来一个 token，就更新这个矩阵，再从更新后的状态读出结果。
+自回归解码时，标准 Attention 要为每个新 token 读取此前缓存的 Key 和 Value。序列越长，KV Cache 越大，每步读取的数据也越多。门控 DeltaNet（GDN）和 Kimi Delta Attention（KDA）用一个大小与序列长度无关的矩阵保存历史摘要。每来一个 token，就更新这个矩阵，再从更新后的状态读出结果。
 
 GDN 和 KDA 都用门控衰减旧状态，再根据预测值与当前 Value 的差来修正状态。逐 token 更新时，每一步都依赖上一步的结果，直接执行会限制并行度。下文先推导状态更新，再看怎样把递推改写成分块矩阵计算，以及这种改写为 NPU 的数据搬运和流水调度带来哪些优化机会。
 
@@ -92,7 +92,7 @@ $$
 
 **「线性」说的是整段序列的计算量。** 设序列长为 $N$，固定每头的 Key 和 Value 维度，只比较注意力核心。全量因果 Softmax 注意力的第 1 个 Query 看 1 个位置，第 2 个看 2 个，第 $N$ 个看 $N$ 个。一共要计算 $1+2+\cdots+N=N(N+1)/2$ 对 Query–Key 分数，所以整段计算量是 $O(N^2)$。
 
-GDN 和 KDA 则从上一份 $H$ 出发，用当前 token 更新一次，再用 Query 读出。不论这是第 10 个还是第 10,000 个 token，读写的都是一个 $d_k\times d_v$ 矩阵，不需要重新扫描历史。每步的计算量由头维度决定，对序列长度来说是 $O(1)$；一共更新 $N$ 次，所以整段是 $O(N)$。第 3 节会把多次更新合到块里做；块大小固定时，块数仍随序列长度线性增长。
+GDN 和 KDA 则从上一份 $H$ 出发，用当前 token 更新一次，再用 Query 读出。不论这是第 10 个还是第 10,000 个 token，读写的都是一个 $d_k\times d_v$ 矩阵，不需要重新扫描历史。每步的计算量由头维度决定，对序列长度来说是 $O(1)$；一共更新 $N$ 次，所以整段是 $O(N)$。第三节会把多次更新合到块里做；块大小固定时，块数仍随序列长度线性增长。
 
 **$H$ 大小固定，说的是解码时保留的历史状态。** 每条序列、每层、每个状态头只需保留当前这份 $H$，而不是为每个历史 token 单独缓存一组 K/V。序列长度翻倍，GDN/KDA 的核心计算量约翻倍，但这份矩阵不会变大。这不意味着整次前向只做一次更新，也不意味着训练时保存的中间激活不随长度增长。
 
@@ -890,4 +890,4 @@ Qwen3.8-Flash-Next 的每组主干含三层 GDN 和一层 QSA。四条 Gated Res
 
 ## 资料与许可
 
-本文参考 zhangfeng1133 的 [CSDN 文章](https://blog.csdn.net/zhangfeng1133/article/details/171210599)，相关改编按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 分享。本文重组了章节与符号，修订了输出缩放和仿射组合公式，并补充状态展开、WY/UT 对应、并行边界条件与辅助图。课程背景见 [CANN 官方视频](https://www.bilibili.com/video/BV1fXyWzFENE)。
+本文参考 zhangfeng1133 的 [CSDN 文章](https://blog.csdn.net/zhangfeng1133/article/details/171210599)，相关改编按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 分享。本文重组了章节与符号，修订了输出缩放和仿射组合公式，并补充状态展开、WY/UT 对应、并行边界条件与辅助图。

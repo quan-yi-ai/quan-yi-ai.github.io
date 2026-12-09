@@ -321,13 +321,13 @@ Tensor Core 不用逐次发标量乘加：送入一块数据，一个 A 元素�
 <thead><tr><th style="text-align:left">指标：同一分区、同一块 4,096 次 FMA</th><th style="text-align:right">普通通道</th><th style="text-align:right">Tensor Core</th></tr></thead>
 <tbody>
 <tr><td style="text-align:left">完成乘加的 Warp 指令</td><td style="text-align:right">128 条 FFMA</td><td style="text-align:right">2 条 HMMA</td></tr>
-<tr><td style="text-align:left">计算段的寄存器读写计数</td><td style="text-align:right">512</td><td style="text-align:right">28</td></tr>
+<tr><td style="text-align:left">计算段每 lane 的 32 位操作数槽位</td><td style="text-align:right">512</td><td style="text-align:right">28</td></tr>
 <tr><td style="text-align:left">只按算术吞吐折算</td><td style="text-align:right">256 拍</td><td style="text-align:right">16 拍</td></tr>
 </tbody>
 </table>
 </div>
 
-**表 4-1｜普通通道与 Tensor Core 的操作数对照。** 512 来自 128 条 FFMA × 每条三读一写；HMMA 的 28 按同一计算段口径统计，均不是寄存器堆实测流量。[指令与寄存器计数对照](https://www.bilibili.com/video/BV1dJ1Cz7Eo9/)
+**表 4-1｜普通通道与 Tensor Core 的操作数对照。** 按每个 lane 数逻辑操作数：128 条 FFMA 各有 3 个输入、1 个输出，共 512 个槽位。按 [NVIDIA PTX 的 `mma.m16n8k16` 矩阵片段定义](https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-fragment-mma-16816-float)，每条 MMA 的 A、B 分别占 4、2 个打包槽位（每槽两个 16 位值），FP32 累加输入 C 和结果 D 各占 4 个槽位。因此两条 MMA 共 2 × (4 + 2 + 4 + 4) = 28 个槽位。这里只数计算指令的逻辑输入和输出，不是不同寄存器的数量、整个 Warp 的计数或物理寄存器堆读写次数。
 
 <div style="max-width: 100%; overflow-x: auto;">
 <table style="display: table; width: auto; max-width: 100%; margin: 1rem auto;">

@@ -33,8 +33,8 @@
     <rect x="591" y="326" width="156" height="43" rx="7"/>
   </g>
   <g font-size="14" fill="#172d43" text-anchor="middle" font-weight="600">
-    <text x="367" y="206">QKV proj.</text><text x="510" y="206">Heads 0..k</text><text x="669" y="206">Wₒ partial</text>
-    <text x="367" y="352">QKV proj.</text><text x="510" y="352">Heads k..n</text><text x="669" y="352">Wₒ partial</text>
+    <text x="367" y="206">QKV proj.</text><text x="510" y="206">Heads 0…k−1</text><text x="669" y="206">Wₒ partial</text>
+    <text x="367" y="352">QKV proj.</text><text x="510" y="352">Heads k…Nₕ−1</text><text x="669" y="352">Wₒ partial</text>
   </g>
   <g fill="none" stroke="#4583bd" stroke-width="1.8" marker-end="url(#ar)">
     <path d="M429 201H441"/><path d="M578 201H588"/>

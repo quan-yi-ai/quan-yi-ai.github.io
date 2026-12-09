@@ -43,9 +43,9 @@ Scheduler 并不是只挑一张「请求名单」。它还得记录每条请求�
 
 ## 3. Executor 把计划发给 Worker，GPU 才开始计算
 
-EngineCore 拿到本轮计划后，通过 Executor 把工作交给各 Worker。Executor 把已排好的工作分发给 Worker，并组织各 rank 执行；它不重新选择要进批的请求，也不替 Worker 执行 GPU 算子。Worker 中的 ModelRunner 根据计划准备本轮的 token、位置、块表和 Attention 元数据，再执行模型前向；随后由执行端对需要出结果的位置进行采样，产出本轮 token ID。
+EngineCore 拿到本轮计划后，通过 Executor 把工作交给各 Worker。Executor 把已排好的工作分发给 Worker，并组织各 rank 执行；它不重新选择要进批的请求，也不替 Worker 执行 GPU 算子。Worker 中的 ModelRunner 根据计划准备本轮的 token、位置、块表和 Attention 元数据，再执行模型前向，得到需要出结果的各位置的 logits。执行端随后按采样设置选择 token，返回本轮生成的 token ID。
 
-所以，Scheduler 能决定「让 A 处理一段 prompt，让 B 继续一步」，却不负责计算 Attention 或拿 logits 做模型前向。分清这条边界，才知道是该查调度日志，还是该查设备上的 kernel 与算子耗时。
+所以，Scheduler 能决定「让 A 处理一段 prompt，让 B 继续一步」，却不负责执行模型前向，也不负责根据 logits 采样。分清这条边界，才知道是该查调度日志，还是该查设备上的 kernel 与算子耗时。
 
 ## 4. 执行后，Scheduler 更新状态，前端才负责回包
 

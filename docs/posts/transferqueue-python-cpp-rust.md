@@ -27,7 +27,7 @@ tags: [training]
 </figure>
 </div>
 
-这个 Rust 后端已进入 [v0.2.0 正式版](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)。Python / Ray 仍负责外围编排，预构建 Linux wheel（x86_64、aarch64）自带 Rust 扩展，不用装 Rust 工具链；但 **Python 仍是库默认后端**。要切换可用 `tq.init({"controller": {"backend": "rust"}})` 或 `TQ_CONTROLLER_BACKEND=rust`。本版 Rust 使用内置 FIFO，依赖自定义 Sampler 时应先确认兼容性。控制面非阻塞、MessagePack 的升级影响及样本数据怎么交付，见[《TransferQueue：RL 训推分离中的样本读写》](./transferqueue.md)。
+这个 Rust 后端已进入 [v0.2.0 正式版](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)。Python / Ray 仍负责外围编排，预构建 Linux wheel（x86_64、aarch64）自带 Rust 扩展，不用装 Rust 工具链；但 **Python 仍是库默认后端**。要切换可用 `tq.init({"controller": {"backend": "rust"}})` 或 `TQ_CONTROLLER_BACKEND=rust`。本版 Rust 使用内置 FIFO，不能直接沿用 Python Controller 的自定义 Sampler。控制面非阻塞、MessagePack 的升级影响及样本数据怎么交付，见[《TransferQueue：RL 训推分离中的样本读写》](./transferqueue.md)。
 
 ## 一　TransferQueue 的控制面与数据面
 
@@ -75,7 +75,7 @@ tags: [training]
 
 方案没有要求把整个 RL 框架改写成 Rust。Ray Actor 仍承担启动、发现和配置等工作；Rust 引擎通过 PyO3 集成在同一个 Actor 进程内，处理高频 ZMQ 元数据请求。
 
-Python 保留 Ray 编排与应用 API，Rust 接管元数据请求循环。PyO3 用于同进程的语言边界，不代表每次 RPC 都回调 Python。v0.2.0 的 Rust 后端用内置插入顺序 FIFO；传入自定义 Sampler 会告警并回退至内置实现，不能把 RFC 设想的回调当成已交付功能。
+Python 保留 Ray 编排与应用 API，Rust 接管元数据请求循环。PyO3 用于同进程的语言边界，不代表每次 RPC 都回调 Python。v0.2.0 的 Rust 后端按插入顺序做 FIFO 采样。`tq.init` 收到自定义 Sampler 配置时会告警，继续用 Rust Controller 的内置 FIFO，不切回 Python Controller，也不调用该自定义 Sampler。[初始化分支](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/interface.py#L207-L216)
 
 ### Dense Row、Bitset 与并发请求处理
 

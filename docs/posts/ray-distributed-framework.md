@@ -207,7 +207,10 @@ ray start --head --port=6379
 # Node B：用 Head 的真实地址替换占位符
 ray start --address="<HEAD_IP>:6379"
 
-# 在能够连接 Ray 集群、访问模型的环境中
+# 回到 Node A，确认两台机器和两张 GPU 已加入
+ray status
+
+# 在这个 Ray 集群中只启动一个 vLLM 服务
 vllm serve "<MODEL_PATH>" \
   --tensor-parallel-size 2 \
   --distributed-executor-backend ray

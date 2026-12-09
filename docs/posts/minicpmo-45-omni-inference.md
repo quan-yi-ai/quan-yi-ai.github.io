@@ -15,8 +15,6 @@ tags: [inference, model-architecture]
   <h1 id="minicpmo-architecture" tabindex="-1">MiniCPM-o 4.5：多模态语音推理的三阶段架构与性能边界</h1>
 </div>
 
-
-
 第一段声音什么时候能播？Thinker 先产生可供后续使用的文本侧表示，Talker 再生成音频 Codec Token。等 Talker 凑出第一段可消费的 Codec Chunk，Code2Wav 才能把它变成波形。弄清这里在等什么，才能判断一个优化省的是首包等待，还是后续音频生成的时间。
 
 ## 一、Thinker → Talker → Code2Wav：一次语音输出的真实阶段
@@ -42,7 +40,7 @@ tags: [inference, model-architecture]
 
 <div id="一、三个代码库在解决不同问题" aria-hidden="true"></div>
 
-## Omni-Flow：在同一时间轴上看、听和说
+### Omni-Flow：在同一时间轴上看、听和说
 
 Omni-Flow 讲的是模型怎样一边接收输入、一边输出语音。下面要跟的是第一段音频在服务框架里的交接，不必先弄懂这套时间轴。
 
@@ -122,8 +120,6 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 
 这个 Code2Wav 路径里，CFM（Conditional Flow Matching）负责连续生成，DiT 是其中估计速度场的网络，声码器把声学特征变成波形。它们并不是三种互斥的波形生成方案。运行时要分别看 CFM 积分步数、每步算子提交开销，以及声码器和数据搬运；不能用 Talker 的 token 解码速度解释这一阶段。
 
-对 NPU 场景，是否捕获 NPUGraph、Graph Key 是否按 Shape 区分，以及哪些预处理需要保持 Eager，均属于独立的性能与正确性问题。公开 Recipe 中，Stage 2 只捕获确定性的 CFM DiT 估计器，并按具体形状缓存图；声码器里的随机相位生成与请求状态维护仍在 eager 路径。不能因该阶段使用图，就把整个 Stage 2 或整条流水线都当成已捕获。
-
 ## 五、如何评估优化是否真的有效？
 
 建议为一条请求记录以下事件：接收并完成预处理、Thinker 首 Token/结束、Talker 首 Codec/结束、Code2Wav 首 Waveform Chunk/结束、完整响应完成。
@@ -171,7 +167,7 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 
 ## 六、Ascend NPU 平台需要单独验证的边界
 
-把第一段 Chunk 送进 Code2Wav 时，哪些工作值得捕获成图？公开 Recipe 只捕获形状可匹配、运算确定的 CFM DiT 估计器；声码器里的随机相位生成和请求状态管理仍走 eager。看 trace 时，先确认慢的是图内的重复计算、图外的工作，还是等待上游交付，不能把它们都归成「NPUGraph 没生效」。
+把第一段 Chunk 送进 Code2Wav 时，哪些工作值得捕获成图？公开 Recipe 中，Stage 2 只捕获运算确定的 CFM DiT 估计器，并按输入形状缓存计算图；声码器里的随机相位生成和请求状态管理仍走 eager。看 trace 时，先确认慢的是图内的重复计算、图外的工作，还是等待上游交付，不能把它们都归成「NPUGraph 没生效」。
 
 换到 Ascend 部署，拿同一类 Chunk 验证 Capture / Replay 所需的地址和形状是否稳定；再换一个真实会遇到的 Chunk 长度，确认不匹配时能正确回退。跨 Stage 的同步、设备拷贝和后端算子要分别核对，不能把 CUDA 上的测量直接当成 NPU 的结论。
 

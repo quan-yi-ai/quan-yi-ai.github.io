@@ -16,13 +16,13 @@ tags: [model-architecture, inference]
   <p class="asb-story-subtitle"><strong>对比线性、稀疏与全量注意力的层间组合。</strong></p>
 </div>
 
-一个代码 Agent 读过几十份文件，后来需要找回早前的一条具体配置。模型可以为每个历史 token 留下可寻址的表示，也可以把一段历史压成少量条目，或者把全部历史滚动写进一个固定大小的状态。这三个选择分别影响了**保存多少数据、能按什么粒度找回信息，以及每生成一个 token 要读多少历史**。理解混合注意力，可以先把这三件事拆开。
+一个代码 Agent 读过几十份文件，后来要找回早前的一条配置。注意力还能按原位置去读吗？有的层保存每个历史 token 的 Key 和 Value（KV），有的层只留按块压缩的摘要，还有的层只更新一块固定大小的状态。把这些层搭配起来，既能控制缓存和读取量，也能在部分层保留按位置检索的能力。
 
 ## 1. 基础知识与缩写
 
-假设代码 Agent 读入了 8,192 个 token，要找早期文件里写过的一行配置。第一种做法是**只压检索目录，不压真正的 KV**：每四个位置用一个代表打分，就有 2,048 个候选块。取其中 512 个块，再展开读原位置，注意力最多读 2,048 个位置的 KV。目录变小了，主缓存仍按原位置存放。
+假设上面的输入共有 8,192 个 token，先对照三种缓存方式。第一种做法是**只压检索目录，不压真正的 KV**：每四个位置用一个代表打分，就有 2,048 个候选块。取其中 512 个块，再展开读原位置，注意力最多读 2,048 个位置的 KV。目录变小了，主缓存仍按原位置存放。
 
-第二种做法是**主 KV 本身也压缩**。DeepSeek-V4 的 CSA 每四个 token 只留一条压缩 KV，仍有约 2,048 条候选，但选出的 512 项直接参与注意力，不用展开。HCA 用更高的压缩率：每 128 个 token 汇成一条，远端约有 64 个摘要条目；读取时不再挑 Top-K，而是读当前可见的压缩项。
+第二种做法是**主 KV 本身也压缩**。DeepSeek-V4 的压缩稀疏注意力（CSA）每四个 token 只留一条压缩 KV，仍有约 2,048 条候选，但选出的 512 项直接参与注意力，不用展开。高倍率压缩注意力（HCA）压得更密：每 128 个 token 汇成一条，远端约有 64 个摘要条目；读取时不再挑 Top-K，而是读当前可见的压缩项。
 
 第三种做法不保留历史条目表，而用每个新 token 更新同一块固定大小的状态。早期配置仍可能影响输出，却不能按原位置取 KV。以上只数单层、单请求的条目，不计局部窗口、部分块和地址元数据。算显存和计算量，还得看表示宽度、精度和索引的工作量。
 
@@ -58,7 +58,7 @@ tags: [model-architecture, inference]
 </tbody>
 </table>
 
-以上是语言主干。不计额外 MTP 预测层。Top-K 在此指被 CSA 选中的**压缩条目**数，局部滑窗单独计入。[GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [Kimi K3 配置](https://huggingface.co/moonshotai/Kimi-K3/blob/main/config.json) · [V4-Pro 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/blob/main/config.json) · [V4-Flash 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/blob/main/config.json) · [Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)
+以上是语言主干。不计额外的多 token 预测层（MTP）。Top-K 在此指被 CSA 选中的**压缩条目**数，局部滑窗单独计入。[GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [Kimi K3 配置](https://huggingface.co/moonshotai/Kimi-K3/blob/main/config.json) · [V4-Pro 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/blob/main/config.json) · [V4-Flash 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/blob/main/config.json) · [Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)
 
 GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留随上下文增长的 KV。三个模型的区别同时落在全局层上：GLM 选出一部分历史位置，Kimi K3 的 Gated MLA 可覆盖全部可见位置，Qwen 先选 micro-block 再展开。DeepSeek-V4 走另一条路线：在 CSA 和 HCA 层都保留沿序列增长的压缩历史，用两种倍率和读取策略承担不同任务。它的局部窗口保留近期细节。
 

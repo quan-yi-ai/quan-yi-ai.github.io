@@ -15,7 +15,7 @@ tags: [operators, training, inference]
   <h1 id="rlkernel-consistency" tabindex="-1">RL-Kernel：MoE Router 的训推数值一致性如何验证？</h1>
 </div>
 
-图里的 Top-1 例子用两组假想分数说明一个问题：最大绝对差只有 0.0002，选中的专家却已经变了。一般来说，只要专家分数刚好交换了第 K 名和第 K+1 名，同一个 token 的路由结果就会改变，即使数值误差没超过容差。等到下游 logprob 不一致再回查，已经很难知道究竟从哪个 token、哪一层开始错了。
+假设训练侧对同一个 token 给两个专家打了 0.5001 和 0.4999，推理侧恰好反过来。每个专家的分数最多只差 0.0002，Top-1 却选中了不同专家。Top-K 也一样：第 K 名和第 K+1 名一旦交换，选中的专家就会变。等到最后发现 logprob 不一致，再找是从哪个 token、哪一层开始分歧，就难了。
 
 所以这套验证先问最容易漏掉的问题：**到底选了谁？** 再分别对照分数和组合权重。下面从这个排序边界出发，看重跑、更换 batch 布局、做 CPU 对照和跨引擎比较，各能排除什么。[PR #481](https://github.com/RL-Align/RL-Kernel/pull/481) 合入的是验证框架和比较工具；PR 记录中的正式 L3b 证据仍待补，不能据此说生产训推已完整对拍通过。
 
@@ -33,7 +33,7 @@ $$
 
 当两个 Expert 的分数非常接近时，浮点误差、Reduce 顺序、Tie-Breaking 或 Tensor Layout 的变化都可能导致 Top-K 选择改变。选中 Expert 的变化会进一步改变该层的 FFN 输出，即使差异最初只有几个 ULP。
 
-以两个专家的 Top-1 选择为例，微小分数偏移就可能跨过排序边界。图中没有出现完全相等的分数，因此它说明的是近似值的排序敏感性，不是精确平分时的 Tie-Breaking。
+下图把开头的两个分数放在一起对照。两侧都没有完全相等的分数；如果遇到同分，才需要另外核对 Tie-Breaking 是否符合约定。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 670px">
