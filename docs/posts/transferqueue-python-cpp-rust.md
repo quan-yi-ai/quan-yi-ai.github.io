@@ -15,13 +15,15 @@ tags: [training]
   <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">TransferQueue 为什么用 Rust，而不是 C++？</h1>
 </div>
 
-TransferQueue 把高频元数据请求交给原生代码处理，**但 C++ 也能做。Rust 的区别是能在编译期拦下一部分内存安全错误，包括单线程的悬空引用和跨线程的无同步访问。** 至于性能，项目发布的是 Python 与 Rust 后端的对照，没有同条件的 C++ Controller 跑分。
+**TransferQueue 是 RL 后训练中用来交接样本的数据系统。** 比如用问答训练模型：Rollout（采样进程）生成回答，Reward（打分进程）给回答补上分数，Trainer（训练进程）拿回答和分数更新模型。这三步可以由不同进程完成：回答和分数分别写入 TransferQueue，训练端等所需字段齐了，再取走可用样本。TransferQueue 不生成回答、不打分，也不负责同步新权重。
+
+这次用 Rust 重写的是 **Controller**：它回答「哪些样本已经写齐、这次该取哪一批」，不负责传输实际的 Tensor。C++ 同样能实现这一层。两者的区别在于，安全 Rust 可以在编译期拦下一部分内存安全错误；项目公布的性能数据则只对比了 Python 和 Rust，没有同条件的 C++ Controller 跑分。
 
 ## 一　TransferQueue 的控制面与数据面
 
 <p id="zeromq"><strong>ZeroMQ（ZMQ）</strong>是进程之间收发消息的通信库。在这里，它负责传 Controller 的请求和回复；<strong>MessagePack</strong> 负责编码消息里的元数据。一个负责送，一个负责把内容变成字节。</p>
 
-假设 Trainer 要取一批已打分的样本，它先发 `GET_META` 问 Controller 哪些样本已就绪，再去存储后端读实际字段。v0.2.0 中，批次还没凑齐时，Controller 立即返回空的批次元数据（`BatchMeta`），由调用方按需重试。
+具体到 v0.2.0，Trainer 先发 `GET_META`。批次齐了，Controller 返回样本索引等批次元数据（`BatchMeta`），Trainer 再按索引去存储端取数据；还没齐，就立即返回空的 `BatchMeta`，由调用方按需重试。
 
 <table align="center">
 <thead>
@@ -45,7 +47,7 @@ TransferQueue 把高频元数据请求交给原生代码处理，**但 C++ 也�
 </tbody>
 </table>
 
-**重写的是 Controller，不是 Tensor 传输。** 图右侧的 SimpleStorage 在 v0.2.0 已经把传输抽成独立接口（`PayloadTransfer`），默认仍用 ZeroMQ。发布说明里的 RDMA 加速属于另一个存储后端 MooncakeStore。
+图右侧的 SimpleStorage 在 v0.2.0 已经把传输抽成独立接口（`PayloadTransfer`），默认仍用 ZeroMQ。发布说明里的 RDMA 加速属于另一个存储后端 MooncakeStore。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
