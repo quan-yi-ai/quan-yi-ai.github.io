@@ -19,7 +19,7 @@ const groups = POST_TAGS.map(tag => ({
       <p v-if="!tag.posts.length">暂无相关文章。</p>
       <ul v-else>
         <li v-for="post in tag.posts" :key="post.url">
-          <a :href="withBase(post.url)">{{ post.title }}</a>
+          <a :href="withBase(post.url)" target="_self">{{ post.title }}</a>
           <span v-if="post.description"> — {{ post.description }}</span>
         </li>
       </ul>

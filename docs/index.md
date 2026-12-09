@@ -103,7 +103,7 @@ async function changePage(target) {
     <p v-if="!filteredArticles.length" class="asb-description">这个标签下暂无文章。</p>
     <ul id="asb-article-list" class="asb-home-catalog">
       <li v-for="article in visibleArticles" :key="article.url">
-        <a class="asb-article" :href="article.url">
+        <a class="asb-article" :href="article.url" target="_self">
           <div><h2>{{ article.title }}</h2><p v-if="article.summary">{{ article.summary }}</p></div>
           <span class="asb-article-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 12 4M5 4h7v7"/></svg></span>
         </a>

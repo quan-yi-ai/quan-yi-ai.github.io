@@ -12,6 +12,12 @@ let subtitles = 0
 for (const name of fs.readdirSync('docs/posts').filter(n => n.endsWith('.md'))) {
   const source = fs.readFileSync(path.join('docs/posts', name), 'utf8')
   const html = fs.readFileSync(path.join(dist, 'posts', name.replace(/\.md$/, '.html')), 'utf8')
+  // The breadcrumb must go to the real directory document even when a
+  // reader's open VitePress tab has an older client bundle.
+  if (source.includes('class="asb-story-breadcrumb"') &&
+      !/<div class="asb-story-breadcrumb"><a href="\/posts\/" target="_self"/.test(html)) {
+    failures.push(name + ': return-to-list must use a same-tab document navigation')
+  }
   const unsupportedFence = source.match(/^ {0,3}`{3,}[ \t]*(mermaid|math|latex|tex)[ \t]*$/mi)
   if (unsupportedFence) failures.push(name + ': unrendered diagram or formula code fence (' + unsupportedFence[1] + ')')
   const prose = source.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]+`/g, '')

@@ -14,10 +14,17 @@ export default defineConfig({
           .replace(/(\bsrc=")\.\.\/public\/((?:diagrams|images)\/[^"]+)"/g, '$1/$2"')
           .replace(/(\bhref=")\.\/([a-z0-9-]+)\.md(?=["#])/g, (_, attr, name) =>
             attr + (name === 'index' ? '/posts/' : '/posts/' + name))
+          .replace(/(<div class="asb-story-breadcrumb"><a href="\/posts\/")/g, '$1 target="_self"')
+        const isMetricsLink = (href: string | null) =>
+          href === './llm-performance-metrics.md' || href === '/posts/llm-performance-metrics'
         for (const token of state.tokens) {
           if (token.type === 'html_block') token.content = rewriteHtml(token.content)
           for (const child of token.children ?? []) {
             if (child.type === 'html_inline') child.content = rewriteHtml(child.content)
+            if (child.type === 'link_open' && isMetricsLink(child.attrGet('href'))) {
+              child.attrSet('href', '/posts/llm-performance-metrics')
+              child.attrSet('target', '_self')
+            }
           }
         }
       })
