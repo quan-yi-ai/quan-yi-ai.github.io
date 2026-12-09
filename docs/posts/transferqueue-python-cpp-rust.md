@@ -52,7 +52,7 @@ Metadata 和 Payload 说的是**传什么**；控制面和数据面说的是**�
 </tbody>
 </table>
 
-图右侧的 SimpleStorage 在 v0.2.0 已经把传输抽成独立接口（`PayloadTransfer`），默认仍用 ZeroMQ。发布说明里的 RDMA 加速属于另一个存储后端 MooncakeStore。
+图右侧的 SimpleStorage 在 v0.2.0 已经把传输抽成独立接口（`PayloadTransfer`），默认仍用 ZeroMQ。发布说明里的 RDMA 加速属于另一个存储后端 MooncakeStore。 两者怎么存取样本，见 [SimpleStorage 与 MooncakeStore](./transferqueue.md#五、存储后端-simplestorage-与-mooncakestore)。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
