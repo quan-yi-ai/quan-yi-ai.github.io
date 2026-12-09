@@ -37,6 +37,13 @@ for (const name of fs.readdirSync('docs/posts').filter(n => n.endsWith('.md'))) 
     failures.push(name + ': subtitle must be emphasized in the rendered article header')
   }
   subtitles += emphasizedSubtitles
+  const responsiveSources = [...source.matchAll(/<source\b[^>]*\bsrcset="\.\.\/public(\/diagrams\/mobile\/[^"]+)"/g)]
+    .map(([, src]) => src)
+  for (const src of responsiveSources) {
+    if (!html.includes(`srcset="${src}"`) || !fs.existsSync(path.join(dist, src))) {
+      failures.push(name + ': responsive figure is missing from build: ' + src)
+    }
+  }
   const expectedImages = [...source.matchAll(/<img\b[^>]*\bsrc="(\.\.\/public\/[^"]+)"/g)]
     .map(([, src]) => src.slice('../public'.length))
   const renderedImages = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)]

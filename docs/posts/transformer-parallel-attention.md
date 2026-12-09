@@ -480,7 +480,7 @@ $$
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图"><img width="780" height="313" src="../public/diagrams/ring-vs-tree-attention.svg" alt="Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图" loading="lazy" /></button></div>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="查看完整原图：Ring 和 Tree Attention 的通信对照"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/ring-vs-tree-attention.svg" width="360" height="362" /><img width="780" height="313" src="../public/diagrams/ring-vs-tree-attention.svg" alt="Ring Attention 通过环形传递 KV 分片；Tree Attention 计算局部统计量后执行树形归约的原创矢量对比图" loading="lazy" /></picture></button></div>
   <figcaption><div align="center">Ring 与 Tree Attention 的通信思路对比</div></figcaption>
 </figure>
 </div>

@@ -55,20 +55,20 @@ Transformer Engine 是 Core 可调用的算子库；NeMo AutoModel 则是另一�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TP、PP、DP 分别在切什么"><img width="1560" height="733" src="../public/diagrams/meg-megatron-tp-pp-dp-v5.svg" alt="TP、PP、DP 分别在切什么" loading="lazy" /></button></div>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="查看完整原图：TP、PP、DP 的切分与通信"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/megatron-parallel-types.svg" width="360" height="340" /><img width="1560" height="733" src="../public/diagrams/meg-megatron-tp-pp-dp-v5.svg" alt="TP、PP、DP 分别在切什么" loading="lazy" /></picture></button></div>
   <figcaption><div align="center">图 1：TP、PP、DP 的切分对象和跨卡通信。</div></figcaption>
 </figure>
 </div>
 
-**左栏 · TP：切 K 要相加。** 写成 `Y[M,N] = X[M,K] × W[K,N]`，每卡持有沿 K 轴切出的 `W` 分片和对应的 `X` 分片。八张卡对 `Y` 的同一批位置算出部分和，因此要逐元素相加。若每卡都要完整 `Y`，就用 AllReduce；如果下游只要各卡自己的 token 分片，可用 ReduceScatter 边求和边分发。
+**TP：切 K 要相加。** 写成 `Y[M,N] = X[M,K] × W[K,N]`，每卡持有沿 K 轴切出的 `W` 分片和对应的 `X` 分片。八张卡对 `Y` 的同一批位置算出部分和，因此要逐元素相加。若每卡都要完整 `Y`，就用 AllReduce；如果下游只要各卡自己的 token 分片，可用 ReduceScatter 边求和边分发。
 
 **切 N 要拼接。** 各卡持有不同的输出列，每卡计算时都要拿到完整 `X`。若 `X` 只在一张卡上，先广播；若上游已复制，就不必再广播；若上游用 SP 按 token 切了，则先沿 token 维 AllGather。各卡所得的 `Y` 列互不重叠，无需相加：只有下游要完整 `Y`，才沿 N 做 AllGather。PyTorch 通常把线性层权重存成 `[N,K]`，判断切法要看哪条轴是收缩维，别只看图上横切还是竖切。
 
-**中栏 · PP：微批怎么让两个阶段同时干活？** 微批从 batch 里切，不切模型层或单条样本。比如一个副本这一步处理 8 条样本，每 2 条一组，就有 `m0` 到 `m3` 四个微批。`F0`、`B0` 分别是 `m0` 的前向和反向。第 1 格只有 Stage 0 在算 `F0`；第 2 格 Stage 1 接着算 `F0`，Stage 0 同时开始算 `F1`。到第 4 格，Stage 0 收到 `m0` 的梯度开始 `B0`，Stage 1 同时算 `F1`。
+**PP：微批怎么让两个阶段同时干活？** 微批从 batch 里切，不切模型层或单条样本。比如一个副本这一步处理 8 条样本，每 2 条一组，就有 `m0` 到 `m3` 四个微批。`F0`、`B0` 分别是 `m0` 的前向和反向。第 1 格只有 Stage 0 在算 `F0`；第 2 格 Stage 1 接着算 `F0`，Stage 0 同时开始算 `F1`。到第 4 格，Stage 0 收到 `m0` 的梯度开始 `B0`，Stage 1 同时算 `F1`。
 
 每个阶段有 8 拍计算和 2 拍空闲。空泡相对有效计算是 25%，占流水线总时间则是 20%；图 7 展开了同一次迭代的完整时间线。
 
-**右栏 · DP：对齐同一参数的梯度。** 只启用普通 DP 时，每张卡各有一份完整模型，处理不同样本。它们对同一参数算出的梯度可能不同，因此用 AllReduce 按梯度桶（bucket）聚合，再各自更新参数，让副本保持一致。
+**DP：对齐同一参数的梯度。** 只启用普通 DP 时，每张卡各有一份完整模型，处理不同样本。它们对同一参数算出的梯度可能不同，因此用 AllReduce 按梯度桶（bucket）聚合，再各自更新参数，让副本保持一致。
 
 本文的 16 卡配置只有一份由 TP 和 PP 切开的模型，DP=1，不做跨副本梯度同步。保持 TP、PP、CP 不变扩到 32 卡时，才有两份 16 卡副本；此时只在两份副本中持有同一参数分片的卡之间同步。若启用 Megatron 的分布式优化器，则可用 ReduceScatter 把归约后的梯度分给负责更新的卡，再通过 AllGather 让更新后的参数可用。
 

@@ -11,7 +11,7 @@ export default defineConfig({
       // GitHub resolves article links from docs/posts. VitePress serves public files at the site root.
       md.core.ruler.after('inline', 'article_repository_paths', state => {
         const rewriteHtml = (html: string) => html
-          .replace(/(\bsrc=")\.\.\/public\/((?:diagrams|images)\/[^"]+)"/g, '$1/$2"')
+          .replace(/(\b(?:src|srcset)=")\.\.\/public\/((?:diagrams|images)\/[^"]+)"/g, '$1/$2"')
           .replace(/(\bhref=")\.\/([a-z0-9-]+)\.md(?=["#])/g, (_, attr, name) =>
             attr + (name === 'index' ? '/posts/' : '/posts/' + name))
           .replace(/(<div class="asb-story-breadcrumb"><a href="\/posts\/")/g, '$1 target="_self"')

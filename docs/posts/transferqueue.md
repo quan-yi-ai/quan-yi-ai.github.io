@@ -70,7 +70,7 @@ D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：四个样本的字段就绪和消费状态矩阵"><img width="650" height="339" src="../public/diagrams/tq-sample-lifecycle.svg" alt="四个样本的字段就绪和消费状态矩阵" loading="lazy" /></button></div>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="查看完整原图：四个样本的字段就绪和消费状态"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/transferqueue-field-state.svg" width="360" height="287" /><img width="650" height="339" src="../public/diagrams/tq-sample-lifecycle.svg" alt="四个样本的字段就绪和消费状态矩阵" loading="lazy" /></picture></button></div>
   <figcaption><div align="center">按样本和字段组织的就绪状态示例（非运行时截图）</div></figcaption>
 </figure>
 </div>

@@ -119,7 +119,10 @@ export default {
         const original = trigger.querySelector('img')
         if (!original) return
         resetZoom()
-        image.src = original.currentSrc || original.src
+        // A compact preview may differ on phones; the lightbox opens the full diagram.
+        image.src = trigger.querySelector('picture[data-full-figure]')
+          ? original.src
+          : (original.currentSrc || original.src)
         image.alt = original.alt
         dialog.showModal()
       })
