@@ -171,13 +171,15 @@ RFC 中恰好有人提出「一个 Partition 配一个 Python 进程」。[作�
 
 即使只比较性能，C++ 也不是退而求其次。两者都编译为机器码，都能用连续内存、位操作和 SIMD。比如每次用一个 64 位机器字筛 64 个候选位，C++ 的 `uint64_t` 和 Rust 的 `u64` 都能表达同样的操作。这个请求最终跑多快，更值得看实际扫描了多少内存、分配和复制了几次、线程等锁多久，而不是仅看语言。已有 C++、CUDA 或通信库需要复用时，C++ 的集成成本也可能更低。
 
-更具体地说，假设一边在编码 `GET_META` 的回复，另一边要清理 Partition。回复如果还借着 Partition 里的内存，清理时就不能先把它回收。C++ 可以用 RAII、`shared_ptr` 或复制出独立缓冲，把这条规则落实下来；Rust 则可以让借用的生命周期受编译器约束，或把要跨线程共享的不可变字节放进 `Arc<[u8]>`。PR 确实用后者表示了一部分 MessagePack 元数据。这个例子说明的是所有权怎么表达，不是说 Rust 自动保证清理和读取的业务顺序正确。锁竞争、死锁、请求顺序、FFI 与 `unsafe` 边界仍须验证。[Rust 的 Send 与 Sync](https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html)
+举个并发例子：线程 A 正在编码 `GET_META` 的回复，线程 B 这时清理同一个 Partition。**Rust 会在编译期检查数据能不能交给别的线程、能不能被多个线程共享，以及借用会不会活得比数据本身更久。** [`Send` 和 `Sync`](https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html) 分别表达能否跨线程传递、能否跨线程共享引用。这个 PR 用 `Arc<[u8]>` 持有一部分不可变的 MessagePack 字节：只要回复还持有一份引用，清理 Partition 就不会提前释放这块内存。
+
+**C++ 也能做到**：用 `shared_ptr` 保证字节缓冲的生命周期，再用不可变设计或锁来约束读写。`shared_ptr` 只管对象什么时候释放，不负责同步对对象内容的访问。这里 Rust 的收益，是把一部分越界借用、悬空引用和不安全共享挡在编译阶段，减少开发和维护时靠评审、测试兜底的工作。它不会替你安排线程，也不保证没有死锁、锁竞争或业务顺序问题；FFI 和 `unsafe` 边界仍要人工检查。
 
 ### 放回 TransferQueue：为什么这个模块适合 Rust？
 
 <strong>公开材料能确认的是实现取舍，不是团队淘汰 C++ 的全部理由。</strong> [RFC #220](https://github.com/Ascend/TransferQueue/issues/220) 提出保留 Python/Ray 外壳，用 PyO3 把 Rust 元数据引擎放进同一进程；[合入的 PR #223](https://github.com/Ascend/TransferQueue/pull/223) 用原生代码处理 ZMQ、位图状态和编解码，并为 Linux 构建预编译的 `abi3` wheel。项目公开对比是原 Python Controller 与重构后的 Rust Controller，没有同条件的原生 C++ Controller 对照。上面的小实验能回答「C++ 能不能把同样一段循环跑快」，不能回答「团队为什么没选 C++」。
 
-从这个模块的职责看，**Rust 的吸引力是能把高频原生处理和共享状态的所有权规则放在同一个小模块里，而不用重写 Python 调度层。** 如果团队已有可复用的 C++ Controller、依赖大量现成 C++ 库，或主要维护者更熟悉 C++，选择 C++ 也合理。这里值得借鉴的是拆分边界，而不是「遇到性能问题就换成 Rust」。要比较两种原生实现的性能，至少应固定协议、数据结构、线程模型和负载，再测吞吐、P99 与资源开销。
+从这个模块的职责看，**选择 Rust 比较实际的理由，是在保留原生性能的同时，把一部分并发正确性约束交给编译器，降低维护共享状态的成本。** 这条热路径可以单独用 Rust 实现，不用重写 Python 调度层。 如果团队已有可复用的 C++ Controller、依赖大量现成 C++ 库，或主要维护者更熟悉 C++，选择 C++ 也合理。这里值得借鉴的是拆分边界，而不是「遇到性能问题就换成 Rust」。要比较两种原生实现的性能，至少应固定协议、数据结构、线程模型和负载，再测吞吐、P99 与资源开销。
 
 ## 六　数据面抽象与 PayloadTransfer
 
