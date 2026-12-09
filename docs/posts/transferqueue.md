@@ -83,7 +83,7 @@ tags: [training]
 
 D 的分数要写进存储后端，写完才向 Controller 更新就绪状态。Trainer 取数也分两步：
 
-1. **先查控制面。** Controller 按请求字段和消费任务筛选样本。D 的奖励还没写好、又没有别的可用组时，v0.2.0 立即返回空 `BatchMeta`，由调用方稍后再查。D 补齐后，返回选中的样本索引和字段描述。这些索引和描述叫**元数据（metadata）**。
+1. **先查控制面。** Controller 按请求字段和消费任务筛选样本。如果采样策略按完整 GRPO 组取数，D 的奖励还没写好、又没有别的完整组，v0.2.0 就立即返回空 `BatchMeta`，由调用方稍后再查。D 补齐后，返回选中的样本索引和字段描述。这些索引和描述叫**元数据（metadata）**。
 2. **再读数据面。** Trainer 凭索引从存储后端取回回答、奖励、训练所需的 Tensor 等**实际数据（payload）**。查状态没有搬动整批 Tensor；查到索引也不等于数据已经送达。
 
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
@@ -139,9 +139,11 @@ D 的分数要写进存储后端，写完才向 Controller 更新就绪状态。
 
 ## 三、样本存在哪，跨节点怎么取？
 
-Trainer 的读法不变，真正保存和传输字段的是后端。**SimpleStorage** 主要用主机内存，v0.2.0 默认用 ZeroMQ（ZMQ）收发实际数据。比如四条图文回答共用同一份图像特征，用 `kv_link` 可以只存一份、让四条样本分别引用；如果一次只需要部分帧，存储侧的 GET Parser 还能先切片再传。这分别解决「存几份」和「传多少」。
+Trainer 的读法不变，真正保存和传输字段的是存储后端。这里比较两种：**SimpleStorage** 和 **MooncakeStore**。
 
-**MooncakeStore** 是另一种后端，用键来存取样本字段。假设 Trainer 要取 D 的回答，而存着它的是另一台机器。D 还在主机内存时，就从内存取；如果启用了 SSD Offload，且 D 的内存副本已被驱逐，Trainer 仍用同一个键，持有 SSD 副本的 Mooncake 进程会先把它读进缓冲区，再按配置把数据发到读取端。**SSD 决定数据存在哪一层，TCP 或 RDMA 决定数据怎么过网。** 走 RDMA 不代表 SSD 直达 GPU，也不代表读完会自动在共享内存里再留一份副本。[Mooncake SSD Offload 说明](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14/docs/source/deployment/ssd/ssd-offload.md)
+**SimpleStorage** 主要用主机内存，v0.2.0 默认用 ZeroMQ（ZMQ）收发实际数据。比如四条图文回答共用同一份图像特征，用 `kv_link` 可以只存一份、让四条样本分别引用；如果一次只需要部分帧，存储侧的 GET Parser 还能先切片再传。这分别解决「存几份」和「传多少」。
+
+**MooncakeStore** 用键来存取样本字段。假设 Trainer 要取 D 的回答，而存着它的是另一台机器。D 还在主机内存时，就从内存取；如果启用了 SSD Offload，且 D 的内存副本已被驱逐，Trainer 仍用同一个键，持有 SSD 副本的 Mooncake 进程会先把它读进缓冲区，再按配置把数据发到读取端。**SSD 决定数据存在哪一层，TCP 或 RDMA 决定数据怎么过网。** 走 RDMA 不代表 SSD 直达 GPU，也不代表读完会自动在共享内存里再留一份副本。[Mooncake SSD Offload 说明](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14/docs/source/deployment/ssd/ssd-offload.md)
 
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
