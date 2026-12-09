@@ -20,6 +20,7 @@
 
 ## RL 后训练与数据系统
 
+- <strong>[Online／Offline 与 On-policy／Off-policy](./online-offline-on-policy-off-policy.md)</strong> — 用同一道数学题和 v10、v12 两版策略，分清数据何时采、由谁采，以及异步后训练为什么允许策略滞后。
 - <strong>[Async Rollout：DeepSeek V4.1 Flash 如何处理长尾轨迹？](./deepseek-v41-flash-async-rollout.md)</strong> — 用分组采样示例拆解任务补位、跨轮次续跑与权重切换。
 - <strong>[Forward KL 和 Reverse KL：从一枚硬币到 VAE 与策略优化](./forward-reverse-kl.md)</strong> — 用同一套记号分清 VAE 和策略优化里的 KL 比较方向。
 - <strong>[RLinf：从 Runner、WorkerGroup 到 Agentic RL 执行链路](./rlinf-architecture.md)</strong> — 分布式调度、Channel、Hybrid Engine 与权重同步。
