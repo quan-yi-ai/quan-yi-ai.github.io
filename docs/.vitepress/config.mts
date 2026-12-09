@@ -45,7 +45,7 @@ export default defineConfig({
           { text: '文章标签', link: '/posts/tags' },
           { text: 'TransferQueue：RL 训推分离中的样本读写', link: '/posts/transferqueue' },
           { text: 'Transformer 的多维并行与跨卡通信', link: '/posts/transformer-parallel-attention' },
-          { text: 'TransferQueue 为什么用 Rust，而不是 C++？', link: '/posts/transferqueue-python-cpp-rust' },
+          { text: 'TransferQueue 重构：为什么用 Rust 而不是 C++？', link: '/posts/transferqueue-python-cpp-rust' },
           { text: '语言基础', link: '/posts/#语言基础' }
         ] }
       ]

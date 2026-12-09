@@ -384,7 +384,7 @@ v0.2.0 将这个做法扩到 CPU Tensor PUT（`use_put_buffer_pool: true` 显式
 
 ### Controller 与传输层的后续演进
 
-v0.2.0 的 Rust Controller 是可选后端：预构建 Linux wheel 已带扩展，库默认仍是 Python。发布所说的最高 421× 衡量的是单 Controller 的元数据 RPC，不是这里的 Tensor 数据面。Python 热路径、为什么不能据此判定 C++ 会慢，以及如何读这组测试，见 [《TransferQueue 为什么用 Rust，而不是 C++？》](./transferqueue-python-cpp-rust.md)。
+v0.2.0 的 Rust Controller 是可选后端：预构建 Linux wheel 已带扩展，库默认仍是 Python。发布所说的最高 421× 衡量的是单 Controller 的元数据 RPC，不是这里的 Tensor 数据面。Python 热路径、为什么不能据此判定 C++ 会慢，以及如何读这组测试，见 [《TransferQueue 重构：为什么用 Rust 而不是 C++？》](./transferqueue-python-cpp-rust.md)。
 
 ## 参考资料
 
