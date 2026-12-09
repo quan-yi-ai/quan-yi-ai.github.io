@@ -35,6 +35,8 @@ Rollout 侧的目标是生成轨迹；Trainer 侧的目标是根据选定的目�
 
 ## 二、PPO 与 GRPO：相同数据路径，不同估计方式
 
+[PPO 原论文](https://arxiv.org/abs/1707.06347)与[提出 GRPO 的 DeepSeekMath](https://arxiv.org/abs/2402.03300)处理同一类策略更新问题，但估计优势的方法不同。
+
 ### PPO：Actor / Critic 的典型分工
 
 PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Advantage，并用裁剪替代目标（Clipped Surrogate Objective）限制概率比偏离旧策略时继续带来的优化收益；这不等于给参数更新幅度设硬上限。训练中可能需要 Actor、Critic、Reference Policy 和 Reward Model，但实际组件数量取决于具体实现与任务配方。
@@ -253,7 +255,8 @@ $$
 
 ## 六、在线、离线与 Agentic RL 的边界
 
-<strong>Online RL</strong> 通常在训练过程中持续产生与当前或近期策略有关的数据；<strong>Offline RL</strong> 则从已收集的数据中学习，通常不会为每次更新实时执行新的 Policy Rollout。二者的采样分布与策略评估问题不同。
+- **Online RL**：训练期间持续与环境交互，收集新数据来更新策略。
+- **Offline RL**：在事先收集的固定数据上学习，训练期间不再与环境交互补充数据。
 
 离线 DPO 接收事先收集的优劣回答对，用参考策略构造偏好目标。PPO 和 GRPO 的在线路径则先让策略生成新样本，再根据奖励构造更新信号。
 
@@ -300,11 +303,3 @@ Online 和 on-policy 不是同一条轴。Online 问训练期间是否继续采�
 判断一个 RL 框架是否适合目标任务，应该首先明确<strong>轨迹字段、Policy Version、数据就绪条件和训练/推理资源布局</strong>，再检查算法和执行后端的扩展能力。
 
 同一个 GRPO 公式可以运行于不同的架构中，但不同架构会引入完全不同的工程代价：Batch 等待、模型状态切换、权重传输、数据复制与异步样本陈旧度。这些代价决定了 RL Infra 的真实优化空间。
-
-## 参考资料
-
-[PPO 论文](https://arxiv.org/abs/1707.06347) · [DeepSeekMath / GRPO](https://arxiv.org/abs/2402.03300) · [verl](https://github.com/verl-project/verl) · [AReaL](https://github.com/inclusionAI/AReaL) · [slime](https://github.com/THUDM/slime) · [RLinf](https://github.com/RLinf/RLinf)
-
-- [verl HybridFlow 编程指南](https://verl.readthedocs.io/en/latest/hybrid_flow.html) · [verl 主训练循环](https://github.com/verl-project/verl/blob/main/verl/trainer/ppo/ray_trainer.py)
-
-文中比较的是典型算法与架构机制，不代表对最新项目功能的穷尽性排名或任何一组硬件上的 Benchmark。

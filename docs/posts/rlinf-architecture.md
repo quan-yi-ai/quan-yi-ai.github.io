@@ -162,9 +162,3 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 ## 七、总结：RLinf 的真正系统边界
 
 回到 A、B、C：C 还在等搜索时，Actor 可以先用已经完整的 A、B。C 完成以后还要过样本准入；如果它正在生成时撞上换权重，旧 KV 怎么处理，要看推理端的暂停方式。排障先判断在等的是组就绪、样本交付还是 Rollout 恢复，三种等待不能靠调同一个参数来解决。
-
-## 参考源码
-
-[RLinf GitHub](https://github.com/RLinf/RLinf) · [rlinf/config.py](https://github.com/RLinf/RLinf/blob/main/rlinf/config.py) · [Reasoning Runner](https://github.com/RLinf/RLinf/blob/main/rlinf/runners/reasoning_runner.py) · [Channel](https://github.com/RLinf/RLinf/blob/main/rlinf/scheduler/channel/channel.py) · [Worker](https://github.com/RLinf/RLinf/tree/main/rlinf/workers) · [Hybrid Engine](https://github.com/RLinf/RLinf/tree/main/rlinf/hybrid_engines)
-
-本文按公开源码及配置概念总结架构，不包含特定 GPU 集群的性能测量。各模块的注册、部署和运行时行为须以所选 RLinf 版本为准。

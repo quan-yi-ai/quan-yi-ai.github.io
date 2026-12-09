@@ -152,9 +152,8 @@ L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果
 
 因此必须区分：
 
-<strong>Correctness Contract</strong>：哪些输出必须严格相等，哪些允许数值容差，哪些只要求相同的 Expert ID？
-
-<strong>Performance Contract</strong>：在该 Correctness Contract 下，Kernel Latency、吞吐、显存和尾延迟是否达到目标？
+- **Correctness Contract**：哪些输出必须严格相等，哪些允许数值容差，哪些只要求相同的 Expert ID？
+- **Performance Contract**：在该 Correctness Contract 下，Kernel Latency、吞吐、显存和尾延迟是否达到目标？
 
 如果一套验证只追求性能而未定义正确性契约，结果没有足够解释力；反之，脱离合理数值语义的 Bitwise 测试也可能错误地拒绝合法实现。
 

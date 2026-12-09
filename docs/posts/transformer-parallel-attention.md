@@ -107,7 +107,7 @@ tags: [hardware-communication, training]
 </tbody>
 </table>
 
-ZeRO 的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stage 2 再分梯度，Stage 3 也分参数。分片大小说的是各卡所持有的状态，不能直接用来估算计算时临时聚合后的显存峰值。
+[ZeRO 论文](https://arxiv.org/abs/1910.02054)提出的三阶段是逐步增加分片范围：Stage 1 分优化器状态，Stage 2 再分梯度，Stage 3 也分参数。分片大小说的是各卡所持有的状态，不能直接用来估算计算时临时聚合后的显存峰值。
 
 ### 八 GPU 组合并行示例
 
@@ -341,7 +341,7 @@ $$
 
 CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。FFN 逐 token 算本地分片。Attention 则跨卡取得可见的 K、V。计算全局分数的逻辑块形状为 [B, Nₕ, S / C, S]，可以逐块计算。
 
-把四个 token 按连续位置分给两张卡。对于因果 Attention，GPU 0 上的前两个 Query 不能看后两个 token；GPU 1 上的后两个 Query 却都需要 GPU 0 的 K/V。切的是输出 token 的归属，不是把注意力限制在本卡内。
+把四个 token 按连续位置分给两张卡。对于因果 Attention，GPU 0 上的前两个 Query 不能看后两个 token；GPU 1 上的后两个 Query 却都需要 GPU 0 的 K/V。切的是输出 token 的归属，不是把注意力限制在本卡内。[Megatron Core 的 CP 实现](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/context_parallel.html)
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
@@ -356,7 +356,7 @@ CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。F
 
 ### Expert Parallel：把 Token 派发到拥有专家权重的 GPU
 
-EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若专家权重完整放在一张卡上，本地专家做 [Tₑ, H] → [Tₑ, Fₑ] → [Tₑ, H]。流程是 Dispatch → 专家 GEMM → Combine。如果同一个专家还做专家 TP，Megatron 的 All-to-All dispatcher 可以在这两次 EP 通信之间，插入专家 GEMM 前的 AllGather 和 GEMM 后的 ReduceScatter。
+EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若专家权重完整放在一张卡上，本地专家做 [Tₑ, H] → [Tₑ, Fₑ] → [Tₑ, H]。流程是 Dispatch → 专家 GEMM → Combine。如果同一个专家还做专家 TP，[Megatron 的 All-to-All dispatcher](https://docs.nvidia.com/megatron-core/developer-guide/latest/apidocs/core/core.transformer.moe.token_dispatcher.html) 可以在这两次 EP 通信之间，插入专家 GEMM 前的 AllGather 和 GEMM 后的 ReduceScatter。
 
 单卡时，每个 token 也要把它选中的专家输出加权相加，例如取两个专家时得到 $y_t=a_0E_0(x_t)+a_1E_1(x_t)$。仅做 EP 时，切的是这两个专家的权重归属，而不是权重矩阵的 K 或 N：Dispatch 将 token 送到有相应专家的卡，Combine 按原 token 身份收回贡献。下面的两卡 Top-2 图已经把这条往返画出；这里的加权相加不是 TP 组对同形状矩阵做一次 AllReduce。
 
@@ -457,7 +457,7 @@ Q、K、V 按 tile 搬到片上，分数和概率就地消费，避免把完整 
 </figure>
 </div>
 
-设 CP 组有 C 个 rank。rank r 保留本地 Qᵣ，大小是 [B, S / C, Nₕ, Dₕ]，并持有自己的 Kᵣ、Vᵣ。每轮用当前 K、V 块计算局部 Attention，同时把 K、V 转给环上的邻居并接收下一块。mask 决定哪些 query-key 对有效。各 rank 用前面的 Online Softmax 合并各块的贡献，计算结束时只产生自己 query 分片的输出。
+在 [Ring Attention](https://arxiv.org/abs/2310.01889) 中，设 CP 组有 C 个 rank。rank r 保留本地 Qᵣ，大小是 [B, S / C, Nₕ, Dₕ]，并持有自己的 Kᵣ、Vᵣ。每轮用当前 K、V 块计算局部 Attention，同时把 K、V 转给环上的邻居并接收下一块。mask 决定哪些 query-key 对有效。各 rank 用前面的 Online Softmax 合并各块的贡献，计算结束时只产生自己 query 分片的输出。
 
 <strong>这里的 Ring 不是 Ring AllGather。</strong> Ring Attention 沿设备环传递 K/V 分片，让每个 Query 分片依次访问全局上下文；Ring AllGather 则是集合通信的一种实现算法，传输的可能是线性层输入激活。两者可以使用相似的网络拓扑，但通信对象、计算依赖和最终目的并不一样。
 
@@ -554,11 +554,9 @@ $$
 
 设通信组有 R 个 rank，完整逻辑张量大小为 U 字节，均匀分成 R 块。以下计量每个 rank 发出的 payload，接收量相同。若统计收发总量，需要再乘以 2。
 
-<strong>Ring AllGather</strong>：单 rank 输入 U/R，输出 U。每轮发送 U/R，共 R−1 轮，发送量为 (R−1)·U/R。
-
-<strong>Ring ReduceScatter</strong>：单 rank 输入 U，归约后保留 U/R。每轮发送 U/R，共 R−1 轮，发送量为 (R−1)·U/R。
-
-<strong>Ring AllReduce</strong>：单 rank 输入和输出都是 U。先做 ReduceScatter，再做 AllGather，发送量为 2·(R−1)·U/R。
+- **Ring AllGather**：单 rank 输入 U/R，输出 U。每轮发送 U/R，共 R−1 轮，发送量为 (R−1)·U/R。
+- **Ring ReduceScatter**：单 rank 输入 U，归约后保留 U/R。每轮发送 U/R，共 R−1 轮，发送量为 (R−1)·U/R。
+- **Ring AllReduce**：单 rank 输入和输出都是 U。先做 ReduceScatter，再做 AllGather，发送量为 2·(R−1)·U/R。
 
 对应 TP+SP 的 AllGather，U 是收齐后的输入激活大小。对于 GEMM 后的 ReduceScatter 或 AllReduce，U 是每 rank 的完整部分和张量大小。这两处的 U 要分别按张量形状计算。
 
@@ -625,7 +623,7 @@ AllReduce 规定的是<strong>各卡把数据归约后都拿到结果</strong>�
 
 NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。算法决定数据怎么在卡之间走（如 Ring、Tree）；协议决定数据怎么分块和传送（如 Simple、LL、LL128）。同一个 TP 组，两次 AllReduce 的消息大小不同，就可能选出不同的组合。小消息更在意启动和逐步通信的延迟，树形方案可能占优；大消息更在意有效带宽，环形方案可能占优。这不是固定规则，也没有一个适用于所有机器的切换阈值：参与的卡数、节点间链路和可用协议都会影响结果。
 
-`NCCL_ALGO` 和 `NCCL_PROTO` 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。完整建连顺序与 Ring 的算例见 [NCCL 通信怎么选](./nccl-allreduce-communication.md)。
+[NCCL 的 `NCCL_ALGO` 和 `NCCL_PROTO`](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-algo) 可以限制候选，方便做对照实验；通常先观察默认选择，用 `NCCL_DEBUG=INFO` 和 `NCCL_DEBUG_SUBSYS=TUNING` 查看调优信息。完整建连顺序与 Ring 的算例见 [NCCL 通信怎么选](./nccl-allreduce-communication.md)。
 
 ## 八　八 GPU 示例的前向与反向流程
 
@@ -674,19 +672,19 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 </thead>
 <tbody>
 <tr>
-<td>FA1</td>
+<td><a href="https://arxiv.org/abs/2205.14135">FA1</a></td>
 <td>分块加载 Q、K、V，用 Online Softmax 在片上累积，避免把整张注意力矩阵写回 HBM。</td>
 </tr>
 <tr>
-<td>FA2</td>
+<td><a href="https://arxiv.org/abs/2307.08691">FA2</a></td>
 <td>增加沿序列维的并行度，调整线程块内的 warp 分工，减少非矩阵乘操作和共享内存通信。</td>
 </tr>
 <tr>
-<td>FA3</td>
+<td><a href="https://arxiv.org/abs/2407.08608">FA3</a></td>
 <td>面向 Hopper，利用 TMA 和 Tensor Core，把搬运、矩阵乘、Softmax 组织成异步流水，结合 warp specialization 并支持 FP8 路径。</td>
 </tr>
 <tr>
-<td>FA4</td>
+<td><a href="https://arxiv.org/abs/2603.05451">FA4</a></td>
 <td>面向 Blackwell，使用更大的 tile、异步 MMA、指数近似与重缩放优化，并用 Tensor Memory 和双 CTA MMA 降低反向共享内存流量与原子累加。</td>
 </tr>
 </tbody>
@@ -696,7 +694,7 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 
 这些名称描述模型结构。用 n、k 表示 query 和 KV head 数。在均匀分组下，每组 n / k 个 query head 共享一个 KV head。MHA 有 k = n，GQA 有 1 < k < n，MQA 有 k = 1。等宽 K、V、每元素 w 字节时，普通 KV payload 为 2 · k · Dₕ · w 字节每 token 每层，忽略框架副本和分配开销。
 
-MLA（Multi-head Latent Attention）使用低秩潜变量压缩 KV。以 DeepSeek-V2 为例，缓存可保留宽度 Lᵥ 的 KV latent 和宽度 R 的独立 RoPE key 分量。两者精度相同时，对应的 payload 是 (Lᵥ + R) · w。实现可以吸收部分上投影，避免每步都显式展开全部历史 K、V。
+MLA（Multi-head Latent Attention）使用低秩潜变量压缩 KV。以 [DeepSeek-V2](https://arxiv.org/abs/2405.04434) 为例，缓存可保留宽度 Lᵥ 的 KV latent 和宽度 R 的独立 RoPE key 分量。两者精度相同时，对应的 payload 是 (Lᵥ + R) · w。实现可以吸收部分上投影，避免每步都显式展开全部历史 K、V。
 
 对于 TP 切分，必须核对 Q Head 数、KV Head 数与 TP 度的整除关系；GQA/MQA 的 KV Head 很少时，具体实现可能采取复制、共享或其他策略，而不是强行平均分配。
 
@@ -711,7 +709,7 @@ MLA（Multi-head Latent Attention）使用低秩潜变量压缩 KV。以 DeepSee
 </figure>
 </div>
 
-PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块之间的映射</strong>，不是新的一种跨 GPU Attention 并行轴。若每个 KV block 容纳 J 个 token，逻辑位置 t 的块号是 floor(t/J)，块内偏移是 t mod J。块表把逻辑块号映射到物理块，物理块可不连续。请求增长时按需申请，支持前缀共享，减少碎片和预留浪费。每个有效 token 的 KV payload 由模型结构和精度决定。
+[PagedAttention](https://arxiv.org/abs/2309.06180) 关注的是 KV Cache 的<strong>逻辑位置与物理存储块之间的映射</strong>，不是新的一种跨 GPU Attention 并行轴。若每个 KV block 容纳 J 个 token，逻辑位置 t 的块号是 floor(t/J)，块内偏移是 t mod J。块表把逻辑块号映射到物理块，物理块可不连续。请求增长时按需申请，支持前缀共享，减少碎片和预留浪费。每个有效 token 的 KV payload 由模型结构和精度决定。
 
 ### LMCache、Mooncake 与 HiCache：缓存管理的不同层次
 
@@ -754,15 +752,3 @@ PagedAttention 关注的是 KV Cache 的<strong>逻辑位置与物理存储块�
 如果 Prefill 和 Decode 分在不同机器，前缀还要跨服务节点交接。Mooncake 利用集群的 CPU 内存、存储设备与网络资源，跨 Prefill 和 Decode 阶段传输、管理 KV Cache，从系统级减少重复计算和资源闲置。
 
 如果希望就在 SGLang 内按层管理前缀，HiCache 可以按 GPU HBM、CPU 主机内存和外部 / 分布式存储的层级理解。它与 PagedAttention 不是互斥方案：前者关注缓存层次与迁移，后者关注 KV 的逻辑块和物理块映射。
-
-## 参考资料与进一步阅读
-
-[Megatron Core 并行指南](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/parallelism-guide.html) · [Megatron Core 上下文并行](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/context_parallel.html) · [Megatron Core MoE Dispatcher](https://docs.nvidia.com/megatron-core/developer-guide/latest/apidocs/core/core.transformer.moe.token_dispatcher.html)
-
-[早期 Megatron-LM](https://arxiv.org/abs/1909.08053) · [Megatron 的三维并行](https://arxiv.org/abs/2104.04473) · [Megatron 序列并行](https://arxiv.org/abs/2205.05198) · [DeepSpeed 流水线与三维并行](https://www.deepspeed.ai/tutorials/pipeline/) · [ZeRO](https://arxiv.org/abs/1910.02054)
-
-[GQA](https://arxiv.org/abs/2305.13245) · [DeepSeek-V2 与 MLA](https://arxiv.org/abs/2405.04434) · [FlashAttention](https://arxiv.org/abs/2205.14135) · [FA2](https://arxiv.org/abs/2307.08691) · [FA3](https://arxiv.org/abs/2407.08608) · [FA4](https://arxiv.org/abs/2603.05451)
-
-[PagedAttention](https://arxiv.org/abs/2309.06180) · [Ring Attention](https://arxiv.org/abs/2310.01889) · [DeepSpeed Ulysses](https://arxiv.org/abs/2309.14509)
-
-[NCCL 性能估算](https://github.com/NVIDIA/nccl/blob/master/docs/contrib/architecture/learning/en/math-and-performance.md) · [NCCL 环境变量](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-algo)

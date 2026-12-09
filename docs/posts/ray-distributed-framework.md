@@ -342,7 +342,7 @@ Ray 提供统一的分布式执行与资源管理抽象；模型计算、专用�
 
 [Ray Core 官方入门](https://docs.ray.io/en/latest/ray-core/walkthrough.html) · [Ray Tasks](https://docs.ray.io/en/latest/ray-core/tasks.html) · [Ray Actors](https://docs.ray.io/en/latest/ray-core/actors.html) · [Ray Objects](https://docs.ray.io/en/latest/ray-core/objects.html)
 
-[Ray Scheduling](https://docs.ray.io/en/latest/ray-core/scheduling/index.html) · [Ray Fault Tolerance](https://docs.ray.io/en/latest/ray-core/fault-tolerance/index.html) · [Ray Dashboard](https://docs.ray.io/en/latest/ray-observability/getting-started.html)
+[Ray Fault Tolerance](https://docs.ray.io/en/latest/ray-core/fault-tolerance/index.html) · [Ray Dashboard](https://docs.ray.io/en/latest/ray-observability/getting-started.html)
 
 [vLLM Distributed Serving](https://docs.vllm.ai/en/latest/serving/distributed_serving/) · [Ray GitHub](https://github.com/ray-project/ray) · [vLLM GitHub](https://github.com/vllm-project/vllm)
 

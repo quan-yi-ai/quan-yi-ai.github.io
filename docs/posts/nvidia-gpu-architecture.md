@@ -430,11 +430,3 @@ B200 这条路径用 `tcgen05.mma`，一条 MMA 由 **一个线程发出**，并
   <figcaption><strong>图 6-3｜2-CTA 每个 SM 少摆放 4 KiB 的 B。</strong> 这里数的是 Shared Memory 中的输入量，不是 kernel 的提速比例。</figcaption>
 </figure>
 </div>
-
-## 参考资料
-
-- [Volta 白皮书](https://images.nvidia.com/content/volta-architecture/pdf/volta-architecture-whitepaper.pdf)
-- [NVIDIA Ampere 架构](https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/)
-- [NVIDIA Hopper 架构](https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/)
-- [Blackwell Ultra 架构](https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/)
-- [NVIDIA Blackwell 技术资料](https://resources.nvidia.com/en-us-blackwell-architecture)

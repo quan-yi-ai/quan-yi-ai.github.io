@@ -176,5 +176,5 @@ return %q : i32
 
 - [PyTorch 编译模型与 Graph Break](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/compile/programming_model.html) · [Functionalization](https://docs.pytorch.org/docs/stable/generated/torch.func.functionalize.html)
 - [PyTorch Kernel Fusion](https://pytorch.org/blog/why-is-pytorch-compile-so-fast-kernel-fusion/) · [Inductor PatternMatcher 源码](https://github.com/pytorch/pytorch/blob/main/torch/_inductor/pattern_matcher.py) · [CUDA Graph Trees](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/torch.compiler_cudagraph_trees.html)
-- [MLIR 模式重写](https://mlir.llvm.org/docs/PatternRewriter/) · [LLVM 20.1.8 的 Arith fold](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/mlir/lib/Dialect/Arith/IR/ArithOps.cpp) · [TASO](https://doi.org/10.1145/3341301.3359630) · [egg](https://arxiv.org/abs/2004.03082) · [TENSAT](https://arxiv.org/abs/2101.01332)
+- [egg](https://arxiv.org/abs/2004.03082) · [TENSAT](https://arxiv.org/abs/2101.01332)
 - [视频合集](https://space.bilibili.com/106695488/channel/collectiondetail?sid=9198587)（机制参考；图中沿用本文独立算例和口径）。

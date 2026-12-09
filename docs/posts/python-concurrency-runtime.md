@@ -129,10 +129,10 @@ asyncio.run(main())
 
 继续用前面的并发 HTTP 请求。两条都成功时，只需要把结果收齐；如果 A 超时而 B 还在下载，就要先决定 B 是继续拿结果、还是和 A 一起收尾。下面这些 API 的主要差别，就在于等待与取消分别作用到哪一层。
 
-- `asyncio.gather()`：并发等待多个可等待对象，并组织它们的结果。默认的 `return_exceptions=False` 会将首个异常传给等待者，但不会因此自动取消其他子任务；取消 `gather` 本身则会向尚未完成的子任务传播取消。
-- `asyncio.wait_for(awaitable, timeout)`：达到超时时间通常会请求取消目标任务并抛出 `TimeoutError`；实际结束可能还涉及任务的取消清理时间。
-- `asyncio.sleep()`：暂停当前 Task，让事件循环有机会推进其他任务，并不阻塞线程。
-- `asyncio.wait()`：按就绪与未就绪集合组织任务，可以用来实现分批处理；与 `gather()` 的结果组织方式不同。
+- **`asyncio.gather()`**：并发等待多个可等待对象，并组织它们的结果。默认的 `return_exceptions=False` 会将首个异常传给等待者，但不会因此自动取消其他子任务；取消 `gather` 本身则会向尚未完成的子任务传播取消。
+- **`asyncio.wait_for(awaitable, timeout)`**：达到超时时间通常会请求取消目标任务并抛出 `TimeoutError`；实际结束可能还涉及任务的取消清理时间。
+- **`asyncio.sleep()`**：暂停当前 Task，让事件循环有机会推进其他任务，并不阻塞线程。
+- **`asyncio.wait()`**：按就绪与未就绪集合组织任务，可以用来实现分批处理；与 `gather()` 的结果组织方式不同。
 
 这也是为什么异步系统不能只讨论“快不快”，还要讨论<strong>谁持有 Task、谁负责取消、异常由谁处理</strong>。
 

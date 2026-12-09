@@ -203,14 +203,3 @@ TransferQueue 的这两条路线形成了一个有用的对照：
 基础设施性能问题可以沿以下顺序分析：先定位<strong>控制面还是数据面</strong>，再判断瓶颈来自<strong>算法复杂度、数据表示、运行时并发还是通信带宽</strong>，最后才决定用 Python、C++、Rust 或新的网络后端。
 
 对 RL 后训练基础设施而言，真正重要的是让高频调度、样本状态管理与大规模 Payload 传输各自有清晰的所有权和扩展边界。
-
-## 参考与进一步阅读
-
-- [TransferQueue 项目](https://github.com/Ascend/TransferQueue)
-- [RFC #220：并发 Rust Controller](https://github.com/Ascend/TransferQueue/issues/220)
-- [PR #221：Native MessagePack Metadata](https://github.com/Ascend/TransferQueue/pull/221)
-- [PR #223：Rust Controller](https://github.com/Ascend/TransferQueue/pull/223)
-- [RFC #208：PayloadTransfer 接口](https://github.com/Ascend/TransferQueue/issues/208)
-- [PR #214：SimpleStorage 传输层抽象](https://github.com/Ascend/TransferQueue/pull/214)
-
-Controller RPC 的数字来自项目报告；本文独立运行的是上面的三语言扫描小实验，没有复测完整 Controller。

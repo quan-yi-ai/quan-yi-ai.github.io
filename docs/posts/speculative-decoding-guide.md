@@ -17,7 +17,7 @@ tags: [inference]
 
 LLM 每生成一个 token，都要等上一步的结果。如果先猜出接下来几个 token，能不能一次检查多个位置，少跑几次目标模型？
 
-这个思路可以类比 CPU 的分支预测：先沿预测的方向执行，等真实结果出来，再决定哪些工作能提交。换到 LLM，**猜的是接下来几个 token，负责检查的是目标模型**。这就是投机解码（Speculative Decoding）：先提出候选（Draft），再由目标模型批量验证（Verify），最后只提交通过验证的连续前缀，并在需要时校正。
+这个思路可以类比 CPU 的分支预测：先沿预测的方向执行，等真实结果出来，再决定哪些工作能提交。换到 LLM，**猜的是接下来几个 token，负责检查的是目标模型**。这就是[投机解码（Speculative Decoding）](https://proceedings.mlr.press/v202/leviathan23a.html)：先提出候选（Draft），再由目标模型批量验证（Verify），最后只提交通过验证的连续前缀，并在需要时校正。
 
 ## 一、一次目标模型前向，怎样验证多个 token？
 
@@ -408,9 +408,3 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 ## 八、总结
 
 回到开头的问题：投机解码把原先逐 token 运行的多次目标前向，换成一次批量验证。能否加速，取决于多提交的 token 所省下的时间，能不能抵消额外的起草、验证和等待成本。对线上服务，用相同负载下的生成时延、吞吐和显存开销判断收益。
-
-## 参考资料
-
-[Speculative Decoding 原始论文](https://proceedings.mlr.press/v202/leviathan23a.html) · [vLLM Speculative Decoding](https://docs.vllm.ai/en/stable/features/speculative_decoding/) · [Speculators Algorithms](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/) · [DSpark](https://arxiv.org/abs/2607.05147) · [EAGLE](https://arxiv.org/abs/2401.15077)
-
-[PEARL](https://arxiv.org/abs/2408.11850) · [PipeSpec](https://arxiv.org/abs/2505.01572) · [Online Speculative Decoding](https://proceedings.mlr.press/v235/liu24y.html) · [CPU 投机执行机制](https://cdrdv2-public.intel.com/758913/Hardware-Features-Behavior-Speculative-Execution-758913-0200-20260120.pdf)

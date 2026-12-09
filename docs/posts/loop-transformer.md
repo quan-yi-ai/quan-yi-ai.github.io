@@ -672,16 +672,3 @@ Loop Transformer 带来的系统机会可以分成三层。第一层是把模型
 </table>
 
 78 层说的是独立权重，106 次说的是一个 token 要做的层计算。缓存还有单独一笔账：GLM-5.4 第二轮复用第一轮的长程表示与索引，只追加本轮需要的近端缓存；第二轮的 Query 和 Attention 仍要计算。vllm-rlt 展示的是另一组开源模型怎样管理循环深度，不是 GLM-5.4 的部署实测。
-
-## 参考资料
-
-1. [智谱：GLM-5.4：瞄向泛Coding，首个Loop Transformer带来的惊喜](https://zhuanlan.zhihu.com/p/2108260136485646580)；[原架构图](https://pic4.zhimg.com/v2-65ab809e7beafcc214ac582adbf3d45b_1440w.jpg)。
-2. [vllm-rlt README](https://github.com/InferMatrixLab/vllm-rlt/blob/main/README.md)：模型支持和验证边界。
-3. [Stage / Loop 执行架构](https://github.com/InferMatrixLab/vllm-rlt/blob/main/docs/unified_execution.md)：组件职责与提交生命周期。
-4. [WCPB](https://github.com/InferMatrixLab/vllm-rlt/blob/main/docs/split-prefill-wavefront.md)：分块、深度前沿和缓存布局约束。
-5. [KV Cache walkthrough](https://github.com/InferMatrixLab/vllm-rlt/blob/main/docs/kv_cache_walkthrough.md)：容量、有效性、退出补齐与回收。
-
-6. [OpenAI：GPT‑6 Astra 发布说明](https://openai.com/index/gpt-6-astra/)：模型与 ChatGPT 的产品关系。
-7. [The Information：OpenAI Technique in ‘Astra’ Model Sparks Security Concerns](https://www.theinformation.com/articles/secret-technique-behind-openais-astra-model-sparks-security-concerns)：Astra 循环架构的媒体报道，非官方架构披露。
-
-进一步阅读实现，可以沿 Scheduler 的工作选择、Executor 的计算提交、ModelRunner 的执行与 KVCacheManager 的缓存管理追踪完整路径。

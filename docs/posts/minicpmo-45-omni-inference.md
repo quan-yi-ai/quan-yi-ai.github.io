@@ -177,6 +177,6 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 
 ## 参考资料
 
-[vLLM-Omni 官方仓库](https://github.com/vllm-project/vllm-omni) · [MiniCPM-o 4.5 Pipeline](https://github.com/vllm-project/vllm-omni/blob/main/vllm_omni/model_executor/models/minicpmo_4_5/pipeline.py) · [MiniCPM-o 4.5 部署 Recipe](https://github.com/vllm-project/vllm-omni/blob/main/recipes/OpenBMB/MiniCPM-o-4_5.md) · [vLLM-Ascend](https://github.com/vllm-project/vllm-ascend)
+[vLLM-Ascend](https://github.com/vllm-project/vllm-ascend)
 
 本文中的阶段耗时模型是概念拆分，不包含原始硬件的实测数字，也不构成某个优化 PR 的性能承诺。具体 Stage 划分和配置请与使用的 Release / Commit 核对。

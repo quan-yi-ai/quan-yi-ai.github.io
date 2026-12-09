@@ -388,15 +388,9 @@ v0.2.0 的 Rust Controller 是可选后端：预构建 Linux wheel 已带扩展�
 
 ## 参考资料
 
-TransferQueue README：[github.com/Ascend/TransferQueue](https://github.com/Ascend/TransferQueue)
-
-TransferQueue 配置文件（默认 SimpleStorage、MooncakeStore 配置）：[github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml)
-
 MooncakeStore Client 源码：[github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/clients/mooncake_client.py](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/clients/mooncake_client.py)
 
 Mooncake GPUDirect RDMA 使用说明：[github.com/Ascend/TransferQueue/blob/v0.2.0/docs/storage_backends/mooncake_gdr.md](https://github.com/Ascend/TransferQueue/blob/v0.2.0/docs/storage_backends/mooncake_gdr.md)
-
-verl TransferQueue 文档：[github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md](https://github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md)
 
 Relax Selective Offload PR #85：[github.com/redai-studio/Relax/pull/85](https://github.com/redai-studio/Relax/pull/85)
 
