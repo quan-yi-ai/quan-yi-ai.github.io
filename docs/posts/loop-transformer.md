@@ -121,7 +121,7 @@ vLLM-RLT 是面向循环语言模型的推理引擎。它的重点不是把输�
 - **状态要能留到下一轮。** 一轮算完先留住隐藏状态，让调度器能暂停这个请求，再从下一轮接着跑。
 - **KV 要知道是哪一轮的。** 以项目支持的 Ouro 为例，有些 token 可以提早结束循环；如果后面的 token 还要跑更深，就需要明确怎样读取前面 token 的 KV。项目支持用该 token 最后实际算出来的 KV 补到更深的位置。固定跑两轮的 GLM-5.4 没有这个提前退出的问题，但有自己规定的跨轮 KV 读取方式。
 
-**WCPB（Wavefront Chunked Prefill Batching，波前分块 Prefill 组批）**是轮级调度在 Prefill 阶段的一个用法。Prefill 就是处理输入、建立 KV Cache。普通模型也能把长输入切成 C0、C1、C2；循环模型多了一层依赖：算 C1 的第二轮，既要等 C1 的第一轮状态，也要等这轮需要的 C0 历史 KV。调度器逐块、逐轮看哪些工作已经就绪，再给就绪且操作兼容的块组批。图中的就绪范围一格格往前推进，这就是「波前」。
+<strong>WCPB（Wavefront Chunked Prefill Batching，波前分块 Prefill 组批）</strong>是轮级调度在 Prefill 阶段的一个用法。Prefill 就是处理输入、建立 KV Cache。普通模型也能把长输入切成 C0、C1、C2；循环模型多了一层依赖：算 C1 的第二轮，既要等 C1 的第一轮状态，也要等这轮需要的 C0 历史 KV。调度器逐块、逐轮看哪些工作已经就绪，再给就绪且操作兼容的块组批。图中的就绪范围一格格往前推进，这就是「波前」。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 690px">
