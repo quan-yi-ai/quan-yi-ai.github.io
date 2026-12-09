@@ -334,6 +334,13 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 缓存交接解决的是候选能不能及时准备好，但候选都到了，也未必要全部送给目标模型。如果草稿给了五个候选，调度器可能只把前三个送去验。第四和第五个不会因为置信度高或低而被直接当成输出。真正提交的 token 仍由目标模型的验证与校正规则决定。另一种容易混淆的优化是按需缩短**起草**，它直接少提出候选；自适应验证则可以在草稿已算完后少送几个位置给目标模型。
 
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 780px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DSpark 从并行起草、修正到前缀选择和目标模型验证"><img width="1624" height="1172" src="../public/images/figures/speculative-decoding-guide-06.png" alt="DSpark 从并行起草、修正到前缀选择和目标模型验证" loading="lazy" /></button></div>
+  <figcaption>H 被前缀调度器排除，没有参与校验；G 进入了目标模型校验，但被拒绝，由目标模型校正为 G*。这是两个不同的决定。来源：<a href="https://arxiv.org/abs/2607.05147">DSpark 论文图 1</a>。</figcaption>
+</figure>
+</div>
+
 调度器可以用草稿模型自己的置信度头，也可以用草稿分布估计接受概率。vLLM 的一种实现用草稿分布的最大概率 $q_{\max}$ 的对数几率 $\log(q_{\max}/(1-q_{\max}))$ 作特征，利用线上真实接受/拒绝结果拟合，不用重训草稿模型。它看的是这一步的草稿分布有多集中，不是「抽到了哪个 token 就给哪个 token 开绿灯」。一个反例：若目标与草稿都是 A 80%、B 20%，只在抽到 A 时走接受路径，抽到 B 就直接改从目标分布重采，最终 A 的概率会变成 80% + 20% × 80% = 96%。[vLLM 自适应验证](https://vllm.ai/blog/2026-10-14-adaptive-verification-online-estimator)
 
 <div align="center" class="asb-figure-wrap">

@@ -63,9 +63,9 @@ return (rows,)
 把 `f(x, w).sum()` 当作 Loss。反向会用到 `z > 0` 的信息，因为 ReLU 在不通过的位置输出梯度 0。对一般的逐行上游梯度，先把每行那个值广播回该行，再用掩码得到 `dZ`。需要输入梯度时算 `dX = dZ @ Wᵀ`；需要权重梯度时算 `dW = Xᵀ @ dZ`。这里 `z` 不是模型最终输出，却可能影响反向，这就是为什么只看前向输出还不够。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 440px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：上游梯度和掩码先形成 dZ，再计算 dX 和 dW"><img width="440" height="320" src="../public/diagrams/pytorch-compiler-night/compiler-aot-cut.svg" alt="上游梯度和掩码先形成 dZ，再计算 dX 和 dW" loading="lazy" /></button></div>
-  <figcaption>上游梯度与 ReLU 掩码先得到 dZ。X 和 W 用在下一步矩阵乘；掩码来自前向保存或按分区策略重算。</figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 780px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：矩阵乘、加法、ReLU 与逐行求和的前向及反向图"><img width="2800" height="1264" src="../public/images/figures/pytorch-compiler-illustrated-01.jpg" alt="矩阵乘、加法、ReLU 与逐行求和的前向及反向图" loading="lazy" /></button></div>
+  <figcaption>原图的 y 对应正文的 W，矩阵尺寸不同，梯度依赖相同。黄色虚线指出反向需要读到的输入和 ReLU 掩码。来源：<a href="https://www.bilibili.com/video/BV149h16QE7p">《图解 PyTorch 编译器》</a>。</figcaption>
 </figure>
 </div>
 
