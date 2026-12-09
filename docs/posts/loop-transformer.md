@@ -112,20 +112,8 @@ $$
 
 ## 五、推理框架：vLLM-RLT 如何调度循环计算
 
-vLLM-RLT 是面向循环语言模型的推理引擎。它的重点不是把输入切块，而是**把一轮循环当作可单独调度的工作**。例如请求 A 等跑第二轮，请求 B 等跑第一轮；如果都就绪，而且下一步都要跑同一组共享层，就可以把它们放进同一批。这叫按循环深度做连续批处理（Continuous Depth Batching，CDB）。
+vLLM-RLT 把一次前向拆成前段、可重复运行的中间层和后段。调度器不用把整个前向一次发给 GPU，可以在中间层跑完一轮时重新组批。比如请求 A 等着跑第二轮，请求 B 刚准备跑第一轮：只要两者接下来都要执行同一组共享层，且执行条件兼容，GPU 就能把它们放在同一批算。这叫**按循环深度做连续批处理（Continuous Depth Batching，CDB）**。
 
-有两项设计直接为循环模型服务：
+能拆开调度，前提是能接着算。引擎需要为每个请求保存当前轮次和隐藏状态，也要按模型约定处理 KV。比如 Ouro 的一些 token 可以提前退出；后面的 token 如果还要跑更深，框架可用前面 token 最后实际算出的 KV，填补它未执行的轮次。另一些模型固定跑几轮，就不需要这一步。
 
-- **状态要能留到下一轮。** 一轮算完先留住隐藏状态，让调度器能暂停这个请求，再从下一轮接着跑。
-- **KV 要知道是哪一轮的。** 以项目支持的 Ouro 为例，有些 token 可以提早结束循环；如果后面的 token 还要跑更深，就需要明确怎样读取前面 token 的 KV。项目支持用该 token 最后实际算出来的 KV 补到更深的位置。固定跑两轮的 GLM-5.4 没有这个提前退出的问题，但有自己规定的跨轮 KV 读取方式。
-
-<strong>WCPB（Wavefront Chunked Prefill Batching，波前分块 Prefill 组批）</strong>是轮级调度在 Prefill 阶段的一个用法。Prefill 就是处理输入、建立 KV Cache。普通模型也能把长输入切成 C0、C1、C2；循环模型多了一层依赖：算 C1 的第二轮，既要等 C1 的第一轮状态，也要等这轮需要的 C0 历史 KV。调度器逐块、逐轮看哪些工作已经就绪，再给就绪且操作兼容的块组批。图中的就绪范围一格格往前推进，这就是「波前」。
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 690px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Prompt 分块与循环深度构成的波前依赖"><img width="1100" height="650" src="../public/diagrams/loop-transformer/wavefront.svg" alt="Prompt 分块与循环深度构成的波前依赖" loading="lazy" /></button></div>
-  <figcaption><div align="center">Prompt 分块与循环深度构成的波前依赖</div></figcaption>
-</figure>
-</div>
-
-图中画的是通用的三轮分块例子。GLM-5.4 和 Ouro 等模型属于同一类：同一组层会在单个 token 的前向里反复执行。但 GLM-5.4 固定跑两轮，第二轮读第一轮的稀疏 KV 加自己的局部窗口；Ouro 可以提前退出。GLM-5.4 没列在项目公开的支持模型中，不能把这张图当作它的部署路径，也不能假定它的缓存能直接套用。
+GLM-5.4 和 Ouro 都会重复执行共享层，但 GLM-5.4 固定跑两轮，第二轮复用第一轮选中的历史 KV，并读自己的局部窗口。可借鉴的是把「一轮」当成调度单位，不能照搬 Ouro 的 KV 规则。项目公开支持列表也没有列出 GLM-5.4。
