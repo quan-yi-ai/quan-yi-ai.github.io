@@ -13,10 +13,9 @@ tags: [inference]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="sglang-startup-logs" tabindex="-1">SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache</h1>
-  <p class="asb-story-subtitle"><strong>用一份真实启动日志理解推理服务的资源与执行初始化</strong></p>
 </div>
 
-SGLang 加载权重之后，还要为请求分配 KV Cache、捕获 CUDA Graph 并启动调度器。下面沿 2026 年 9 月 8 日的一份单卡日志，看这些步骤怎样反映在启动时间和显存占用上。环境是 <strong>RTX 5090（32 GB）</strong> 和 <strong>Qwen/Qwen3-0.6B</strong>。
+一张 RTX 5090 上跑 Qwen3-0.6B，加载权重只用了 0.34 秒，接下来 K、V 的缓存池却一共划了约 25.65 GiB；仅 Prefill 和 Decode 的 CUDA Graph 捕获就分别用了 3.81 秒和 0.82 秒。为什么权重这么小、缓存这么大，又为什么端口监听还不能当成模型已经可用？下面用 2026 年 9 月 8 日这次单卡启动的日志来对账。
 
 ```bash
 sglang serve --model-path Qwen/Qwen3-0.6B \
@@ -27,7 +26,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 ## 一、从启动过程看 SGLang 的主要工作
 
-下面按日志走一遍启动过程：先确认生效配置，再看权重和 KV Cache 各用了多少显存，最后区分 Graph 捕获完成、HTTP 开始监听以及首条请求真正跑通。
+先区分两种「启动完成」：调度器已有权重、缓存和可重放的计算图；HTTP 监听后，服务也实际通过了一条生成请求。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 730px">
@@ -202,8 +201,6 @@ export HF_HUB_OFFLINE=1
 </table>
 
 ## 九、总结：把日志当作资源与状态转换的证据
-
-一份启动日志可以揭示推理服务的配置、硬件资源预算、模型权重、KV Cache、Graph Capture、调度与 HTTP 服务的不同生命周期。但每个字段都需要放在<strong>具体版本、模型、硬件和时间范围</strong>内解释。
 
 这个案例最有代表性的观察是：<strong>0.6B 模型的权重不是占用最多显存的部分，KV Cache 才是主要资源；Graph Capture 则是一项可能显著影响冷启动时间的准备工作。</strong> 排查启动慢时，按时间戳拆开权重加载、Graph 捕获和网络等待；排查并发不足时，优先检查 KV token 预算和调度限制。
 

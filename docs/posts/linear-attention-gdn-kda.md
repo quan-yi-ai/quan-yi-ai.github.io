@@ -13,7 +13,6 @@ tags: [model-architecture, operators]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="linear-attention-gdn-kda" tabindex="-1">线性注意力的原理与优化思路：以 GDN 和 KDA 为例</h1>
-  <p class="asb-story-subtitle"><strong>从固定大小的状态矩阵到门控、分块推导与算子优化。</strong></p>
 </div>
 
 自回归解码时，标准 Attention 要为每个新 token 读取此前缓存的 Key 和 Value。序列越长，KV Cache 越大，每步读取的数据也越多。GDN 和 KDA 用一个大小与序列长度无关的矩阵来保存历史的摘要。每来一个 token，就更新这个矩阵，再从更新后的状态读出结果。
@@ -781,9 +780,7 @@ $$
 
 ## 六、把公式、数据流与验证接起来
 
-GDN/KDA 的理解路径可以沿着同一组对象展开：门控作用于旧状态，Delta 写入真实残差，Chunk 三角系统解决块内依赖，仿射组合再把跨块传播拆成可准备与需衔接的工作。落到硬件时，对应问题变成中间量放在哪里、哪个计算单元消费、何时同步，以及用多少独立 head 覆盖等待。
-
-性能优化是否成立，需要同时回答数学结果、片上资源和实际执行三个问题。结合律给出可能的重排，容量与数据通路决定能否实现，高精度参考和 profiling 则判断实现是否正确、是否值得。
+验收时用同一组输入逐层对照：先核对单个 token 的衰减和残差写回，再检查一个 Chunk 的输出与出口状态，最后换非零初态和不满一块的尾段。数值对齐后，再量 GM 往返、Cube/Vector 等待和全路径耗时；Cube 更忙不等于整条路径更快。
 
 这些讨论回答了单层怎样高效汇总历史。如果模型还需要按原位置检索历史，就要看递推层如何和其他注意力层搭配。
 

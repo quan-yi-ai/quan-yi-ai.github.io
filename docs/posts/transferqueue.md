@@ -115,6 +115,8 @@ if meta.size:
     batch = await client.async_get_data(meta)
 ```
 
+这个例子只放了同一题的四条回答，所以批大小设成 4 就够。一个 Partition 如果混有多道题，`batch_size=4` 只限制数量，不保证同题；要由上层组织候选，或用能保持 prompt 分组的 Sampler。
+
 对应的核心源码职责：
 
 1. **Client 发出 Metadata 请求**：[`async_get_meta`](https://github.com/Ascend/TransferQueue/blob/ba2dd86154bd87c561f73ac3587d74084549f96a/transfer_queue/client.py#L272)。发送 `GET_META` ZMQ 请求，接收 `BatchMeta`。
@@ -198,7 +200,7 @@ SimpleStorage 是默认的存储后端，以 CPU 内存为主，也可配置本�
 
 #### 同一份图像特征，怎样少存、少传？
 
-回到开头那道图文题。A、B、C、D 的回答和分数各自记录，只有图像特征相同。**`kv_link` 解决「存几份」**：先把 `features` 写入公共分区，再让每条样本的 `features` 链到同一份值；`response` 和 `score` 仍各写各的。读样本时，上层可以同时拿到公共字段和私有字段。这是显式建立引用，不是自动按内容查重，也不保证每个接收端只收一次。删掉样本链接后，可另行回收不再被引用的公共值。[共享字段示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/tutorial/07_shared_fields.py)
+回到开头那道图文题。A、B、C、D 的回答和分数各自记录，只有图像特征相同。**`kv_link` 解决「存几份」**：先把 `features` 写入公共分区，再让每条样本的 `features` 链到同一份值；`response` 和 `reward` 仍各写各的。读样本时，上层可以同时拿到公共字段和私有字段。这是显式建立引用，不是自动按内容查重，也不保证每个接收端只收一次。删掉样本链接后，可另行回收不再被引用的公共值。[共享字段示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/tutorial/07_shared_fields.py)
 
 **存储侧 Parser 解决「本次要送哪些值」**。PUT 可以只传 StorageUnit 能访问的文件路径，由它读文件、解码后存下；GET 则可以在 StorageUnit 上选出需要的帧或 Tensor 行，再发送结果。比如这次只要第 0、2 行，就不必把整个 Tensor 送回客户端才切。GET 不修改已存数据；PUT/GET 的 Parser 都不改变样本数、顺序和字段名。节省的是客户端与存储端之间未用到的 Payload，存储端仍要承担读文件或切片开销。[Parser 示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/tutorial/08_data_parser.py)
 
@@ -266,7 +268,7 @@ backend:
 </tr>
 <tr>
 <td>网络路径</td>
-<td>原有实现以 ZMQ 为主</td>
+<td>v0.2.0 默认走 ZMQ；传输接口可替换</td>
 <td>可根据配置选择 TCP / RDMA</td>
 </tr>
 <tr>

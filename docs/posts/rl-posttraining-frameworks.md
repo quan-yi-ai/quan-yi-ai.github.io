@@ -78,7 +78,7 @@ PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Ad
 <tr>
 <td>Loss Mask</td>
 <td>数据处理 / 训练侧</td>
-<td>排除无效或 Padding Token</td>
+<td>标记哪些位置参与策略损失；Prompt、工具观察和 Padding 通常不作为待优化动作</td>
 </tr>
 </tbody>
 </table>
@@ -215,7 +215,7 @@ $$
 <tr>
 <td>数据路径</td>
 <td>部分情况下本机可达</td>
-<td>明确存在跨进程/跨节点传输</td>
+<td>需交接样本；可在同机不同进程，也可能跨节点，取决于部署</td>
 </tr>
 <tr>
 <td>端到端效率</td>

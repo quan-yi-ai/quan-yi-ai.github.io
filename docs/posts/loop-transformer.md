@@ -13,7 +13,6 @@ tags: [model-architecture, inference, training, operators]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="loop-transformer" tabindex="-1">从 GLM-5.4 看 Loop Transformer：模型架构与训练推理系统的变化</h1>
-  <p class="asb-story-subtitle"><strong>讨论循环层如何影响参数共享、推理缓存、训练和后训练。</strong></p>
 </div>
 
 ## 一、GLM-5.4 发布：为什么重新关注循环计算
@@ -71,31 +70,7 @@ $$
 
 [The Information 报道 Astra 采用 recurrent depth / looped Transformer](https://www.theinformation.com/articles/secret-technique-behind-openais-astra-model-sparks-security-concerns)。这是媒体报道的架构信息。OpenAI 的上述官方发布材料没有给出循环层范围、轮次数或 KV 共享规则，不能据此推导 Astra 的具体执行结构，也不能将这一说法推广为所有 ChatGPT 模型的共同架构。
 
-<table align="center">
-<thead>
-<tr>
-<th>大家熟悉的模型与产品</th>
-<th>与循环计算的关联</th>
-<th>可以据此讨论到哪一步</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>ChatGPT 中的 GPT‑6 Astra</td>
-<td>官方确认其进入 ChatGPT；循环架构的说法来自上述媒体报道</td>
-<td>用于理解旗舰模型关注内部计算深度的行业背景，具体循环与缓存实现仍缺少官方结构资料</td>
-</tr>
-<tr>
-<td>智谱 GLM-5.4</td>
-<td>官方文章与完整架构图公开了共享核心的两轮执行</td>
-<td>可以沿图解释门控、索引复用、两路 KV 和联合归一化，并据此分析系统适配</td>
-</tr>
-</tbody>
-</table>
-
-这使问题从“一个研究模型能否循环计算”，转向更实际的工程问题：当旗舰模型反复调用共享核心时，训练与推理系统怎样表达这些调用？相同参数在不同轮次接收到不同状态，激活与 KV 不能只按物理层编号管理；增加内部计算后，也需要重新衡量单 token 成本与完整任务成本。
-
-本文后续的具体架构分析以 GLM-5.4 官方原图为依据。其固定两轮、独立门控、第一轮稀疏信息与第二轮滑窗的组合，不能直接套到 Astra 或其他模型上。框架需要支持循环计算这一类执行方式，同时保留每个模型各自的状态与缓存语义。
+下文按 GLM-5.4 的公开原图讨论固定两轮、分轮门控和 KV 复用。这套具体布局不能套到 Astra；可通用的是框架需要区分同一组权重在不同轮次的调用。
 
 ### 2.3 从模型循环到系统状态
 

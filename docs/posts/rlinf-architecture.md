@@ -17,8 +17,6 @@ tags: [training, agentic]
 
 把 Search-R1 的 Rollout 和 Trainer 放到不同 GPU 上之后，一个最实际的问题就来了：搜索 Agent 还在等工具返回，Trainer 手里却可能已经有别的轨迹可用。谁决定先跑哪一批、轨迹怎么交过去、下一条轨迹何时用上刚更新的权重？这三个问题得分别看。
 
-沿 [RLinf 源码](https://github.com/RLinf/RLinf) 走一遍：先找 Runner 和 WorkerGroup，弄清训练和生成分别在哪跑；再顺着 Channel 看轨迹；最后看权重同步。本文用 Search-R1 串起这条路，其他任务只在行为不同时拿来对照。
-
 ## 一、RLinf 的分层模型
 
 搜索开始前，ComponentPlacement 先决定 Actor 和 Rollout 分别在哪组 GPU 上跑，WorkerGroup 再把进程拉起来。运行起来后，Runner 推进训练循环，轨迹则经 Channel 交给训练侧。要查某个阶段为什么一直没跑，先分清是进程没有启动、这一批没就绪，还是样本没有交过去。
@@ -109,7 +107,7 @@ RLinf 的 `Channel` 提供数据写入、读取和路由等机制，通过 Key �
 
 <strong>重要的是，Channel 解耦了进程通信，但并没有消除数据契约。</strong> Rollout 产生的 trajectory、token masks、logprobs、reward、group mapping 必须与 Actor / 算法实现的输入 Schema 一致，否则即使通信成功也可能得到错误的 Loss。
 
-在[文档所示的异步 Search-R1 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#how-it-fits-together)里，Buffer Worker 通过 `dataloader_channel` 向 Agent Loop 派发 prompt，组完成后再经 `agent_output_channel` 收回结果。假如 Actor 需要两组，最早完成的 A、B 已经到齐，它就能先用这两组更新，不必等仍在搜索的 C。启用 Session Server 时，Buffer Worker 收到的是组元数据；训练侧 Actor 另外拉取实际轨迹。
+在[文档所示的异步 Search-R1 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#how-it-fits-together)里，Buffer Worker 通过 `dataloader_channel` 向 Agent Loop 派发 prompt，组完成后再经 `agent_output_channel` 收回结果。假如一次更新需要两组，而且最早完成的 A、B 都通过了样本准入，Actor 就能先用这两组更新，不必等仍在搜索的 C。启用 Session Server 时，Buffer Worker 收到的是组元数据；训练侧 Actor 另外拉取实际轨迹。
 
 ## 四、同一套分布式底座如何支撑三类任务？
 
@@ -146,7 +144,7 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 新权重传过去，那条在途请求怎么接着生成？在[异步分卡的 SGLang server 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#weight-sync-during-generation)中，默认的 `retract` 把在途请求退回队列：保留已生成 token，清掉旧权重下的 KV；更新完成后，用新权重重新 prefill 保留下来的前缀。旧 token 仍是旧策略采出来的，重算 KV 不会改写当时的行为 logprob。
 
-该路径也可以用别的暂停方式：`in_place` 保留旧 KV 并用新权重接着生成；`drain` 等在途请求结束再更新。两者分别付出缓存一致性与等待时间的取舍。这里说的是这条 SGLang 路径，不代表其他后端或共卡配置也这样做。
+该路径也可以用别的暂停方式：`in_place` 保留旧 KV 并用新权重接着生成；`drain` 等在途请求结束再更新。前者省了重算，但新权重会读到旧权重算出的 KV；后者把切换推迟到在途请求结束。这里说的是这条 SGLang 路径，不代表其他后端或共卡配置也这样做。
 
 ## 六、阅读和扩展 RLinf 的建议路径
 

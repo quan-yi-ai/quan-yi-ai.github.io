@@ -15,7 +15,7 @@ lastUpdated: false
   <h1 id="nvidia-gpu-architecture" tabindex="-1">NVIDIA GPU 架构详解</h1>
 </div>
 
-本文介绍 NVIDIA GPU 的硬件架构，包括芯片的组成与演进、SM 的执行结构、Warp 调度和 Tensor Core 的矩阵乘加。Hopper 的 WGMMA 和 Blackwell 的 Tensor Memory 用来说明矩阵输入怎样送入 Tensor Core、累加结果放在哪里。片上存储、HBM 和 GPU 间的 NVLink 互联留待后续展开。
+同一个 SM 里，有的 Warp 在等数据，有的可以继续执行。调度器要判断谁能发射，目标执行单元还得有空，光数 CUDA Core 看不出 kernel 能跑多快。矩阵乘加还要看操作数和结果放在哪：Hopper 的 WGMMA 改的是操作数怎么送入 Tensor Core，Blackwell 的 Tensor Memory 改的是累加结果放在哪里。
 
 ## 1. GPU 芯片的组成与演进
 
@@ -53,7 +53,7 @@ H100 的完整框图里，L2 缓存横贯中间，上下是 8 个 GPC，每个 G
 </table>
 </div>
 
-**表 1-1｜完整设计的代际对照。** 前三行面积是单颗计算 die；末两行的晶体管和 SM 都按两颗 die 合计。SM 是架构完整设计数，不代表出厂启用数。工艺名称也不是晶体管的实际宽度。[Volta 白皮书](https://images.nvidia.com/content/volta-architecture/pdf/volta-architecture-whitepaper.pdf) ·
+**表 1-1｜完整设计的代际对照。** 前三行面积是单颗计算 die；末两行的晶体管和 SM 都按两颗 die 合计。SM 是架构完整设计数，不代表出厂启用数。工艺名称也不是晶体管的实际宽度。[Volta 白皮书](https://images.nvidia.com/content/volta-architecture/pdf/volta-architecture-whitepaper.pdf)
 
 <div style="max-width: 100%; overflow-x: auto;">
 <table style="display: table; width: auto; max-width: 100%; margin: 1rem auto;">
@@ -126,7 +126,7 @@ Blackwell 用 **NV-HBI** 在封装内部把两颗 die 连成一块逻辑 GPU，N
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 730px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA Blackwell Ultra 的双裸片官方架构图"><img width="730" height="475" src="../public/images/figures/nvidia-gpu-architecture/blackwell-ultra-dual-die.webp" alt="NVIDIA Blackwell Ultra 的双裸片官方架构图" loading="lazy" /></button></div>
-  <figcaption><strong>官方原图 B｜Blackwell Ultra 双裸片对照。</strong> 中央标着 NV-HBI 的接缝才是两颗裸片之间的互连，两边都能找到 GPC、L2 和 HBM 控制器。它与 B200 的双裸片设计可作结构上的对照，但这是 <strong>Blackwell Ultra</strong> 的图，图中的 288 GB、峰值算力等不是 B200 规格。<a href="https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/">NVIDIA Blackwell Ultra 架构，图 1</a></figcaption>
+  <figcaption><strong>图 1-4｜Blackwell Ultra 双裸片对照。</strong> 中央标着 NV-HBI 的接缝才是两颗裸片之间的互连，两边都能找到 GPC、L2 和 HBM 控制器。它与 B200 的双裸片设计可作结构上的对照，但这是 <strong>Blackwell Ultra</strong> 的图，图中的 288 GB、峰值算力等不是 B200 规格。<a href="https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/">NVIDIA Blackwell Ultra 架构，图 1</a></figcaption>
 </figure>
 </div>
 
@@ -157,7 +157,7 @@ RTX 4090 标有 16,384 个 CUDA Core，分布在 128 个 SM 里，每个 SM 有 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 730px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Warp 分支掩码：8 个 lane 生效"><img width="730" height="245" src="../public/images/figures/nvidia-gpu-architecture/warp-active-mask.png" alt="Warp 分支掩码：8 个 lane 生效" loading="lazy" /></button></div>
-  <figcaption><strong>图 2-1｜分支掩码。</strong> 这一条封顶指令只有 8 ÷ 32 = 25% 的 lane 生效。这个比例只描述这一条指令，不能当作整个程序的利用率。</figcaption>
+  <figcaption><strong>图 2-1｜分支掩码。</strong> 这一条封顶指令只有 8 ÷ 32 = 25% 的 lane 生效；其余 lane 保留翻倍后、未封顶的值。这个比例只描述这一条指令，不能当作整个程序的利用率。</figcaption>
 </figure>
 </div>
 
@@ -253,6 +253,8 @@ NVIDIA GeForce RTX 4090 采用 Ada Lovelace 架构，它的每个 SM 都分成�
 
 ### 3.2 固定延迟：编译器写 Stall Count
 
+下面换成一段调亮反汇编：乘数是 1.5，前一节用乘 2 来说明分支掩码。
+
 **Stall Count 是上一条指令给同一 Warp 留的最短发射间距。** 下面这七条 SASS 指令的间距之和为 **23 个周期**，其中 7 个周期发指令；这个时间尚未计入动态访存等待。
 
 <div style="max-width: 100%; overflow-x: auto;">
@@ -339,7 +341,7 @@ Tensor Core 不用逐次发标量乘加：送入一块数据，一个 A 元素�
 </table>
 </div>
 
-**表 4-2｜代际比较。** 只比较每 SM、每拍、稠密 FP16，不混入低精度或结构化稀疏。Ampere 起还支持 **TF32**：可以从 FP32 输入出发，用 TF32 乘法精度和 FP32 累加；这不等于执行全 FP32 精度的乘法。[NVIDIA Ampere 架构](https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/) ·
+**表 4-2｜代际比较。** 只比较每 SM、每拍、稠密 FP16，不混入低精度或结构化稀疏。Ampere 起还支持 **TF32**：可以从 FP32 输入出发，用 TF32 乘法精度和 FP32 累加；这不等于执行全 FP32 精度的乘法。[NVIDIA Ampere 架构](https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/)
 
 ## 5. Hopper 的 Warpgroup 矩阵乘加
 

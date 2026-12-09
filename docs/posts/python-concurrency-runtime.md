@@ -36,11 +36,7 @@ tags: []
 <tr>
 <td>同时等待多个 HTTP / Socket 请求</td>
 <td>I/O 等待</td>
-<td>
-
-`asyncio`、异步网络库
-
-</td>
+<td><code>asyncio</code>、异步网络库</td>
 </tr>
 <tr>
 <td>调用可能释放 GIL 的 C 扩展或执行阻塞 I/O</td>
@@ -71,7 +67,7 @@ tags: []
 
 ### Coroutine 不是立即执行的函数结果
 
-通过 `async def` 定义的是协程函数。调用它会得到一个 Coroutine Object，只有被 `await`、包装成 Task 或以其他方式驱动时才会执行。
+这里的 `async def` 不含 `yield`，定义的是协程函数。调用它会得到一个 Coroutine Object，只有被 `await`、包装成 Task 或以其他方式驱动时才会执行。
 
 ```python
 import asyncio

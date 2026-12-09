@@ -16,7 +16,7 @@ tags: [inference, training]
   <p class="asb-story-subtitle"><strong>从 Task、Actor、ObjectRef 到分布式推理资源编排</strong></p>
 </div>
 
-先把四个平方计算发给 Ray，再让另一个远程函数处理其中一个结果：提交计算用的是 <strong>Task</strong>，把结果交给下游用的是 <strong>ObjectRef</strong>。如果多次调用必须更新同一个远端计数器，就改用能在调用之间保留状态的 <strong>Actor</strong>。先在代码里看清这三件事，再追踪集群怎样放置任务、传递结果，以及 vLLM 为什么用 Actor 管理长驻的推理 Worker。
+把四个平方计算发给 Ray，每次提交都会得到一个 <strong>ObjectRef</strong>。你可以像第一个例子那样等待结果，也可以像后面的 <code>produce → consume</code> 那样把引用直接交给下游 <strong>Task</strong>。如果多次调用必须更新同一个远端计数器，就改用能在调用之间保留状态的 <strong>Actor</strong>。先在代码里看清这三件事，再追踪集群怎样放置任务、传递结果，以及 vLLM 为什么用 Actor 管理长驻的推理 Worker。
 
 ## 一、Ray Core：Task、Actor 与 ObjectRef
 

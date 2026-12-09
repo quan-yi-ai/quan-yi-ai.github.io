@@ -16,7 +16,7 @@ tags: []
   <p class="asb-story-subtitle"><strong>从“函数也是对象”到暂停、恢复和资源收尾</strong></p>
 </div>
 
-给 `work` 加个计时装饰器，Python 什么时候开始计时？执行 `def` 时只把函数换成包装，调用 `work()` 才开始计时。两者之间，包装函数还得记住它要调用谁。顺着「何时执行、记住什么、出错谁收尾」这三个问题，就能把装饰器、闭包、生成器和 `with` 区分开。
+给 `work` 加个计时装饰器，Python 什么时候开始计时？执行 `def` 时创建原函数，并把装饰器返回的包装函数绑定到 `work`。调用 `work(5)` 才开始计时。两者之间，包装函数还得记住它要调用谁。顺着「何时执行、记住什么、出错谁收尾」这三个问题，就能把装饰器、闭包、生成器和 `with` 区分开。
 
 ## 一、函数是一等对象，装饰器才有意义
 
@@ -49,9 +49,11 @@ def timer(fn):
 @timer
 def work(x):
     return x * x
+
+print(work(5))  # 先打印耗时，再打印 25
 ```
 
-定义 `work` 时，`@timer` 会把原函数传给 `timer`，再把得到的 `wrapper` 绑定到 `work`。之后每次调用 `work()` 都进入包装函数，包装函数再通过闭包调用原函数。`functools.wraps` 保留原函数的名称和文档字符串等元数据。
+定义 `work` 时，`@timer` 会把原函数传给 `timer`，再把得到的 `wrapper` 绑定到 `work`。之后每次调用 `work(5)` 都进入包装函数，包装函数再通过闭包调用原函数。`functools.wraps` 保留原函数的名称和文档字符串等元数据。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 620px">

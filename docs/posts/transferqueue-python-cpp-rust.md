@@ -61,8 +61,6 @@ tags: [training]
 
 ## 二　Python Controller 的性能瓶颈
 
-性能分析的起点是定位<strong>高频请求实际经过的执行路径</strong>，而非仅根据语言判断效率。
-
 回到 RFC 对比的旧 Python 实现。Trainer 发出 `GET_META` 时，Reward 可能还没写完。拿不到完整 Batch 的消费者会继续轮询，于是同一个等待期会产生多次请求。GET_META、NOTIFY_DATA_UPDATE 和 KV 相关 RPC 又共用 Python 的请求循环。事件循环能重叠 I/O 等待，却不会让这些 CPU 密集的处理并行；GIL 是其中一个约束。
 
 请求进入处理逻辑后，Controller 还要在按索引跨度分配的稀疏 `torch.int8` Tensor 上查找就绪状态。某些检查先构造临时 Mask，再扫描较大的范围。选出样本不等于处理完：部分 `BatchMeta`、dtype 等元数据还要走 Python 侧的序列化路径才能回复 Trainer。这样一来，负担既可能是同一批数据被频繁查询，也可能是每次查询本身处理得太慢。
@@ -77,13 +75,7 @@ tags: [training]
 
 方案没有要求把整个 RL 框架改写成 Rust。Ray Actor 仍承担启动、发现和配置等工作；Rust 引擎通过 PyO3 集成在同一个 Actor 进程内，处理高频 ZMQ 元数据请求。
 
-这里的分工是：
-
-- <strong>Python / Ray：</strong> 与现有 RL 框架集成，保留成熟的调度和应用 API。
-- <strong>Rust：</strong> 负责对 CPU 热路径更敏感的原生请求循环、协议处理与状态索引。
-- <strong>PyO3：</strong> 在两套运行时之间明确生命周期和数据调用边界；必要时调用 Python 侧能力。
-
-这种设计不是“完全摆脱 Python”，而是<strong>把最频繁的工作放在更合适的执行环境中</strong>。自定义 Python Sampler 等能力仍需要考虑 GIL 和回调开销。截至 2026 年 12 月 8 日，主线的 Rust 路径仍用内建的插入顺序 FIFO；传入自定义 Sampler 配置会告警并使用内建实现。RFC 设想的 Python Sampler 回调不能当成当前已交付的能力。[当前配置与实现](https://github.com/Ascend/TransferQueue/blob/main/transfer_queue/interface.py#L182-L227)
+Python 保留 Ray 编排与应用 API，Rust 接管元数据请求循环。PyO3 用于同进程的语言边界，不代表每次 RPC 都回调 Python。v0.2.0 的 Rust 后端用内置插入顺序 FIFO；传入自定义 Sampler 会告警并回退至内置实现，不能把 RFC 设想的回调当成已交付功能。
 
 ### Dense Row、Bitset 与并发请求处理
 

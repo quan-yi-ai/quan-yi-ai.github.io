@@ -75,7 +75,7 @@ $$
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 600px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：两行的左项都为编码器的近似后验。右项为真实后验时，KL 等于 ELBO 与对数似然的差；右项为先验时，KL 为损失中的正则项。"><img width="640" height="286" src="../public/diagrams/forward-reverse-kl/vae-two-kl.svg" alt="两行的左项都为编码器的近似后验。右项为真实后验时，KL 等于 ELBO 与对数似然的差；右项为先验时，KL 为损失中的正则项。" loading="lazy" /></button></div>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：两行的左项都为编码器的近似后验。右项为真实后验时，KL 等于对数似然减去 ELBO；右项为先验时，KL 为损失中的正则项。"><img width="640" height="286" src="../public/diagrams/forward-reverse-kl/vae-two-kl.svg" alt="两行的左项都为编码器的近似后验。右项为真实后验时，KL 等于对数似然减去 ELBO；右项为先验时，KL 为损失中的正则项。" loading="lazy" /></button></div>
   <figcaption><div align="center">图 1：同一个近似后验，换右边的分布，就换了这项 KL 的含义。</div></figcaption>
 </figure>
 </div>

@@ -85,13 +85,6 @@
       "height": 610
     },
     {
-      "path": "/images/figures/pytorch-compiler-illustrated-01.jpg",
-      "sha256": "ed977fb807c29484c6471b91f3db82b5771a44d18c721b2618bb22dba916a720",
-      "bytes": 455613,
-      "width": 2800,
-      "height": 1264
-    },
-    {
       "path": "/images/figures/speculative-decoding-guide-01.jpg",
       "sha256": "e8423a4dded3bfe287b559d88d6057e9e1310e2618ee11281319d2e3aec0ec7b",
       "bytes": 222102,
