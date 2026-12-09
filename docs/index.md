@@ -15,16 +15,17 @@ import { POST_TAGS } from './.vitepress/theme/post-tags'
 import { data as taggedPosts } from './.vitepress/theme/tagged-posts.data'
 
 const getSlug = url => url.replace(/\.html$/, '').replace(/\/$/, '').split('/').pop()
-const tagsBySlug = new Map(taggedPosts.map(post => [getSlug(post.url), post.tags]))
+const postsBySlug = new Map(taggedPosts.map((post, rank) => [getSlug(post.url), { tags: post.tags, rank }]))
 
-// The public article index is the only source of homepage entries.
+// Only articles in the public index are displayed. The tag loader supplies one ordering for every filter.
 const articleLine = /^- <strong>\[([^\]]+)\]\(\.\/([a-z0-9-]+)\.md\)<\/strong>(?:\s*—\s*(.*))?$/gm
 const articles = Array.from(articleIndex.matchAll(articleLine), ([, title, slug, summary]) => ({
   title,
   url: '/posts/' + slug,
   summary,
-  tags: tagsBySlug.get(slug) ?? []
-}))
+  tags: postsBySlug.get(slug)?.tags ?? [],
+  rank: postsBySlug.get(slug)?.rank ?? Number.MAX_SAFE_INTEGER
+})).sort((a, b) => a.rank - b.rank)
 
 const PAGE_SIZE = 10
 const page = ref(1)
