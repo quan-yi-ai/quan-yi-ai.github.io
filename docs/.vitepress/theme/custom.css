@@ -888,3 +888,20 @@ html { scroll-behavior:smooth; }
     left: calc(max(var(--asb-reading-padding), (100% - var(--asb-reading-shell)) / 2) + 3px);
   }
 }
+
+/* Keep figure-to-text spacing compact for long illustrated articles that opt in. */
+.VPDoc:has(.asb-story-header) .vp-doc .asb-figure-wrap--compact .asb-figure {
+  margin-block: 14px 8px;
+}
+.VPDoc:has(.asb-story-header) .vp-doc .asb-figure-wrap--compact .asb-figure figcaption {
+  padding-top: 7px;
+}
+.VPDoc:has(.asb-story-header) .vp-doc .asb-figure-wrap--compact + :is(p, h3, h4, .asb-table-kicker) {
+  margin-top: 12px;
+}
+.VPDoc:has(.asb-story-header) .vp-doc .asb-figure-wrap--compact + h2 {
+  margin-top: 20px;
+}
+.VPDoc:has(.asb-story-header) .vp-doc .asb-figure-wrap--compact + h3 {
+  margin-top: 16px;
+}

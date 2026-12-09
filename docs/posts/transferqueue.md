@@ -37,7 +37,7 @@ Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更
 
 如果 Trainer 卡住，先问它现在拿到了什么。连索引都没拿到，查 D 有没有打完分、Controller 有没有选出整组；索引已经返回，再查 Tensor 从存储到训练侧走了多久。如果训练已经结束、只等 v18 生效，问题在权重同步，跟样本队列没关系。更完整的算法与框架角色见[大模型 RL 后训练框架](./rl-posttraining-frameworks.md)；对照实现时可看 [TransferQueue 训练流程示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/recipe/simple_use_case/single_controller_demo.py) 与 [verl 的 TransferQueue 文档](https://github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md)。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段"><img width="720" height="458" src="../public/diagrams/tq-figure-1.svg" alt="Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段" loading="lazy" /></button></div>
   <figcaption><div align="center">计算任务与数据系统解耦：生产者写入样本，消费者按字段就绪状态读取</div></figcaption>
@@ -46,7 +46,7 @@ Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更
 
 上图是一条样本在几个阶段之间的交接；有多组 Rollout 和 Update 同时运行时，下一张图展示数据如何在它们之间重新分配。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure" style="--asb-figure-width: 320px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="320" height="279" src="../public/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button></div>
   <figcaption><div align="center">TransferQueue 在生产端与消费端之间动态重组数据流。图中署名：知乎 @小波基；来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">TransferQueue 介绍</a>。</div></figcaption>
@@ -57,7 +57,7 @@ Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更
 
 D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字段状态。Trainer 先问 Controller 能不能选出这一组，再通过 StorageManager 找到实际数据。第一步是<strong>控制面</strong>，第二步是<strong>数据面</strong>；Ray 可以启动、发现这些进程，但不等于每次读样本都通过 Ray 对象传输。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure" style="--asb-figure-width: 580px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="580" height="355" src="../public/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button></div>
   <figcaption><div align="center">Actor、Reference、Reward、Rollout Controller 与 StorageUnit 的交互。图中虚线与实线区分控制与数据关系。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
@@ -68,7 +68,7 @@ D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字�
 
 把一个 Global Batch 看成一张逻辑表：<strong>行是样本索引，列是 Prompt、Response、Reward、Logprobs 等字段</strong>。不同任务接力生产字段，Controller 维护相应状态；真实字段值存放在数据面，而不是把所有 Tensor 都塞进 Metadata。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="查看完整原图：四个样本的字段就绪和消费状态"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/transferqueue-field-state.svg" width="360" height="287" /><img width="650" height="339" src="../public/diagrams/tq-sample-lifecycle.svg" alt="四个样本的字段就绪和消费状态矩阵" loading="lazy" /></picture></button></div>
   <figcaption><div align="center">按样本和字段组织的就绪状态示例（非运行时截图）</div></figcaption>
@@ -77,7 +77,7 @@ D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字�
 
 就绪表只记录逻辑状态，真正的字段值可以分散在不同 StorageUnit 上。下一张图展示这些字段怎样被并发读写。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure" style="--asb-figure-width: 570px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="570" height="360" src="../public/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button></div>
   <figcaption><div align="center">字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
@@ -131,7 +131,7 @@ if meta.size:
 
 查到样本后，Controller 要把索引和字段描述送回客户端。**MessagePack 是这里的二进制编码格式，不是传 Tensor 的网络协议。** v0.2.0 的 Controller ZMQ 回复改用原生 MessagePack，而不是 Python `pickle`。样本 tag 应是字符串键的字典，值用 `None`、布尔、64 位整数、浮点、字符串、字节、列表和同类嵌套字典；自定义 Python 对象先转换。Controller、Client 和 Storage 进程应一起升级。若版本升级还要恢复旧 Checkpoint，先核对其中的非原生元数据；另外，不要依赖 Controller ZMQ 回复携带 `BatchMeta.extra_info`，该通道不返回它。[v0.2.0 兼容性说明](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图"><img width="760" height="396" src="../public/diagrams/tq-put-get-sequence.svg" alt="Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图" loading="lazy" /></button></div>
   <figcaption><div align="center">先取 Metadata，再取 Payload；写入同样区分索引状态与实际字段的传输</div></figcaption>
@@ -142,7 +142,7 @@ if meta.size:
 
 假设一次 GET 请求的 Global Index 顺序是 `[12, 7, 4, 9]`。使用两个 SimpleStorageUnit 且按 `global_index % 2` 路由：SU0 接收 `[12, 4]`，SU1 接收 `[7, 9]`。数据可能先后从不同 Unit 返回，但消费者预期的 Batch 顺序仍是 `[12, 7, 4, 9]`。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装"><img width="670" height="349" src="../public/diagrams/tq-storage-routing.svg" alt="Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装" loading="lazy" /></button></div>
   <figcaption><div align="center">示例使用两个 Unit，演示按索引路由和输出位置恢复；不是固定的物理集群拓扑</div></figcaption>
@@ -155,7 +155,7 @@ if meta.size:
 
 有了样本索引、字段就绪状态和按需读取机制，就可以让不同阶段的计算任务按自身进度推进，而不要求每次都由上游直接调用下游 RPC。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：从 Prompt 到 Rollout Reward Trainer 的 DataFlow"><img width="700" height="518" src="../public/diagrams/tq-figure-4.svg" alt="从 Prompt 到 Rollout Reward Trainer 的 DataFlow" loading="lazy" /></button></div>
   <figcaption><div align="center">字段就绪驱动任务消费，但 Iteration 边界仍由上层管理</div></figcaption>
@@ -164,7 +164,7 @@ if meta.size:
 
 回看[同一道题的四条回答](#一次-grpo-更新-同一道题的四条回答怎么走)：A 可以先打分，D 没补齐时整组不能训练。DataFlow 带来的重叠发生在各角色之间；它不改变下游对完整组和版本准入的要求。下面的时间线画的是这种重叠。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure" style="--asb-figure-width: 735px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：传统工作流与 TransferQueue 流式 DataLoader 的重叠"><img width="735" height="448" src="../public/images/figures/transferqueue-05.png" alt="传统工作流与 TransferQueue 流式 DataLoader 的重叠" loading="lazy" /></button></div>
   <figcaption><div align="center">按字段就绪推进不同阶段，提供流水线重叠机会。横轴与箭头为机制示意，图中的 End-to-End Benefit 不是本文设备上的实测值。来源：<a href="https://zhuanlan.zhihu.com/p/1933259599953232589">知乎 @小波基 · 算法编排</a>。</div></figcaption>
@@ -185,7 +185,7 @@ Response 长度不同会造成每个 DP Worker 的 Token 工作量不同。合�
 
 完成 Batch 选择之后，下一问题是<strong>真实 Tensor 存放在哪里、怎么跨节点交付</strong>。StorageManager 把上层请求与不同 Backend 分开，数据面并不是 Controller 内部的一个普通 Python List。
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：StorageManager 对多个 Backend 暴露统一数据操作"><img width="620" height="310" src="../public/diagrams/tq-figure-7.svg" alt="StorageManager 对多个 Backend 暴露统一数据操作" loading="lazy" /></button></div>
   <figcaption><div align="center">相同逻辑数据请求可以交由不同后端处理，但它们的内存与网络路径不同</div></figcaption>
@@ -241,7 +241,7 @@ backend:
 
 </details>
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：SimpleStorage 与 MooncakeStore 的存储和传输路径"><img width="740" height="470" src="../public/diagrams/tq-backend-paths.svg" alt="SimpleStorage 与 MooncakeStore 的存储和传输路径" loading="lazy" /></button></div>
   <figcaption><div align="center">基础 CPU 内存路径与可配置的分层 KV / TCP / RDMA 路径；实际拷贝与 Staging 由后端、字段和配置决定。</div></figcaption>
@@ -299,7 +299,7 @@ D 的分数或者样本 Tensor 没到，先查 TransferQueue。样本已经到�
 
 在上面的 GET 例子里，Trainer 已拿到 `[12, 7, 4, 9]` 的元数据。选出索引之后，剩下的延迟来自真实字段值送到消费端。即便都能走 RDMA，同一份 Tensor 是否先进入主机缓冲、最终是否还要复制到 GPU，也会改变这次 GET 的成本。分析这条路径，需要分别明确四个问题：<strong>源数据位于哪块内存、有没有中间 Buffer、网络使用哪种协议、最终 Tensor 在哪块设备上供训练消费。</strong>
 
-<div align="center" class="asb-figure-wrap">
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 690px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Tensor 从生产端到网络、接收端的可能内存路径"><img width="690" height="359" src="../public/diagrams/tq-memory-path.svg" alt="Tensor 从生产端到网络、接收端的可能内存路径" loading="lazy" /></button></div>
   <figcaption><div align="center">启用 RDMA 不等于全流程没有 CPU Staging、布局转换和额外拷贝</div></figcaption>
