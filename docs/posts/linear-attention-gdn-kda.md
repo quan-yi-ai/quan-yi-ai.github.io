@@ -191,8 +191,8 @@ $$
 图中采用两行两列状态展示一次完整更新。每行对应一个 Key 通道，每列对应一个 Value 通道；先按行衰减，再由当前 Key 与预测残差构造写回外积。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 570px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：门控、预测与 Delta 写回的数据依赖"><img width="960" height="520" src="../public/diagrams/linear-attention-gdn-kda/state-update.svg" alt="门控、预测与 Delta 写回的数据依赖" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 700px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：门控、预测与 Delta 写回的数据依赖"><img width="700" height="379" src="../public/diagrams/linear-attention-gdn-kda/state-update.svg" alt="门控、预测与 Delta 写回的数据依赖" loading="lazy" /></button></div>
   <figcaption><div align="center">门控、预测与 Delta 写回的数据依赖</div></figcaption>
 </figure>
 </div>

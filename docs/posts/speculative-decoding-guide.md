@@ -268,8 +268,8 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 先确认结果语义，再比较性能。对贪心，逐 token 对照目标模型的输出。对随机采样，检查验证实际使用的目标分布与草稿分布，并对照普通解码的输出分布。一旦拒绝某个候选，它及依赖它的后续位置不再属于已确认序列。目标模型和具有独立 KV 的草稿器都不能继续读取受影响的候选状态；实现可以回退逻辑长度或把对应槽位标为可复用，不一定要立即清零。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 600px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：拒绝 B 后哪些 KV 可以继续使用"><img width="640" height="237" src="../public/diagrams/speculative-kv-after-rejection.svg" alt="候选 B 被拒绝后，匹配的前缀 P、A 保留；B 和依赖 B 的 C 不再使用，校正 token B′ 需要自己的 KV。" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 480px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：拒绝 B 后哪些 KV 可以继续使用"><img width="480" height="178" src="../public/diagrams/speculative-kv-after-rejection.svg" alt="候选 B 被拒绝后，匹配的前缀 P、A 保留；B 和依赖 B 的 C 不再使用，校正 token B′ 需要自己的 KV。" loading="lazy" /></button></div>
   <figcaption><div align="center">沿用开头的 A、B、C。输出已经可以提交校正 token B′，但这不表示 B′ 的 KV 已算好；需要处理它时，不能把旧分支的 KV 当成 B′ 的。</div></figcaption>
 </figure>
 </div>

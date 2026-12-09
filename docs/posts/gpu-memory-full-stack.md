@@ -31,8 +31,8 @@ RL 共卡里有个更难的问题：**Rollout 刚做完，Actor 要用同一批 
 ## 一、四层各管什么
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 680px">
-  <button class="asb-zoom-trigger" type="button" aria-label="放大：显存管理的四层职责"><img width="680" height="430" src="../public/images/gpu-memory-full-stack/overall-stack.svg" alt="显存管理的四层职责" loading="lazy" /></button>
+<figure class="asb-figure" style="--asb-figure-width: 530px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：显存管理的四层职责"><img width="530" height="335" src="../public/images/gpu-memory-full-stack/overall-stack.svg" alt="显存管理的四层职责" loading="lazy" /></button>
   <figcaption><div align="center">图 1：PyTorch 分配器回答空闲块怎样复用，CUDA VMM 回答虚拟地址怎样映射物理显存。推理引擎决定释放哪些缓冲，RL 框架决定何时交接。</div></figcaption>
 </figure>
 </div>
@@ -57,8 +57,8 @@ y = x.view(-1)
 `x` 与 `y` 是不同的 Tensor 对象，却共享 Storage。`torch.empty` 需要分配存储，只是不初始化数值；`del x` 后，`y` 仍可能让底层存储继续存活。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 650px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor Storage 虚拟地址和物理显存的对应关系"><img width="650" height="360" src="../public/diagrams/gpu-tensor-storage.svg" alt="Tensor 元数据、共享 Storage、虚拟地址和物理显存的关系" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 540px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Tensor Storage 虚拟地址和物理显存的对应关系"><img width="540" height="299" src="../public/diagrams/gpu-tensor-storage.svg" alt="Tensor 元数据、共享 Storage、虚拟地址和物理显存的关系" loading="lazy" /></button></div>
   <figcaption><div align="center">图 2：x 和 y 是两个 Tensor，但可以共享一份 Storage。删除 x 后，只要 y 还在，这份 Storage 就不能释放。</div></figcaption>
 </figure>
 </div>

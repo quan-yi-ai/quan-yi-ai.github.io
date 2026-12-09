@@ -230,8 +230,8 @@ Dispatch 接收激活和路由信息，把 token 数据及元数据交给专家�
 输入是 Query、KV 缓存、已选出的稀疏索引以及 RoPE 表。参考实现先准备 Query，再按索引读取对应的 KV 计算稀疏 Attention，最后处理输出。第一次 RoPE 作用于 **Query 的旋转通道**。第二次作用于 **Attention 输出的旋转通道**，使用同一 Query 位置对应的旋转表做共轭旋转。输出随后转换为 FP8 并附带分组 scale。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 650px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：FlashMLA 的两次 RoPE 与 FP8 输出"><img width="650" height="430" src="../public/diagrams/deepseek-flashmla-fused-flow.svg" alt="Query 预处理后与 KV 和稀疏索引一起进入注意力，结果做共轭 RoPE 后分组转为 FP8" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 535px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：FlashMLA 的两次 RoPE 与 FP8 输出"><img width="535" height="354" src="../public/diagrams/deepseek-flashmla-fused-flow.svg" alt="Query 预处理后与 KV 和稀疏索引一起进入注意力，结果做共轭 RoPE 后分组转为 FP8" loading="lazy" /></button></div>
   <figcaption><div align="center">第一次 RoPE 作用于 Query，第二次共轭 RoPE 作用于注意力输出；最终写回 FP8 数据与分组 scale。</div></figcaption>
 </figure>
 </div>
