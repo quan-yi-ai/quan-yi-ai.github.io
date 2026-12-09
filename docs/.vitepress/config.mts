@@ -10,14 +10,28 @@ export default defineConfig({
     config(md) {
       // GitHub resolves article links from docs/posts. VitePress serves public files at the site root.
       md.core.ruler.after('inline', 'article_repository_paths', state => {
+        const isShortHeader = (label: string) => {
+          const plain = label.trim()
+          return Array.from(plain).length > 0 && Array.from(plain).length <= 8
+        }
         const rewriteHtml = (html: string) => html
           .replace(/(\b(?:src|srcset)=")\.\.\/public\/((?:diagrams|images)\/[^"]+)"/g, '$1/$2"')
           .replace(/(\bhref=")\.\/([a-z0-9-]+)\.md(?=["#])/g, (_, attr, name) =>
             attr + (name === 'index' ? '/posts/' : '/posts/' + name))
           .replace(/(<div class="asb-story-breadcrumb"><a href="\/posts\/")/g, '$1 target="_self"')
+          .replace(/<th(\s[^>]*)?>([^<>]+)<\/th>/g, (whole, attrs = '', label) =>
+            isShortHeader(label) && !/\bclass=/.test(attrs)
+              ? '<th' + attrs + ' class="asb-short-th">' + label + '</th>'
+              : whole)
         const isMetricsLink = (href: string | null) =>
           href === './llm-performance-metrics.md' || href === '/posts/llm-performance-metrics'
-        for (const token of state.tokens) {
+        for (const [i, token] of state.tokens.entries()) {
+          if (token.type === 'th_open') {
+            const label = state.tokens[i + 1]?.children
+              ?.filter(child => child.type === 'text' || child.type === 'code_inline')
+              .map(child => child.content).join('') ?? ''
+            if (isShortHeader(label)) token.attrJoin('class', 'asb-short-th')
+          }
           if (token.type === 'html_block') token.content = rewriteHtml(token.content)
           for (const child of token.children ?? []) {
             if (child.type === 'html_inline') child.content = rewriteHtml(child.content)
