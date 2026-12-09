@@ -22,13 +22,13 @@ tags: [training, agentic]
 搜索开始前，ComponentPlacement 先决定 Actor 和 Rollout 分别在哪组 GPU 上跑，WorkerGroup 再把进程拉起来。运行起来后，Runner 推进训练循环，轨迹则经 Channel 交给训练侧。要查某个阶段为什么一直没跑，先分清是进程没有启动、这一批没就绪，还是样本没有交过去。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 RLinf 整体架构"><img width="760" height="475" src="../public/diagrams/rlinf-architecture.svg" alt="从 YAML、Runner、WorkerGroup、Channel 到模型计算后端的架构示意" /></button></div>
-  <figcaption><div align="center">配置定义资源和任务，Runner 组织执行阶段，WorkerGroup 与 Channel 承载分布式计算及数据路径。</div></figcaption>
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 490px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：RLinf 论文中的 WorkFlow、WorkerGroup、控制器、调度器和数据面"><img width="980" height="1024" src="../public/images/figures/paper-originals/rlinf-fig4.png" alt="RLinf 论文中的 WorkFlow、WorkerGroup、控制器、调度器和数据面" loading="lazy" /></button></div>
+  <figcaption><div align="center">上半图是逻辑工作流与 WorkerGroup；下半图区分把 Worker 放在哪些设备上（空间调度）和何时执行（时间调度）。 图源：<a href="https://arxiv.org/html/2509.15965v2#S3.F4">RLinf 论文图 4</a>。</div></figcaption>
 </figure>
 </div>
 
-下表可以拿来反查：遇到资源放置、轨迹交接或权重切换的问题，先定位到对应哪一层。
+论文图展示的是调度设计。实际读代码时，可以用下表定位资源放置、轨迹交接和权重切换分别落在哪一层。
 
 <table align="center">
 <thead>

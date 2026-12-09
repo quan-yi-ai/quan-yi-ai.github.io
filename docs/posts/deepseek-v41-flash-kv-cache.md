@@ -67,6 +67,13 @@ Decoder 的局部滑窗（SWA）有另外一条依赖。每层局部 KV 仍来�
 
 这张表能解释两类节省：多层共用主 KV 时少存缓存，共用 Top-K 索引时少跑索引器。Reindex 保留第一项节省，也允许不同层对同一组 KV 选择不同位置。三种模式的注意力 Query 和本地 SWA KV 仍由各层计算。
 
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek CSA2 三种模式：Full、Reindex、Reuse"><img width="1832" height="620" src="../public/images/figures/paper-originals/dsk-fig4.png" alt="DeepSeek CSA2 三种模式：Full、Reindex、Reuse" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 2：绿色是本层生成的项，黄色是复用的主 KV 和索引器 K，红色是复用的 Top-K 索引。 图源：<a href="https://arxiv.org/html/2609.19969v1#S2.F4">DeepSeek-V4.1-Flash 技术报告图 4</a>。</div></figcaption>
+</figure>
+</div>
+
 Decoder 另有一层候选裁剪。第一个 Full 层对可见条目打分，还用块内最大分数挑出候选块。报告的配置是最多 2,048 个块、每块 8 个位置，即候选池最多 16,384 个位置。后续 Reindex 层只在这个候选池里重新打分，再选出供注意力读取的最多 512 个主 KV 条目。<strong>16,384 是候选数上限，不是 Attention 最终读取的条目数。</strong>在候选池大小固定时，后续索引层每个 Query 的打分量有上界，首个 Full 层仍会遍历全体可见候选。[技术报告，第 2.3 节及图 4、图 5](https://arxiv.org/html/2609.19969v1#S2.SS3)
 
 ## 3. SWA Bounded Replay 用短窗口换长期存储

@@ -188,6 +188,34 @@
       "bytes": 36438,
       "width": 1534,
       "height": 234
+    },
+    {
+      "path": "/images/figures/paper-originals/dp-fig2.png",
+      "sha256": "52fcb6f54a1c2c12c7d911726a65063c04f7182f5b5daddd5ef4242700dc8e4f",
+      "bytes": 339631,
+      "width": 1776,
+      "height": 523
+    },
+    {
+      "path": "/images/figures/paper-originals/dsk-fig4.png",
+      "sha256": "bd0c4fb00f61ad7270460b647cebb937c31776621784ff02c4cdf0cacb6e02d6",
+      "bytes": 81847,
+      "width": 1832,
+      "height": 620
+    },
+    {
+      "path": "/images/figures/paper-originals/rlinf-fig4.png",
+      "sha256": "aa91f52bb62f2ce9c6e8deb48789179cc19becb52cfc2ea49a045789e2a80a38",
+      "bytes": 109269,
+      "width": 980,
+      "height": 1024
+    },
+    {
+      "path": "/images/figures/paper-originals/norm-fig1.png",
+      "sha256": "90d7bcaf298894d9685af48a50fb3494fbdf0793ece3c0f081d4e492ea4c54de",
+      "bytes": 54924,
+      "width": 828,
+      "height": 772
     }
   ]
 }

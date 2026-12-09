@@ -28,6 +28,13 @@ lastUpdated: false
 
 还是把杯子放到托盘上。假设控制一步需要 7 个数，预测未来 8 步，就要生成一块 `8 × 7` 的动作序列。这是示意尺寸，不是论文的固定配置。
 
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 780px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Diffusion Policy 的观测输入、动作序列及两种去噪网络"><img width="1776" height="523" src="../public/images/figures/paper-originals/dp-fig2.png" alt="Diffusion Policy 的观测输入、动作序列及两种去噪网络" loading="lazy" /></button></div>
+  <figcaption><div align="center">先看左侧：机器人用最近的观测生成一段动作，再随新观测更新计划。右侧是两种去噪网络，分别用 CNN 和 Transformer。 图源：<a href="https://arxiv.org/html/2303.04137v5#S1.F2">Diffusion Policy 论文图 2</a>。</div></figcaption>
+</figure>
+</div>
+
 **训练**：从示范取出当时的画面、机器人状态和接下来的真实动作。给整块动作加上已知噪声，让网络根据观测、带噪动作和噪声等级，预测加进去的噪声；预测不准就更新网络权重。
 
 **生成**：没有示范动作可看。从随机噪声块开始，网络反复预测噪声，采样器每次更新整块候选动作。去噪迭代不是机器人执行动作。

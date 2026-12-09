@@ -33,9 +33,9 @@ $$
 - **Post-Norm**：先计算 $F(x)$ 并加回 $x$，再归一化整个输出，因此直通的 $x$ 也经过归一化。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大 Pre-Norm 与 Post-Norm 残差路径对比图"><img width="660" height="390" src="../public/diagrams/transformer-pre-post-norm.svg" alt="Pre-Norm 的 Norm 只在计算分支，Post-Norm 的 Norm 在计算分支与残差汇合之后" loading="lazy" /></button></div>
-  <figcaption><div align="center">绿色是绕过 Attention 或 FFN 的残差支路。Pre-Norm 中它绕过 Norm；Post-Norm 中它在汇合后仍要经过 Norm。</div></figcaption>
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 440px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Post-Norm 与 Pre-Norm 的完整 Transformer 层对照图"><img width="828" height="772" src="../public/images/figures/paper-originals/norm-fig1.png" alt="Post-Norm 与 Pre-Norm 的完整 Transformer 层对照图" loading="lazy" /></button></div>
+  <figcaption><div align="center">左图是 Post-Norm：每次残差相加后做 LayerNorm。右图是 Pre-Norm：LayerNorm 只在进入 Attention 或 FFN 的分支上。 图源：<a href="https://proceedings.mlr.press/v119/xiong20b.html">Xiong 等人的论文图 1</a>。</div></figcaption>
 </figure>
 </div>
 
