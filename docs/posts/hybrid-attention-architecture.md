@@ -62,6 +62,13 @@ tags: [model-architecture, inference]
 
 GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留随上下文增长的 KV。三个模型的区别同时落在全局层上：GLM 选出一部分历史位置，Kimi K3 的 Gated MLA 可覆盖全部可见位置，Qwen 先选 micro-block 再展开。DeepSeek-V4 走另一条路线：在 CSA 和 HCA 层都保留沿序列增长的压缩历史，用两种倍率和读取策略承担不同任务。它的局部窗口保留近期细节。
 
+<div id="kimi-k3-paper-architecture" class="asb-figure-wrap" align="center">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Kimi K3 论文原图：每个块含三层 KDA 和一层 Gated MLA"><img width="1619" height="1340" src="../public/images/figures/kimi-k3-paper-fig2.png" alt="Kimi K3 论文原图：每个块含三层 KDA 和一层 Gated MLA" loading="lazy" /></button></div>
+  <figcaption><div align="center">看右侧虚线框里的 3× 和 1×：每组先过三层 KDA，再过一层能看完整可见历史的 Gated MLA。这是模型在层与层之间混用两类注意力。 图源：<a href="https://arxiv.org/html/2607.24653v2#S2.F2">Kimi K3 技术报告图 2</a>。</div></figcaption>
+</figure>
+</div>
+
 单请求的注意力缓存可粗略理解为**循环层固定状态之和 + 全局层保留的条目数乘以每条字节数 + 局部窗口与索引器缓存**。由此可以看出，交错比例相同，整体显存也可能因为 latent 宽度、精度、索引缓存和每层状态尺寸而不同。
 
 ## 3. 先问压缩了什么，再比较 IndexPool、QSA 与 CSA
@@ -73,11 +80,18 @@ GLM、Kimi 和 Qwen 用较多循环层处理序列，只在部分层保留随上
 </figure>
 </div>
 
-**GLM-5.3-Flash 的 IndexPool** 对每四个索引 key 做学习型加权池化，把完整块变成一份打分代表。选出块后，再展开其 token 位置，计算注意力时读取这些位置的主 KV。配置的 2,048 个 token 预算，对应 512 个完整池的预算，尾部处理另有配置。这里降低的是索引候选的数量。入选块内的多个位置仍可分别读取。[智谱技术博客](https://z.ai/blog/glm-5.3-flash?trk=article-ssr-frontend-pulse_little-text-block) · [GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json) · [IndexPool 位置展开说明](https://naatyu.github.io/atlas/training/frontier-recipes/)
+**GLM-5.3-Flash 的 IndexPool** 对每四个索引 key 做学习型加权池化，把完整块变成一份打分代表。选出块后，再展开其 token 位置，计算注意力时读取这些位置的主 KV。配置的 2,048 个 token 预算，对应 512 个完整池的预算，尾部处理另有配置。这里降低的是索引候选的数量。入选块内的多个位置仍可分别读取。[智谱技术博客](https://z.ai/blog/glm-5.3-flash) · [GLM 配置](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json)
 
 **Qwen3.8-Flash-Next 的 QSA** 也在 micro-block 粒度筛选。公开的 SGLang 路径先用 FP32 对组内索引 key 求均值，再做块级 Top-K，最后把逻辑块编号展开为 token 编号。平均池化作用于已经投影的索引 key，索引器的其他投影仍可学习。[Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [SGLang QSA 池化和索引展开](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/attention/qsa/kernel.py)
 
 **DeepSeek-V4 的 CSA** 在写缓存时就压缩主 KV，再给压缩条目打分。注意力计算拿到的 ID 指向压缩 KV，远端块里的原始位置不会随该 ID 展开。CSA 的压缩器可使用有重叠的来源窗口，四倍是条目数的比例。**HCA** 则用更高倍率的无重叠压缩，并让 Query 读全部可见压缩条目。两者都额外读取近期滑窗分支。[DeepSeek-V4 §2.3](https://arxiv.org/html/2606.19348v1#S2.SS3)
+
+<div id="deepseek-v4-paper-csa" class="asb-figure-wrap" align="center">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V4 论文原图：CSA 压缩主 KV 后筛选，再与未压缩的近端 KV 一起读取"><img width="2455" height="1205" src="../public/images/figures/deepseek-v4-paper-fig3-csa.svg" alt="DeepSeek-V4 论文原图：CSA 压缩主 KV 后筛选，再与未压缩的近端 KV 一起读取" loading="lazy" /></button></div>
+  <figcaption><div align="center">沿主 KV 那条线看：先压缩，再从压缩条目里选 Top-K；入选条目不展开。近期 KV 走单独的滑窗支路。 图源：<a href="https://arxiv.org/html/2606.19348v1#S2.F3">DeepSeek-V4 技术报告图 3</a>。</div></figcaption>
+</figure>
+</div>
 
 沿用 8,192-token 的算例：只为比较读取对象，假设索引每四个位置分一块、三种机制都选 512 项，不代指各模型的实际配置。IndexPool 或 QSA 的 512 个块 ID 要展开，最多读 2,048 个位置的主 KV；CSA 的 512 个 ID 直接指向 512 个压缩 KV 条目，另算局部窗口。做实际测试时，分别量「索引给多少候选打分」和「Attention 读了多少 KV 字节」，才能判断开销在哪一步。
 

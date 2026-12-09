@@ -223,6 +223,20 @@
       "bytes": 222832,
       "width": 1280,
       "height": 960
+    },
+    {
+      "path": "/images/figures/kimi-k3-paper-fig2.png",
+      "sha256": "c187a62a68f795ff7a5cf172da635e7098c0ffcc47a0a3b4404576633c4ef607",
+      "bytes": 149946,
+      "width": 1619,
+      "height": 1340
+    },
+    {
+      "path": "/images/figures/deepseek-v4-paper-fig3-csa.svg",
+      "sha256": "f1e15acea2eb697b66325168b08537d44f25302ab51241b9eda3d7dec43487ce",
+      "bytes": 221850,
+      "width": 2455,
+      "height": 1205
     }
   ]
 }
