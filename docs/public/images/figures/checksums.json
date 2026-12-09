@@ -216,6 +216,13 @@
       "bytes": 54924,
       "width": 828,
       "height": 772
+    },
+    {
+      "path": "/images/figures/glm-5-4-official-architecture.png",
+      "sha256": "3553f1fd0b7733023052b8bbbb633d076b7bcdce85ceb0fdcdf9b0b708323ff9",
+      "bytes": 222832,
+      "width": 1280,
+      "height": 960
     }
   ]
 }
