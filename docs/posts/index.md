@@ -15,13 +15,13 @@
 - <strong>[Pre-Norm 与 Post-Norm：归一化放在哪里，为什么影响 Transformer 训练？](./transformer-pre-post-norm.md)</strong> — 沿同一个残差子层解释两种归一化位置，以及它们如何影响梯度和 warmup。
 - <strong>[注意力机制：从多头注意力到线性、稀疏与混合架构](./attention-mechanisms-guide.md)</strong> — 从头共享、稀疏读取和固定状态理解不同注意力设计。
 - <strong>[线性注意力的原理与优化思路：以 GDN 和 KDA 为例](./linear-attention-gdn-kda.md)</strong> — 从固定大小的状态矩阵到门控、分块推导与算子优化。
-- <strong>[从 GLM-5.4 看 Loop Transformer](./loop-transformer.md)</strong> — 讨论循环层如何影响参数共享、推理缓存、训练和后训练。
+- <strong>[从 GLM-5.4 看 Loop Transformer：模型架构与训练推理系统的变化](./loop-transformer.md)</strong> — 讨论循环层如何影响参数共享、推理缓存、训练和后训练。
 - <strong>[混合注意力架构：GLM、Kimi、DeepSeek 和 Qwen 怎样保留长上下文](./hybrid-attention-architecture.md)</strong> — 对比线性、稀疏与全量注意力的层间组合。
 
 ## RL 后训练与数据系统
 
 - <strong>[Online／Offline 与 On-policy／Off-policy](./online-offline-on-policy-off-policy.md)</strong> — 用同一道数学题和 v10、v12 两版策略，分清数据何时采、由谁采，以及异步后训练为什么允许策略滞后。
-- <strong>[Async Rollout：DeepSeek V4.1 Flash 如何处理长尾轨迹？](./deepseek-v41-flash-async-rollout.md)</strong> — 用分组采样示例拆解任务补位、跨轮次续跑与权重切换。
+- <strong>[Async Rollout：DeepSeek-V4.1-Flash 如何处理长尾轨迹？](./deepseek-v41-flash-async-rollout.md)</strong> — 用分组采样示例拆解任务补位、跨轮次续跑与权重切换。
 - <strong>[Forward KL 和 Reverse KL：从一枚硬币到 VAE 与策略优化](./forward-reverse-kl.md)</strong> — 用同一套记号分清 VAE 和策略优化里的 KL 比较方向。
 - <strong>[RLinf：从 Runner、WorkerGroup 到 Agentic RL 执行链路](./rlinf-architecture.md)</strong> — 分布式调度、Channel、Hybrid Engine 与权重同步。
 - <strong>[Agentic RL Infrastructure：从单轮 Rollout 到多轮环境交互](./agentic-rl-infrastructure.md)</strong> — 工具调用、轨迹长尾、异步采样和 Staleness。
@@ -36,8 +36,8 @@
 - <strong>[自回归模型与 DiT 的推理机制](./ar-dit-omni-inference.md)</strong> — 对照生成、掩码、瓶颈与并行，再看 Qwen3-Omni 的流式语音优化。
 - <strong>[从 Prefill、Decode 到 KV Cache：vLLM 和 SGLang 怎么复用前缀？](./prefill-decode-kv-cache.md)</strong> — 从 PD 分离和延迟指标，到块表、前缀哈希与 Radix Tree。
 - <strong>[EPLB：MoE 推理怎样把热门专家的负载摊到多张卡？](./eplb-expert-parallel-load-balancing.md)</strong> — 从两卡算例看专家复制，再对照 vLLM 和 SGLang 的初始化、前向和重平衡。
-- <strong>[DeepSeek V4.1 Flash 把 KV Cache 压到了哪里？](./deepseek-v41-flash-kv-cache.md)</strong> — 拆解 CED、CSA2 与滑窗状态恢复各自解决的问题。
-- <strong>[为什么 temperature=0 仍可能生成不同结果？](./temperature-greedy-decoding.md)</strong> — 从批处理形状、浮点归约和 argmax 解释线上差异。
+- <strong>[DeepSeek-V4.1-Flash 把 KV Cache 压到了哪里？](./deepseek-v41-flash-kv-cache.md)</strong> — 拆解 CED、CSA2 与滑窗状态恢复各自解决的问题。
+- <strong>[完全一样的输入，为什么 temperature=0 仍可能生成不同结果？](./temperature-greedy-decoding.md)</strong> — 从批处理形状、浮点归约和 argmax 解释线上差异。
 - <strong>[SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache](./sglang-startup-log-analysis.md)</strong> — 基于一次真实单卡启动记录，拆解权重、KV Pool、Graph 与离线加载排障。
 - <strong>[投机解码如何加速 LLM 生成？](./speculative-decoding-guide.md)</strong> — 从 Draft / Verify 和采样一致性，到草稿 KV 分组、自适应验证与性能实测。
 - <strong>[多模态文生图性能基准：如何测量 AR、DiT 与 VAE？](./multimodal-generation-benchmark.md)</strong> — 分阶段 Profiler、负载 Sweep、端到端延迟与可复现 A/B 测试。
@@ -51,7 +51,7 @@
 
 - <strong>[MoE 并行：TP、EP、DP+EP 与 DeepEP](./moe-tp-ep-deepep.md)</strong> — 从共享专家和权重放置，到 dispatch、combine 与缓冲布局。
 - <strong>[NCCL 集合通信与算法选择](./nccl-allreduce-communication.md)</strong> — 分清通信算法、协议、互连和单边操作。
-- <strong>[DeepSeek 算子库更新：DeepGEMM、FlashMLA 与 DeepEP](./deepseek-operator-library-updates.md)</strong> — 按组件拆解算子、通信与运行边界。
+- <strong>[DeepSeek 算子库更新总览：DeepGEMM、FlashMLA 与 DeepEP](./deepseek-operator-library-updates.md)</strong> — 按组件拆解算子、通信与运行边界。
 - <strong>[Online Softmax 与分组量化的分块累积原理](./online-softmax-group-quantization.md)</strong> — 用分块示意图和手算解释这两种方法怎样减少等待。
 - <strong>[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)</strong> — PyTorch 分配器、TMS、SGLang/vLLM 与 slime/verl 的显存管理调用链。
 - <strong>[RL 训练状态卸载：从 TMS 到 Selective CPU Offload](./gpu-memory-vmm-tms-offload.md)</strong> — Megatron Flat Buffer、优化器状态、CPU View 与恢复正确性。
@@ -60,7 +60,7 @@
 
 ## 编译与分布式执行
 
-- <strong>[图解 PyTorch 编译器：从 Dynamo 到 Inductor 与 Triton](./pytorch-compiler-illustrated.md)</strong> — FX Graph、Guard、AOTAutograd、融合与 CUDA Graph。
+- <strong>[PyTorch 编译器：torch.compile 做了什么](./pytorch-compiler-illustrated.md)</strong> — FX Graph、Guard、AOTAutograd、融合与 CUDA Graph。
 - <strong>[Ray 分布式执行：任务调度、对象管理与 vLLM 推理](./ray-distributed-framework.md)</strong> — Task、Actor、ObjectRef、Raylet、GCS 与 vLLM。
 
 ## 语言基础
