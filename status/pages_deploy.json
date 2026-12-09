@@ -77,8 +77,8 @@
       },
       "pytorch-compiler-illustrated": {
         "status": 200,
-        "article_header": true,
-        "figures": 7
+        "article_header": false,
+        "figures": 6
       },
       "speculative-decoding-guide": {
         "status": 200,
@@ -101,10 +101,10 @@
         "figures": 2
       }
     },
-    "migrated_articles_all_ok": true
+    "migrated_articles_all_ok": false
   },
-  "run_id": "48113778881",
-  "source_sha": "89703c8524c26b1c3342d023abf32a0e1ffb6c59",
+  "run_id": "48207850100",
+  "source_sha": "fc70c211f62c8a6354200349d608a5cd8563671b",
   "build": "success",
   "deploy": "success",
   "result": "success"
