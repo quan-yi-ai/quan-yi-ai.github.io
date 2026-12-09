@@ -22,7 +22,7 @@ tags: []
 
 ## 一、并发与并行首先是两种不同的概念
 
-<strong>并发（Concurrency）</strong> 关注多个任务在一段时间内交替推进；<strong>并行（Parallelism）</strong> 关注多个计算在同一时刻真正运行。一个事件循环可以在单线程中并发处理多个网络请求，但并不会因此让一段纯 Python CPU 密集型循环占用多个 CPU Core。
+<strong>并发（Concurrency）</strong> 关注多个任务在重叠的时间里取得进展，可以交替执行，也可以同时执行；<strong>并行（Parallelism）</strong> 关注多个计算在同一时刻真正运行。一个事件循环可以在单线程中并发处理多个网络请求，但并不会因此让一段纯 Python CPU 密集型循环占用多个 CPU Core。
 
 <table align="center">
 <thead>
@@ -127,7 +127,7 @@ asyncio.run(main())
 
 ### gather、wait_for 与取消语义
 
-继续用前面的并发 HTTP 请求。两条都成功时，只需要把结果收齐；如果 A 超时而 B 还在下载，就要先决定 B 是继续拿结果、还是和 A 一起收尾。下面这些 API 的主要差别，就在于等待与取消分别作用到哪一层。
+继续用前面模拟 HTTP 请求的例子。两条都成功时，只需要把结果收齐；如果 A 超时而 B 还在下载，就要先决定 B 是继续拿结果、还是和 A 一起收尾。下面这些 API 的主要差别，就在于等待与取消分别作用到哪一层。
 
 - **`asyncio.gather()`**：并发等待多个可等待对象，并组织它们的结果。默认的 `return_exceptions=False` 会将首个异常传给等待者，但不会因此自动取消其他子任务；取消 `gather` 本身则会向尚未完成的子任务传播取消。
 - **`asyncio.wait_for(awaitable, timeout)`**：达到超时时间通常会请求取消目标任务并抛出 `TimeoutError`；实际结束可能还涉及任务的取消清理时间。
@@ -267,7 +267,7 @@ if __name__ == "__main__":
 
 1. <strong>首先明确瓶颈。</strong> 是 CPU 运算、网络/磁盘等待，还是 GPU / 数据库 / 远端服务的吞吐限制？
 2. <strong>识别阻塞的位置。</strong> 异步函数内部是否使用同步 I/O 或长时间执行的 Python CPU 循环？
-3. <strong>确定状态共享需求。</strong> Task 在同一个事件循环中共享线程上下文，线程共享进程地址空间，多进程则需要明确 IPC/共享内存边界。
+3. <strong>确定状态共享需求。</strong> Task 可以运行在同一个线程、访问同一对象，但默认各自复制创建时的 `contextvars` 上下文。线程共享进程地址空间，多进程则需要明确 IPC 或共享内存边界。
 4. <strong>落实取消和异常处理。</strong> 长时间运行的服务应明确超时、资源释放和任务归属，而不是让“后台 Task”无限存活。
 5. <strong>最后才进行性能测量。</strong> 比较端到端吞吐和尾延迟，不能只看一个协程或一次进程启动耗时。
 

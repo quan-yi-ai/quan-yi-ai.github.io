@@ -167,7 +167,7 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 
 ## 六、Ascend NPU 平台需要单独验证的边界
 
-把第一段 Chunk 送进 Code2Wav 时，哪些工作值得捕获成图？公开 Recipe 中，Stage 2 只捕获运算确定的 CFM DiT 估计器，并按输入形状缓存计算图；声码器里的随机相位生成和请求状态管理仍走 eager。看 trace 时，先确认慢的是图内的重复计算、图外的工作，还是等待上游交付，不能把它们都归成「NPUGraph 没生效」。
+把第一段 Chunk 送进 Code2Wav 时，哪些工作值得捕获成图？以 vLLM-Omni 的 [Code2Wav 图执行实现](https://docs.vllm.ai/projects/vllm-omni/en/latest/api/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/)为例，CFM DiT 估计器可按输入形状复用计算图。图能不能复用，不等于整条声码器链路都被捕获；随机相位生成和请求状态管理在这个例子中仍走 eager。看 trace 时，先确认慢的是图内的重复计算、图外的工作，还是等待上游交付，不能把它们都归成「NPUGraph 没生效」。
 
 换到 Ascend 部署，拿同一类 Chunk 验证 Capture / Replay 所需的地址和形状是否稳定；再换一个真实会遇到的 Chunk 长度，确认不匹配时能正确回退。跨 Stage 的同步、设备拷贝和后端算子要分别核对，不能把 CUDA 上的测量直接当成 NPU 的结论。
 
