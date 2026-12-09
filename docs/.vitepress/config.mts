@@ -5,6 +5,12 @@ export default defineConfig({
   title: 'Quan’s Blog',
   description: '大模型训练与推理、GPU 算子和分布式系统。',
   cleanUrls: true,
+  transformPageData(page) {
+    if (page.relativePath.startsWith('posts/') && page.frontmatter.pageClass === 'asb-reading') {
+      page.frontmatter.prev = false
+      page.frontmatter.next = false
+    }
+  },
   markdown: {
     math: true,
     config(md) {

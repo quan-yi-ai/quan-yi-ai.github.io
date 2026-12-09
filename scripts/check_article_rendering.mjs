@@ -18,6 +18,12 @@ for (const name of fs.readdirSync('docs/posts').filter(n => n.endsWith('.md'))) 
       !/<div class="asb-story-breadcrumb"><a href="\/posts\/" target="_self"/.test(html)) {
     failures.push(name + ': return-to-list must use a same-tab document navigation')
   }
+  if (/^pageClass: asb-reading$/m.test(source)) {
+    if (/class="pager-link (?:prev|next)"/.test(html)) failures.push(name + ': article footer contains a pager')
+    if (!/<nav[^>]+class="asb-article-footer"[^>]*>\s*<a[^>]+href="\/"[^>]*>返回博客首页<\/a>/.test(html)) {
+      failures.push(name + ': article footer must link back to the blog home')
+    }
+  }
   const unsupportedFence = source.match(/^ {0,3}`{3,}[ \t]*(mermaid|math|latex|tex)[ \t]*$/mi)
   if (unsupportedFence) failures.push(name + ': unrendered diagram or formula code fence (' + unsupportedFence[1] + ')')
   const prose = source.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]+`/g, '')

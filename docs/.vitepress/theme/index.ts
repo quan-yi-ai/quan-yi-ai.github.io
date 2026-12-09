@@ -3,11 +3,15 @@ import { h } from 'vue'
 import ArticleTags from './ArticleTags.vue'
 import ReadingTopics from './ReadingTopics.vue'
 import ReadingOutlineToggle from './ReadingOutlineToggle.vue'
+import ArticleHomeLink from './ArticleHomeLink.vue'
 import './custom.css'
 
 export default {
   extends: DefaultTheme,
-  Layout: () => h(DefaultTheme.Layout, null, { 'doc-before': () => [h(ReadingTopics), h(ReadingOutlineToggle), h(ArticleTags)] }),
+  Layout: () => h(DefaultTheme.Layout, null, {
+    'doc-before': () => [h(ReadingTopics), h(ReadingOutlineToggle), h(ArticleTags)],
+    'doc-after': () => h(ArticleHomeLink)
+  }),
   enhanceApp() {
     if (typeof window === 'undefined') return
 
