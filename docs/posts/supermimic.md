@@ -50,7 +50,7 @@ SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
 <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：单步推演速度与达到目标回报所需推演步数的两组对照"><img width="720" height="192" src="../public/diagrams/supermimic/original-training-efficiency.png" alt="单步推演速度与达到目标回报所需推演步数的两组对照" loading="lazy" /></button></div>
-<figcaption><strong>图 2｜训练时间省在两处。</strong> 一组对照比较单步推演速度，另一组比较达到目标回报需要的推演步数；两者不能相乘当作端到端提速。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
+<figcaption><strong>图 2｜训练时间省在两处。</strong> 读图时先分清两种横轴：一边看推演有多快，另一边看需要推演多少步。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
 </figure>
 </div>
 

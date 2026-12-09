@@ -19,7 +19,7 @@ lastUpdated: false
 
 ## 1. Transformer Block 里，MoE 替换的是 FFN
 
-以 DeepSeek-V3 的 MoE 层为例，MLA 负责注意力，后面的 FFN 用 MoE。输入到 FFN 的同一个 token 走两条支路：
+以 DeepSeek-V3 为例，注意力输出进入前馈网络（FFN），这里的 FFN 由混合专家（MoE）实现。同一个 token 走两条支路：
 
 - **路由专家**：Router 算出各专家的分数，从路由专家中选 Top-K，再给选中的专家输出配上组合权重。选谁和输出乘多大是两件事；在 DeepSeek-V3，负载均衡 bias 用于选择，组合权重来自不加该 bias 的原始亲和分数，再归一化。
 - **共享专家**：每个 token 都经过，不参加路由专家的 Top-K 竞争。共享专家的输出加到路由专家的加权输出上，随后接回残差。
@@ -58,7 +58,7 @@ EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价
 
 ### 两台节点，每台两张卡：Attention DP4 + MoE EP4
 
-四张卡在 Attention 阶段各自处理一批请求，持有同一套 Attention 权重；在 MoE 阶段复用这四张卡，但每卡只放两个完整路由专家。这就是 **Attention DP + MoE EP**，[NVIDIA TensorRT-LLM 指南](https://nvidia.github.io/TensorRT-LLM/latest/developer-guide/moe-perf-guide.html)记作 DEP。这里的 DP4 和 EP4 描述同一批 GPU 在两个阶段的分工，**不是 DP4 × EP4 共 16 张卡**。
+在注意力阶段用数据并行（DP）：四张卡各自处理一批请求，持有相同的注意力权重；在 MoE 阶段复用这四张卡，但每卡只放两个完整路由专家。这就是 **Attention DP + MoE EP**，[NVIDIA TensorRT-LLM 指南](https://nvidia.github.io/TensorRT-LLM/latest/developer-guide/moe-perf-guide.html)记作 DEP。这里的 DP4 和 EP4 描述同一批 GPU 在两个阶段的分工，**不是 DP4 × EP4 共 16 张卡**。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 744px">

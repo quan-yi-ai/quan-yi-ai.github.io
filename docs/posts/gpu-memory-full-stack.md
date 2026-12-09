@@ -18,7 +18,7 @@ tags: [inference, training]
 
 # GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡
 
-Rollout 刚生成完，推理权重和 KV Cache 还占着显存。下一步 Actor 要在同一批 GPU 上训练：**能不能先把这部分显存让出来，训练完又接着用原来的 CUDA Graph？**
+后训练的一轮采样（Rollout）结束后，推理权重和 KV Cache 还占着显存。下一步训练进程要用同一批 GPU 更新策略模型（Actor）：**能不能先把这部分显存让出来，训练完又接着用原来的 CUDA Graph？**
 
 可以，但前提是这些分配走的是支持暂停和恢复的路径。这里要分清三件事：**地址还在不在、物理显存还占不占、里面的数据还对不对。** CUDA 虚拟内存管理（VMM）可以保留 Graph 记录的虚拟地址，暂时解除它与物理显存的映射。推理恢复时再把物理页映射回去；新权重仍要写入，旧 KV Cache 也不能当成新策略的缓存接着用。
 
@@ -509,8 +509,6 @@ def wake_up(self, tags=None):                        # 相当于 resume
 - `enable_cpu_backup` ←→ offload vs discard：数据是否备份到 CPU
 - `AllocationMetadata`（C++ map）←→ `pointer_to_data`（Python dict）：记账结构
 - 底层都是 `cuMemCreate / cuMemMap / cuMemUnmap / cuMemRelease`
-
-概括起来，两者共用 CUDA VMM 的底层原语；暂停范围、CPU 备份和恢复策略要按各自接口理解。
 
 </details>
 

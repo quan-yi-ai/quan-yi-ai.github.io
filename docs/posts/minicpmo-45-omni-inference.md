@@ -23,7 +23,7 @@ tags: [inference, model-architecture]
 
 1. <strong>Thinker（Stage 0）</strong>：处理多模态输入和语言生成，产出文本相关表示、隐藏状态或下游条件。
 2. <strong>Talker（Stage 1）</strong>：根据来自 Thinker 的条件自回归地产生 Codec Token 或 Codec Chunk。
-3. <strong>Code2Wav（Stage 2）</strong>：将音频 Codec 表示转换为最终波形。在该部署中，先由 CFM 相关解码器恢复声学特征，再由声码器生成波形。
+3. <strong>Code2Wav（Stage 2）</strong>：将音频 Codec 表示转换为最终波形。在该部署中，先由基于 Conditional Flow Matching（CFM）训练的解码器生成声学特征，再由声码器生成波形。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 740px">
@@ -86,7 +86,7 @@ Chunk 已经生成却进不了 Code2Wav，先看 vLLM-Omni 的阶段交接。如
 
 ## 三、Scheduler、Executor、Worker、Model Runner 各自负责什么？
 
-Talker 把第一段 Codec Chunk 交过来，Code2Wav 还不一定马上开始算。Scheduler 要先把它选进这一轮，Executor 把执行计划交给该阶段对应的 Worker；在设备进程里，Model Runner 才准备输入、跑 CFM 和声码器。这段时间里可能有两种完全不同的等待：Chunk 排着队没被选中，或者已经上设备、波形还没算完。查首包就从这两个位置分开计时。
+Talker 把第一段 Codec Chunk 交过来，Code2Wav 还不一定马上开始算。Scheduler 要先把它选进这一轮，Executor 把执行计划交给该阶段对应的 Worker；在设备进程里，Model Runner 才准备输入，先生成声学特征，再用声码器合成波形。这段时间里可能有两种完全不同的等待：Chunk 排着队没被选中，或者已经上设备、波形还没算完。查首包就从这两个位置分开计时。
 
 这些是运行时角色，和模型的三个阶段不是一一对应。三个 Stage 不等于三张卡，也不等于三套完全相同的 Scheduler。
 
@@ -118,7 +118,7 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 
 ### Code2Wav：与普通 LLM 不同的计算负载
 
-这个 Code2Wav 路径里，CFM（Conditional Flow Matching）负责连续生成，DiT 是其中估计速度场的网络，声码器把声学特征变成波形。它们并不是三种互斥的波形生成方案。运行时要分别看 CFM 积分步数、每步算子提交开销，以及声码器和数据搬运；不能用 Talker 的 token 解码速度解释这一阶段。
+这个 Code2Wav 路径里，CFM 是训练方法，DiT 是训练得到的速度场网络。推理时按 Codec 提供的条件，多次调用 DiT 并沿预测的速度更新连续状态，得到声学特征；声码器再把特征变成波形。排查这一阶段要分别看积分步数、单步开销和声码器耗时；Talker 的 token 生成速度不能代替这三个读数。
 
 ## 五、如何评估优化是否真的有效？
 

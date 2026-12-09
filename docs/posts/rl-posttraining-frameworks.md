@@ -16,7 +16,7 @@ tags: [training, agentic]
   <p class="asb-story-subtitle"><strong>从 PPO / GRPO 的共性数据路径理解训推解耦与权重同步</strong></p>
 </div>
 
-同一道能自动判分的算术题，当前策略采了四条回答 A、B、C、D，得分是 1、0、1、0。Trainer 不只要知道谁答对，还要拿到回答的 token、模型实际生成的位置，以及采样时的策略信息。用这四条回答走完一次更新，就能看出 GRPO 和 PPO 共用什么数据，又在哪一步分开。
+同一道能自动判分的算术题，当前策略采了四条回答 A、B、C、D，得分是 1、0、1、0。Trainer 不只要知道谁答对，还要拿到回答的 token、模型实际生成的位置，以及采样时的策略信息。这四条回答既能说明 PPO 和 GRPO 共用哪些数据，也能说明两者在哪一步分开：它们判断一个动作比预期好多少时，用的基线不同。
 
 ## 一、从一次后训练迭代出发
 
@@ -39,7 +39,7 @@ Rollout 侧的目标是生成轨迹；Trainer 侧的目标是根据选定的目�
 
 ### PPO：Actor / Critic 的典型分工
 
-PPO 在常见 Actor-Critic 实现中，利用价值函数估计和 GAE 得到 Advantage，并用裁剪替代目标（Clipped Surrogate Objective）限制概率比偏离旧策略时继续带来的优化收益；这不等于给参数更新幅度设硬上限。训练中可能需要 Actor、Critic、Reference Policy 和 Reward Model，但实际组件数量取决于具体实现与任务配方。
+常见的 PPO 实现里，Actor 是要更新的策略，Critic 估计当前状态还能拿到多少回报。训练用奖励和这些估值构造优势（Advantage），用来判断采到的动作比基线好还是差；多步轨迹常用广义优势估计（GAE）。PPO 再用裁剪目标限制把动作概率继续推离旧策略能带来的收益，但这不给参数变化幅度设硬上限。Reference Policy 和 Reward Model 则只在所选训练配方需要时加入。
 
 对一个采样轨迹，关键字段可包括：
 
@@ -310,8 +310,4 @@ Online 和 on-policy 不是同一条轴。Online 问训练期间是否继续采�
 
 这些方法可以复用 Prompt 分发、样本交付和参数更新的系统能力，但训练端的时间步抽样、噪声构造、Logprob 或重构损失不同。图中的固定归一化、KL 和 Loss 写法是特定配方的概念表示，算法与具体定义参见 [Flow-GRPO](https://arxiv.org/abs/2505.05470)、[DiffusionNFT](https://arxiv.org/abs/2509.16117) 与 [Diffusion-DPO](https://arxiv.org/abs/2311.12908)。
 
-## 七、总结：先画数据流，再选择训练框架
-
-判断一个 RL 框架是否适合目标任务，应该首先明确<strong>轨迹字段、Policy Version、数据就绪条件和训练/推理资源布局</strong>，再检查算法和执行后端的扩展能力。
-
-同一个 GRPO 公式可以运行于不同的架构中，但不同架构会引入完全不同的工程代价：Batch 等待、模型状态切换、权重传输、数据复制与异步样本陈旧度。这些代价决定了 RL Infra 的真实优化空间。
+<div id="七、总结-先画数据流-再选择训练框架" aria-hidden="true"></div>

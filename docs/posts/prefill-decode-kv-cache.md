@@ -82,7 +82,7 @@ RadixAttention 的前缀缓存可以用压缩前缀树来理解。树里可以�
 
 ### 同样的 19 个共享 token，比较一次
 
-假设两个请求前 **19 个 token** 完全一样，第 20 个开始不同，缓存里已经有可用前缀。在 vLLM 采用 **16-token 块、只按完整块匹配**的示例下，可以命中前 16 个 token；在 SGLang 采用**页大小为 1 的普通 RadixCache**的示例下，可以匹配前 19 个。这说的是**已有 KV 可匹配的长度**，不是保证执行时跳过多少计算；比如有的实现即使完整前缀命中，也需要处理末尾位置来拿下一 token 的 logits。
+假设两个请求前 **19 个 token** 完全一样，第 20 个开始不同，缓存里已经有可用前缀。在 vLLM 采用 **16-token 块、只按完整块匹配**的示例下，可以命中前 16 个 token；在 SGLang 采用**页大小为 1 的普通 RadixCache**的示例下，可以匹配前 19 个。这里同时换了框架和匹配粒度；多匹配的 3 个 token 来自粒度差异，不能归因于树比哈希表更好。这说的是**已有 KV 可匹配的长度**，不是保证执行时跳过多少计算；比如有的实现即使完整前缀命中，也需要处理末尾位置来拿下一 token 的 logits。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 660px">

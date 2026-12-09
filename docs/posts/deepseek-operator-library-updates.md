@@ -21,12 +21,11 @@ tags: [operators, hardware-communication]
 
 按数据流跳读：[MegaGate](#mega-gate) · [Mega MoE](#mega-moe) · [mHC](#mhc-mega-mhc) · [解码投影](#v41-projection) · [GEMM 尾处理](#gemm-epilogues) · [DeepEP](#deepep-dataflow) · [FlashMLA](#flashmla-flow) · [DeepSelect](#deepselect-topk)
 
-## 一、最值得读的三条变化
+<div id="一、最值得读的三条变化" aria-hidden="true"></div>
 
-拿到专家 ID 后，为什么新的 Mega MoE 要在合并结果写回时顺便做可选 RMSNorm？因为另起一个算子，就可能把同一份结果从 HBM 再读一遍。同一条路径上，DeepEP 扩展了通信缓冲区、冗余专家映射和 FP32 combine，影响的是专家贡献怎样回来，而不是专家 GEMM 本身。
-注意力链路上的取舍也相似。索引打分、Top-K 选择和稀疏注意力是三步不同工作。FlashMLA 的 Ascend 950 路径把 Query 预处理、稀疏 Attention 和输出量化合在一起，但历史 KV 仍要读，DeepSelect 也仍是从现成分数里做选择。下文沿输入与输出核对这些边界。
+<div id="二、六个库的更新范围" aria-hidden="true"></div>
 
-## 二、六个库的更新范围
+## 一、六个库的更新范围
 
 下文按这次发布的固定提交分析。要核对 PR 或复现某一条路径，再展开版本表。
 
@@ -47,7 +46,9 @@ tags: [operators, hardware-communication]
 
 </details>
 
-## 三、逐库拆解：融合、通信与 Top-K
+<div id="三、逐库拆解-融合、通信与-top-k" aria-hidden="true"></div>
+
+## 二、逐库拆解：融合、通信与 Top-K
 
 ### DeepGEMM：融合范围与执行调度都在变化
 
@@ -295,9 +296,10 @@ DeepSelect 读的是已经算好的逐行分数，例如稀疏索引器给出的
 </figure>
 </div>
 
-<div id="三、接下来怎么读源码" aria-hidden="true"></div>
 
-## 四、接下来怎么读源码
+<div id="四、接下来怎么读源码" aria-hidden="true"></div>
+
+## 三、接下来怎么读源码
 
 <table align="center">
 <thead>

@@ -18,7 +18,7 @@ tags: []
 
 设一个服务同时处理一百个请求。大部分请求若在等网络，事件循环可以趁等待推进其他请求；如果请求主要在执行纯 Python 计算，瓶颈就变成了 CPU。选协程、线程还是进程时，先判断任务在哪里等待、在哪里执行，以及是否共享状态。
 
-这篇以通常启用 GIL 的 CPython 为背景。Python 3.13 起也有可选的 free-threaded 构建，后面会单独说明哪些线程结论不能照搬。
+下面默认使用启用了全局解释器锁（GIL）的 CPython。Python 3.13 起也有可选的 free-threaded 构建，后面会单独说明哪些线程结论不能照搬。
 
 ## 一、并发与并行首先是两种不同的概念
 
@@ -153,7 +153,7 @@ asyncio.run(main())
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 510px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：示意：Task B 抛出异常，TaskGroup 取消并等待 Task C"><img width="420" height="190" src="../public/diagrams/python-taskgroup-lifetime.svg" alt="示意：Task B 抛出异常，TaskGroup 取消并等待 Task C" loading="lazy" /></button></div>
-  <figcaption><div align="center">B 抛出普通异常时，已结束的 A 不受影响；仍在运行的 C 需要取消并收尾。</div></figcaption>
+  <figcaption><div align="center">图里把示例扩成了 A、B、C 三个任务：B 抛出普通异常时，已结束的 A 不受影响；仍在运行的 C 需要取消并收尾。</div></figcaption>
 </figure>
 </div>
 
@@ -161,7 +161,7 @@ asyncio.run(main())
 
 CPython 会先把 Python 源码编译成字节码，再由解释器执行。理解这个分工有助于判断为什么 GIL 会限制纯 Python 计算，而阻塞 I/O 或释放 GIL 的原生扩展可以有不同的执行行为。完整执行过程见文末附录。
 
-在传统带 GIL 的 CPython 构建中，全局解释器锁（Global Interpreter Lock）约束同一解释器内多个线程并行执行 Python 字节码的能力。因此，单纯创建更多线程，通常无法让<strong>纯 Python CPU 密集型循环</strong>利用更多 CPU Core 获得线性加速。
+在传统 CPython 构建中，GIL 使同一解释器内同一时刻只有一个线程执行 Python 字节码。因此，单纯创建更多线程，通常无法让<strong>纯 Python CPU 密集型循环</strong>利用更多 CPU Core 获得线性加速。
 
 但 GIL 并不是“线程完全没有用”的意思。线程等待 Socket、磁盘 I/O 时可以让其他线程运行；某些原生扩展进行计算时也会释放 GIL，使多个线程有机会真正并行。PyTorch、NumPy 的部分操作还可能使用自身的原生线程池或设备端并行执行。
 
@@ -220,7 +220,7 @@ if __name__ == "__main__":
     main()
 ```
 
-但多进程会引入进程启动、数据序列化、IPC、对象复制与内存占用等成本；小任务可能因为这些开销反而更慢。不同操作系统和 Python 版本的默认进程启动方式也有区别，因此示例采用 `if __name__ == "__main__":` 保护入口。
+但多进程会引入进程启动、序列化、进程间通信（IPC）、对象复制与内存占用等成本；小任务可能因为这些开销反而更慢。不同操作系统和 Python 版本的默认进程启动方式也有区别，因此示例采用 `if __name__ == "__main__":` 保护入口。
 
 <table align="center">
 <thead>
@@ -291,8 +291,6 @@ dis.dis(add_one)
 ```
 
 `dis` 可以查看字节码；它是理解执行模型的观察工具，而不是承诺不同 Python 版本有固定且完全相同的字节码序列。现代 CPython 包含解释器优化、专门化指令等机制，不能机械地把所有版本描述为“每个 Python 表达式只按一个完全静态的逐条执行路径运行”。
-
-在常见的带 GIL 解释器中，线程执行 Python 代码时受 GIL 约束；执行某些阻塞系统调用或释放 GIL 的扩展逻辑时，情况则不同。这与上文线程池的适用边界互相对应。
 
 ## 参考资料与验证范围
 

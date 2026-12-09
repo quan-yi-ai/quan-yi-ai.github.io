@@ -13,10 +13,10 @@ tags: [operators]
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="online-softmax-group-quantization" tabindex="-1">Online Softmax 与分组量化的分块累积原理</h1>
-  <p class="asb-story-subtitle"><strong>用分块示意图和手算解释这两种方法怎样减少等待。</strong></p>
+  <p class="asb-story-subtitle"><strong>Softmax 要修正旧累计，分组量化不回头改上一组的 scale。</strong></p>
 </div>
 
-Online Softmax 和分组量化有一个共同点：**不用等整行数据都看完，先到手的一小块就能往下算。** Online Softmax 可以先算这一块的指数和加权结果，再随着后续数据到来更新。如果量化比例（scale）需要按当前输入计算，分组量化就只等一组数据到齐，不必等整行。
+Online Softmax 和分组量化有一个共同点：**不用等整行数据都看完，先到手的一小块就能往下算。** Online Softmax 可以先算这一块的指数和加权结果，再随着后续数据到来更新。如果量化比例（scale）需要按当前输入计算，分组量化就只等一组数据到齐，不必等整行。 前者改的是计算顺序，在实数算术下结果不变；后者把数值舍入到低精度，结果是近似。
 
 ## Online Softmax：分块计算同一行的 Softmax
 

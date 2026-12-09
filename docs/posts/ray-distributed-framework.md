@@ -294,15 +294,7 @@ Reward 完成后，Trainer 是否能用它，取决于组内其他回答、所�
 
 在 [verl 的例子](./rl-posttraining-frameworks.md#verl-batch-flow)里，Ray 主要回答「角色放在哪、调用怎么发」，Trainer 则决定「下一步该生成、打分，还是更新策略」。资源成组预留的细节可查 [Ray Placement Groups](https://docs.ray.io/en/latest/ray-core/scheduling/placement-group.html)。
 
-## 七、总结：Ray 的执行模型与系统边界
-
-读懂 Ray 的一条主线是：
-
-<strong>Driver 提交 Task / 创建 Actor → ObjectRef 连接依赖 → Raylet 协作调度，GCS 管理集群控制信息 → Worker 执行计算。小结果可以随消息内联传递，其他对象可通过 Object Store 在本地共享或跨节点传输。</strong>
-
-对应的工程问题也很具体：资源不足还是任务依赖没就绪？Actor 失败还是 GPU 通信失败？对象传输代价是否过大？故障恢复是否会重复外部副作用？
-
-Ray 提供统一的分布式执行与资源管理抽象；模型计算、专用数据存储、GPU 集合通信和算法控制仍由相应的框架与组件承担。
+<div id="七、总结-ray-的执行模型与系统边界" aria-hidden="true"></div>
 
 ## 附录：早期 Ray 的两级调度
 
@@ -346,4 +338,3 @@ Ray 提供统一的分布式执行与资源管理抽象；模型计算、专用�
 
 [vLLM Distributed Serving](https://docs.vllm.ai/en/latest/serving/distributed_serving/) · [Ray GitHub](https://github.com/ray-project/ray) · [vLLM GitHub](https://github.com/vllm-project/vllm)
 
-任务依赖图与资源拓扑需要分别分析，性能瓶颈则需通过运行时指标定位。部署命令、Actor 调度细节和故障恢复能力需结合实际的 Ray / vLLM 版本与环境检查。

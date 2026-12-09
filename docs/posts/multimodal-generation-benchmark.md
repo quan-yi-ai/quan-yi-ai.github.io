@@ -19,9 +19,7 @@ MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，�
 
 ## 一、为什么文生图 Benchmark 需要拆分阶段？
 
-在这个例子里，AR 生成后续阶段所需的 token 或条件，DiT 对潜变量逐步去噪，VAE 再将潜变量解码成图像。图像编码和响应发送由服务层处理。
-
-<strong>Prompt → AR Conditioning / Token Generation → DiT Denoising → VAE Decode → Image Encoding → Serving Response。</strong>
+这条流水线先由自回归模型（AR）生成 token 或条件，扩散 Transformer（DiT）据此对潜变量逐步去噪，变分自编码器（VAE）再把潜变量解码成像素。最后，服务层编码图片、发回客户端。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
@@ -86,8 +84,6 @@ MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，�
 <strong>客户端端到端延迟</strong>：在发压客户端用单调时钟记录实际发出请求到读完最终响应的时间，覆盖网络往返和服务端处理。若发送前存在发压队列，将其等待时间单独记录。
 
 <strong>阶段跨设备等待</strong>：用同一请求 ID 关联发送、接收及开始消费的事件。只有时间戳来自同一时钟，或已经过跨设备时钟对齐，才能直接用两端时间戳相减；否则分别报告各端可测的传输和排队区间。
-
-如果某两个 Stage 可并行重叠，不能直接把各阶段单独测量值相加当作请求端到端延迟。
 
 下图把 CPU 提交与设备执行放在同一条概念时间轴上。设备上的 Event 必须放在需要测量的工作两侧，并在读取结果前确保其完成；多 Stream 还需要覆盖相应依赖。
 
@@ -196,4 +192,3 @@ MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，�
 
 [vLLM-Omni](https://github.com/vllm-project/vllm-omni) · [PyTorch Profiler](https://docs.pytorch.org/docs/stable/profiler.html) · [CUDA Events](https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__EVENT.html)
 
-MammothModa2 的数字来自公开报告中的历史配置，用来说明计时边界，不代表当前版本、其他硬件或其他请求负载的性能。

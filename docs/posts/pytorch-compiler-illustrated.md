@@ -48,7 +48,7 @@ return (rows,)
 
 整段最后打印 `tensor([ 1., 12.])`。
 
-这个打印后端走的是 `gm.forward`，不是 Inductor，不能拿它的用时当作编译加速。**FX 图里仍有四个节点，不意味着设备上就要发四个 Kernel。**
+这个打印后端走的是 `gm.forward`，不是 Inductor，不能拿它的用时当作编译加速。**FX 图里仍有四个计算节点，不等于设备上要发四个 Kernel。**
 
 如果在 `z` 后插入 `if z.mean().item() > 0: print("positive")`，分支需要 Tensor 的真实值，`print` 也有 Python 副作用。默认设置下可能发生 **Graph Break**：先执行可捕获区域，回到 Python 处理这段，再尝试继续抓图。要定位断点，可以先试 `fullgraph=True`；不能抓成一张图时会报错。它要求的一张图仍是 **FX Graph**，并不是一条 GPU Kernel。
 
@@ -153,7 +153,7 @@ return %q : i32
   <figcaption>决定要不要再看 C 的，不是它排在第几行，而是它用到的值有没有被替换。</figcaption>
 </figure>
 
-在这组演示日志中，第一轮处理 17 次把图化成「常量 9、加法、返回」三个 op，第二轮处理 3 次没有改动，合计 20 次。**不动点**是再应用这套规则也没有变化，不等于找到成本最低的 IR。像“某节点依赖其上游的上游”这样的匹配，也未必只靠直接使用者的通知覆盖，所以区域驱动器可以重建 worklist 再检查一轮。若同时允许 `muli → shli` 和 `shli → muli`，同一轮内就可能一直来回改；限制迭代轮数和限制单轮改写次数是两道不同的保险。[MLIR 工作列表驱动器](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/mlir/lib/Transforms/Utils/GreedyPatternRewriteDriver.cpp) ·
+在这组演示日志中，第一轮处理 17 次把图化成「常量 9、加法、返回」三个 op，第二轮处理 3 次没有改动，合计 20 次。**不动点**是再应用这套规则也没有变化，不等于找到成本最低的 IR。像“某节点依赖其上游的上游”这样的匹配，也未必只靠直接使用者的通知覆盖，所以区域驱动器可以重建 worklist 再检查一轮。若同时允许 `muli → shli` 和 `shli → muli`，同一轮内就可能一直来回改；限制迭代轮数和限制单轮改写次数是两道不同的保险。[MLIR 工作列表驱动器](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/mlir/lib/Transforms/Utils/GreedyPatternRewriteDriver.cpp)
 
 ### 保留旧写法，能绕开顺序问题吗？
 
@@ -166,7 +166,7 @@ return %q : i32
   <figcaption>e-graph 添加等价写法而不删原写法；除法仍能匹配原乘法，再把结果的等价类与 x 合并。</figcaption>
 </figure>
 
-**等式饱和（Equality Saturation）**不断加入可证明等价的表达式，直到没有新增，或达到资源上限，再抽取结果。`egg` 是这类优化的库；TENSAT 把它用在张量图上。融合与拆分一类规则会快速扩大搜索空间，抽取也得考虑共享子图只应计一次成本。TENSAT 为此比较了贪心抽取与整数线性规划（ILP）。论文报告相对 TASO，优化后图在其基准中**最多快 16%**，优化过程**平均用时约为 TASO 的 1/48**；这不是 PyTorch 或 MLIR 的加速数字。[TASO](https://doi.org/10.1145/3341301.3359630) ·
+**等式饱和（Equality Saturation）**不断加入可证明等价的表达式，直到没有新增，或达到资源上限，再抽取结果。`egg` 是这类优化的库；TENSAT 把它用在张量图上。融合与拆分一类规则会快速扩大搜索空间，抽取也得考虑共享子图只应计一次成本。TENSAT 为此比较了贪心抽取与整数线性规划（ILP）。论文报告相对 TASO，优化后图在其基准中**最多快 16%**，优化过程**平均用时约为 TASO 的 1/48**；这不是 PyTorch 或 MLIR 的加速数字。[TASO](https://doi.org/10.1145/3341301.3359630)
 
 碰到一条规则没生效，先看**它要找的结构是不是已被前一条改掉**，再看**新节点有没有机会在本轮或下轮被重新访问**。这两个问题比单看有没有写这条规则更有用。
 

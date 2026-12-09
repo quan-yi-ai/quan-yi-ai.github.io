@@ -52,7 +52,7 @@ Metadata 和 Payload 说的是**传什么**；控制面和数据面说的是**�
 </tbody>
 </table>
 
-图右侧的 SimpleStorage 在 v0.2.0 已经把传输抽成独立接口（`PayloadTransfer`），默认仍用 ZeroMQ。发布说明里的 RDMA 加速属于另一个存储后端 MooncakeStore。 两者怎么存取样本，见 [SimpleStorage 与 MooncakeStore](./transferqueue.md#五、存储后端-simplestorage-与-mooncakestore)。
+图右侧的 SimpleStorage 在 v0.2.0 已经把传输抽成独立接口（`PayloadTransfer`），默认仍用 ZeroMQ。发布说明里的 RDMA 加速属于另一个存储后端 MooncakeStore。两者怎么存取样本，见 [SimpleStorage 与 MooncakeStore](./transferqueue.md#五、存储后端-simplestorage-与-mooncakestore)。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 790px">
@@ -63,7 +63,7 @@ Metadata 和 Payload 说的是**传什么**；控制面和数据面说的是**�
 
 ## 二　为什么把 Controller 的热路径移出 Python？
 
-训练端轮询就绪状态时，生产端也在发就绪通知。旧 Python Controller 的请求循环既要回复查询，也要处理这些通知。通常启用 GIL 的 CPython 中，异步能重叠网络等待，却不会让这些 Python 状态检查自动并行。旧实现还要在覆盖整个索引跨度的状态表里找样本，即使跨度很大、实际只有少数位置有数据，也要扫描较大的范围。请求频率和每次查询成本叠在一起，最后排队的是同一个 Controller。
+训练端轮询就绪状态时，生产端也在发就绪通知。旧 Python Controller 的请求循环既要回复查询，也要处理这些通知。在启用了全局解释器锁（GIL）的 CPython 中，异步能重叠网络等待，却不会让这些 Python 状态检查自动并行。旧实现还要在覆盖整个索引跨度的状态表里找样本，即使跨度很大、实际只有少数位置有数据，也要扫描较大的范围。请求频率和每次查询成本叠在一起，最后排队的是同一个 Controller。
 
 这次不只是换语言。**请求行为变了**：批次没齐时，v0.2.0 立即返回空结果，不让取样请求在 Controller 里等，也不挡住随后到来的就绪通知。这是版本层面的改动，不是 Rust 后端独有。
 
@@ -82,7 +82,7 @@ Rust 是 [v0.2.0 的可选后端](https://github.com/Ascend/TransferQueue/releas
 
 ## 三　Rust 和 C++ 的区别在哪里？
 
-**先把槽位映射、样本筛选规则和请求处理方式固定，再比较 Rust 和 C++。** 两种语言都能实现上面这些改动；位图更紧凑、少扫空槽带来的提升，换成 C++ 也能得到。 C++ 也可以用 pybind11 接进 Python，在不访问 Python 对象的原生代码里释放全局解释器锁（GIL）。所以，能接 Python、能绕开 GIL，都不是只能选 Rust 的理由。
+**先把槽位映射、样本筛选规则和请求处理方式固定，再比较 Rust 和 C++。** 两种语言都能实现上面这些改动；少扫空槽带来的收益不依赖 Rust。C++ 也可以用 pybind11 接进 Python，在不访问 Python 对象的原生代码里释放 GIL。所以，能接 Python、能绕开 GIL，都不是只能选 Rust 的理由。
 
 ### 单线程：手里的引用还能用吗？
 

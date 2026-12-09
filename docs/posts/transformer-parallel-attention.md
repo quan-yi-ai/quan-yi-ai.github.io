@@ -239,8 +239,6 @@ TP 的核心不是“每张卡算一半”这么简单，而是要问：<strong>
 
 Dense FFN 通常把这两种切法连用。第一层按输出特征切，本地激活后直接交给第二层，第二层按输入特征切。Attention 的常规 MHA 投影沿用相同思路，Q、K、V 投影按整颗 head 分配输出特征，输出投影再归约各 rank 的部分和。
 
-Attention 与 FFN 的典型 TP 实现都可以由 Column Parallel 和 Row Parallel 两种 GEMM 组合得到。下面分别沿 Head 和 FFN 中间维度推导。
-
 #### 同一个 GEMM，三种通信 {#tp-gemm-collectives}
 
 <div align="center" class="asb-figure-wrap">
@@ -277,7 +275,7 @@ Attention 与 FFN 的典型 TP 实现都可以由 Column Parallel 和 Row Parall
 
 第一层每卡做 [M, H] × [H, F / T] → [M, F / T]；各卡产出不同特征列，激活在本地做。第二层每卡做 [M, F / T] × [F / T, H] → [M, H]；各卡产出同一组输出位置的部分和。纯 TP 走 AllReduce，TP+SP 走 ReduceScatter。开启 SP 时，Q、K、V 或 FFN 第一层入口先 AllGather，恢复本线性层所需的 token。
 
-以上示例采用均匀切分，默认投影维度可整除 TP 度。GQA/MQA 因 KV Head 数较少，不应直接假设每个 Rank 都能得到同样数量的 KV Head；部分实现会复制 KV Head 或采用其他布局。
+以上示例采用均匀切分，默认投影维度可整除 TP 度。
 
 <strong>通信依赖的来源：</strong> Column Parallel 后各卡拥有不同列，Row Parallel 后各卡拥有同一输出位置的部分和。通信来自下游算子所要求的<strong>数据布局变化</strong>，而不是为了满足某个通信框架的固定套路。
 
@@ -530,7 +528,7 @@ $$
 
 <strong>Ring Attention ≠ NCCL Ring AllReduce，Tree Attention ≠ NCCL Tree AllReduce。</strong> 前者是完成 Attention 的算法与数据依赖，后者是通信库实现集合操作时可能采用的拓扑 / 算法。通信库内部使用什么 Ring、Tree 或其他算法，不能直接从 Attention 名称反推。
 
-对于长上下文、单步 Query 很少的 Decode，发送与 Query 数相关的统计量可能比沿环搬运大块历史 K/V 更有利；而 Prefill/训练的大块 Query 计算和硬件互连会改变性能权衡。不能脱离 Query 长度和设备拓扑直接断言哪一种总是更快。
+对于长上下文、单步 Query 很少的 Decode，发送与 Query 数相关的统计量可能比沿环搬运大块历史 K/V 更有利；而 Prefill/训练的大块 Query 计算和硬件互连会改变性能权衡。
 
 ## 七　多维并行进程组与通信成本
 
@@ -635,7 +633,7 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 4. <strong>反向沿相反依赖传播。</strong> PP 在阶段之间传回激活梯度；TP 的各个分片分别计算局部梯度和必要的集合通信。
 5. <strong>DP 同步梯度。</strong> 在对应 TP / PP 坐标之间，对相同参数分片的梯度执行同步或使用相应的分布式优化器方案更新状态。
 
-本示例是<strong>稠密模型</strong>且 CP=EP=1。因此不会发生跨 GPU 的专家 Dispatch，也不需要 Ring/Tree Attention 的 CP 数据流。如果后续把上下文再沿 CP=2 切分，必须重新计算 world size、每 Rank Q/K/V 形状以及跨设备 Attention 的通信代价；不能在原有 8 GPU 拓扑上凭空再添一个独立维度。
+本示例是<strong>稠密模型</strong>且 CP=EP=1。因此不会发生跨 GPU 的专家 Dispatch，也不需要 Ring/Tree Attention 的 CP 数据流。如果再加独立的 CP=2，且 DP、PP、TP 都不变，就需要 16 张卡；如果仍只有 8 张卡，则要降低其他维度或重新安排进程组。两种做法都需要重新计算每个 rank 的 Q/K/V 形状和跨卡通信量。
 
 ### 关键机制辨析
 
@@ -728,11 +726,7 @@ MLA（Multi-head Latent Attention）使用低秩潜变量压缩 KV。以 [DeepSe
 <tr>
 <td>LMCache</td>
 <td>独立的 KV Cache 管理层，挂在 vLLM/SGLang 外面</td>
-<td>
-
-引擎外置的"存储中间件"
-
-</td>
+<td>引擎外的存储中间件</td>
 </tr>
 <tr>
 <td>Mooncake</td>

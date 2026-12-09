@@ -15,7 +15,7 @@ lastUpdated: false
   <h1 id="nvidia-gpu-architecture" tabindex="-1">NVIDIA GPU 架构详解</h1>
 </div>
 
-同一个 SM 里，有的 Warp 在等数据，有的可以继续执行。调度器要判断谁能发射，目标执行单元还得有空，光数 CUDA Core 看不出 kernel 能跑多快。矩阵乘加还要看操作数和结果放在哪：Hopper 的 WGMMA 改的是操作数怎么送入 Tensor Core，Blackwell 的 Tensor Memory 改的是累加结果放在哪里。
+光数 CUDA Core，判断不了一个 Kernel 能跑多快。计算单元要等数据到位，也要等调度器发指令；做矩阵乘加时，还要看输入和累加结果存在哪里。这篇文章讲芯片的组成、计算单元如何访存和调度，以及 Tensor Core 的数据路径。
 
 ## 1. GPU 芯片的组成与演进
 
@@ -278,11 +278,9 @@ NVIDIA GeForce RTX 4090 采用 Ada Lovelace 架构，它的每个 SM 都分成�
 
 ### 3.3 可变延迟：登记请求，等结果回来再销账
 
-同一条 Load 命中不同层级，等待时间可能差很多。一组微基准给出的量级是 **L1 约 40 个周期、L2 约 256 个周期、显存约 550 个周期**，不能拿来替所有访存填固定延迟。以图里的六个 Dependency Counter 为例，Load 发出时登记到 2 号，结果可用时销账；依赖它的浮点乘要等 2 号归零。中间的写地址计算不使用 Load 的结果，可以先发。
+同一条 Load 命中不同层级，等待时间可能差很多。一组微基准给出的量级是 **L1 约 40 个周期、L2 约 256 个周期、显存约 550 个周期**，不能拿来替所有访存填固定延迟。以图里的六个 Dependency Counter 为例，Load 发出时登记到 2 号，结果可用时销账；依赖它的浮点乘要等 2 号归零。第 4 条指令计算写地址，不使用 Load 的结果，可以先发。
 
 把 L1 等待代入这七条指令，单个 Warp 独占分区的示例时间线共有 **61 个周期**，其中 **54 个周期没有发射新指令**。这是这组依赖关系和假定时序的结果，不是所有 L1 命中的固定开销。
-
-**依赖只拦住用到结果的指令。** 在这条指令流里，第 4 条先算写地址，第 5 条才因为等像素而停住。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 730px">
@@ -345,7 +343,7 @@ Tensor Core 不用逐次发标量乘加：送入一块数据，一个 A 元素�
 
 ## 5. Hopper 的 Warpgroup 矩阵乘加
 
-**H100 的 Tensor Core 更快，旧指令搬小块数据就更容易跟不上。** 在同一块卡的 [16 位 GEMM 基准](https://www.bilibili.com/video/BV1EYkHzEEib/)里，HMMA 和 WGMMA 路径分别达到同一理论峰值的 **65% 和 88%**，相差 23 个百分点，实际吞吐约为原来的 **1.35 倍**。
+**H100 的 Tensor Core 更快，旧指令搬小块数据就更容易跟不上。** Hopper 引入了 WGMMA（Warpgroup Matrix Multiply-Accumulate）：同一线程块内编号从 4 的倍数起的四个连续 Warp（128 个线程）组成一个 Warpgroup，共同发出一条矩阵乘加指令。 在同一块卡的 [16 位 GEMM 基准](https://www.bilibili.com/video/BV1EYkHzEEib/)里，HMMA 和 WGMMA 路径分别达到同一理论峰值的 **65% 和 88%**，相差 23 个百分点，实际吞吐约为原来的 **1.35 倍**。
 
 按同一份算术工作量估算，这两条旧 HMMA 的 4,096 次乘加在 A100 一个分区是 16 拍，在 H100 对应峰值下是 8 拍；同一个小 tile 却还有合计 14 条机器指令要发。实际内核可以重叠或重新排布那些指令，所以不能拿 8/14 去推开头的实测利用率。
 

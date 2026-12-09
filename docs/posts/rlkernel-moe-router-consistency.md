@@ -31,7 +31,7 @@ $$
 
 再选择 Top-K Expert。具体模型还可能使用 Sigmoid、Group-Limited Routing、Bias 等不同变体，因此不能把 Softmax Top-K 视为所有 MoE 的统一公式。
 
-当两个 Expert 的分数非常接近时，浮点误差、Reduce 顺序、Tie-Breaking 或 Tensor Layout 的变化都可能导致 Top-K 选择改变。选中 Expert 的变化会进一步改变该层的 FFN 输出，即使差异最初只有几个 ULP。
+当两个 Expert 的分数非常接近时，两侧浮点计算的舍入差异可能让排名翻转；如果分数恰好相等，同分时的排序规则（tie-breaking）也可能让两边选中不同的专家。专家一换，后面就执行了不同的 FFN，不能再把差异只当作分数的小数位变化。
 
 下图把开头的两个分数放在一起对照。两侧都没有完全相等的分数；如果遇到同分，才需要另外核对 Tie-Breaking 是否符合约定。
 

@@ -50,12 +50,12 @@ CPU 经本地内存控制器访问系统 DRAM；PCIe Root Complex 则连接 CPU 
 
 ## 三、节点间 GPU 通信：RDMA 与网卡位置
 
-同一块张量跨节点时，有两条不同的数据路径：
+同一块张量跨节点时，先分清网卡访问的是主机内存还是显存。<strong>RDMA（Remote Direct Memory Access，远程直接内存访问）</strong>让网卡直接访问已注册的缓冲区；GPUDirect RDMA 进一步让网卡直接访问已注册的 GPU 显存。对比两种路径：
 
 - **主机中转**：把源显存的数据复制到本机 DRAM，网卡再经网络发送；对端网卡先写入主机 DRAM，再复制进目标显存。
 - **GPUDirect RDMA**：网卡从已注册的源显存取数据，经网络送给对端网卡，由对端网卡写入已注册的目标显存。不经过主机 DRAM，不等于没有内存注册、连接建立或完成同步。[NVIDIA：GPUDirect RDMA](https://docs.nvidia.com/cuda/gpudirect-rdma/)
 
-网卡离哪张 GPU 近仍然重要。若 GPU 和网卡在同一个 PCIe Switch 下，平台支持本地 P2P 时可以在交换机内转发；若网卡挂在远端插槽，实际路径可能经过 Host Bridge 和插槽互联，甚至无法做预想中的 GDR。先查 GPU–NIC 拓扑，再把“网卡是 200 Gb/s”当作上限：单端口线速换算约 25 GB/s，未扣协议开销。双端口卡两端同时跑，也要共享各自网卡的 PCIe 上行资源。
+网卡离哪张 GPU 近仍然重要。若 GPU 和网卡在同一个 PCIe Switch 下，平台支持本地 P2P 时可以在交换机内转发；若网卡挂在远端插槽，实际路径可能经过 Host Bridge 和插槽互联，甚至无法做预想中的 GDR。先查 GPU–NIC 拓扑，再把“网卡是 200 Gb/s”当作上限：单端口线速换算约 25 GB/s，未扣协议开销。双端口卡两端同时跑，也要共享同一张网卡的 PCIe 链路带宽。
 
 | 名称 | 它解决什么 |
 | --- | --- |

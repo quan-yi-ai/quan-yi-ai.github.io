@@ -22,7 +22,7 @@ lastUpdated: false
 - **Diffusion Policy**：给定机器人观测，用扩散模型生成一段动作，再执行其中一部分。原版用 DDPM 生成动作，但 DDPM 本身不规定怎样使用机器人观测或怎样执行动作。
 - **DPM-Solver**：用于扩散采样的数值求解器，不是另一种机器人策略。[DPM-Solver 原论文](https://arxiv.org/abs/2206.00927)
 
-这几个词有两层关系。**扩散模型是大类，DPM 是其中的概率建模路线，DDPM 是 DPM 的一种具体做法**，自己就包含加噪和去噪。**Diffusion Policy 是怎么用这类模型控制机器人**：原版用 DDPM 根据观测生成一段动作，再执行其中几步。DPM-Solver 则只管采样怎么算，可以用在适配的扩散模型上；它不决定生成的是图像还是机器人动作，也不是原版 Diffusion Policy 的必需组件。
+关系是：**DPM 包含 DDPM，不是 DPM 负责加噪、DDPM 负责去噪。** Diffusion Policy 在其上定义怎样用观测生成并执行动作；DPM-Solver 则只是可选的采样求解器，不是原版策略的必需组件。
 
 ## 一段动作怎么学、怎么生成、怎么执行？
 

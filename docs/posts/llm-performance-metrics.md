@@ -21,7 +21,7 @@ lastUpdated: false
 | --- | --- | --- |
 | 算子 | GPU 事件或 Kernel Profiler，固定形状和精度 | 耗时、有效算力、实测显存带宽 |
 | 训练 | 稳态训练日志，按完整优化器步统计 | 有效 token 吞吐、MFU、扩展线性度 |
-| 推理 | 压测客户端时间戳和输出 token 计数 | 首 token、输出间隔、尾延迟、SLO 内的吞吐 |
+| 推理 | 压测客户端时间戳和输出 token 计数 | 首 token、输出间隔、尾延迟、满足服务目标的吞吐 |
 
 ## 1. 算子：一次 GEMM 怎么测？
 
@@ -47,7 +47,7 @@ $$
 - **有效带宽**：算法字节 ÷ 算子耗时。本例约 201 GB/s，适合拿相同算法和数据量对比。
 - **实测 DRAM 带宽**：从 Nsight Compute 的 Memory Workload Analysis 取 DRAM 读和写字节，两者相加后除以同一 Profile 的 Kernel 耗时。假设该次 Profile 记录 120 MiB、耗时也为 0.50 ms，则实测约 252 GB/s。显存带宽利用率（BWU）是该带宽 ÷ 设备显存峰值带宽；若峰值为 2,000 GB/s，则约 12.6%。不要把这个比例与工具直接报告的持续峰值百分比混用。
 
-算术强度是每搬运一字节做多少运算。画 **DRAM Roofline** 时，横轴用同一 Kernel 的 FLOPs ÷ 实测 DRAM 字节，纵轴用 FLOPs ÷ 耗时。这里按数学 FLOPs 计算，横轴约 1,092 FLOP/B；如果使用 Profiler 自带图表，坐标则按它的硬件计数口径读取。理想上界是：
+算术强度是每搬运一字节做多少运算。画 **DRAM Roofline** 时，横轴用同一 Kernel 的 FLOPs ÷ 实测 DRAM 字节，纵轴用 FLOPs ÷ 耗时。这里按数学 FLOPs 计算，横轴约 1,092 FLOP/B；使用 Profiler 自带图表时，按它的硬件计数口径读取。用 $I$ 表示算术强度，$P_{\mathrm{peak}}$ 表示计算峰值，$BW_{\mathrm{peak}}$ 表示 DRAM 带宽峰值，理想上界是：
 
 $$
 P_{\mathrm{roof}}=\min\bigl(P_{\mathrm{peak}},\ I\times BW_{\mathrm{peak}}\bigr).
@@ -133,7 +133,7 @@ $T_{\mathrm{end}}$ 是从同一个发请求起点到收到末个输出 token 的
 - **ITL**（Inter-Token Latency）：相邻两个输出 token 的到达时间差。收集所有可观测间隔，取 P50、P99，能暴露平均 TPOT 看不出的停顿。流式接口若一个回包带多个 token，就如实标注测的是回包间隔；只有拿到逐 token 时间戳，才能报逐 token ITL。单 token 请求没有此指标。
 - **端到端延迟**：从发出请求到该请求完成。按请求分别计时，再对成功请求的耗时取 P50/P99，同时报失败/超时率。若接口以收到末个 token 为完成，需明示；若选择收到流结束信号为完成，端到端延迟可以大于上述 $T_{\mathrm{end}}$。
 - **输出吞吐** = 窗口内输出 token 数 ÷ 测量总时长；**总 token 吞吐** = 输入加输出 token 数 ÷ 同一时长。明确是否只统计成功请求，以及引擎缓存命中前缀是否仍计入输入 token：按客户端 token 数计的吞吐不能当作 GPU 实际重算的 token 数。单位均为 token/s。
-- **[SLO goodput](https://docs.vllm.ai/en/stable/cli/bench/serve/)** = 同时满足所有服务目标的成功请求数 ÷ 同一时长。例：10 s 完成 100 个请求，85 个同时满足首 token ≤ 500 ms、TPOT ≤ 80 ms/token，那么请求吞吐为 10 req/s，goodput 为 8.5 req/s。明确单 token 请求如何参与含 TPOT 的 SLO，不能把两个各自满足阈值的请求比例相乘。
+- **[SLO goodput](https://docs.vllm.ai/en/stable/cli/bench/serve/)**（SLO 即服务目标）= 同时满足所有服务目标的成功请求数 ÷ 同一时长。例：10 s 完成 100 个请求，85 个同时满足首 token ≤ 500 ms、TPOT ≤ 80 ms/token，那么请求吞吐为 10 req/s，goodput 为 8.5 req/s。明确单 token 请求如何参与含 TPOT 的 SLO，不能把两个各自满足阈值的请求比例相乘。
 
 ## 4. 推理：怎样估算一次 Decode 迭代的耗时？
 

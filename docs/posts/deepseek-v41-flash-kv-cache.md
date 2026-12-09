@@ -80,12 +80,12 @@ Decoder 另有一层候选裁剪。第一个 Full 层对可见条目打分，还
 
 设请求带回一个很长的旧前缀，并追加新工具结果。若全局 KV 命中，而 Encoder 的局部 SWA KV 已被回收，系统仍需要局部状态才能处理新后缀。单层窗口虽短，多层滑窗的依赖会向更早的位置传播。要完全重建末尾的状态，回放范围可能随层数扩大。
 
-Bounded Replay 把回放限制在最近一个窗口，并把窗口之前的 SWA 依赖截断。这样恢复的是近似状态，Encoder 在不同缓存命中边界下算出的后缀状态也可能略有差异。报告描述了两条回放路径。
+Bounded Replay 把回放限制在最近一个窗口，并把窗口之前的 SWA 依赖截断。这样恢复的是近似状态，Encoder 在不同缓存命中边界下算出的后缀状态也可能略有差异。两侧回放的触发条件不同：Encoder 只有缺状态才补算，Decoder 每次 Prefill 都要准备自己的局部 KV。
 
 <table align="center">
 <thead><tr><th scope="col">路径</th><th scope="col">触发、输入与产物</th></tr></thead>
 <tbody>
-<tr><td>Encoder SWA</td><td><strong>触发：</strong>命中全局前缀缓存，但缺少对应 Encoder SWA 状态<br /><strong>回放内容：</strong>旧前缀末尾的窗口，结合未缓存的新后缀<br /><strong>用途：</strong>用缓存中的旧全局 KV，重建局部状态并计算新后缀</td></tr>
+<tr><td>Encoder SWA</td><td><strong>触发：</strong>命中全局前缀缓存，但缺少对应 Encoder SWA 状态<br /><strong>回放内容：</strong>旧前缀末尾的窗口，结合未缓存的新后缀<br /><strong>用途：</strong>旧窗口只重建局部 KV，复用且不覆盖已有的全局 KV；新后缀同时生成全局和局部 KV</td></tr>
 <tr><td>Decoder SWA</td><td><strong>触发：</strong>每次 prefill 准备转入 decode 时<br /><strong>回放内容：</strong>prompt 最后的窗口，将对应 Encoder 输出送入 Decoder<br /><strong>用途：</strong>生成 decode 要用的 Decoder 局部 KV</td></tr>
 </tbody>
 </table>

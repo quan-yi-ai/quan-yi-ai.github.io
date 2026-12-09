@@ -15,11 +15,11 @@ tags: [training, agentic]
   <h1 id="rlinf-architecture" tabindex="-1">RLinf：从 Runner、WorkerGroup 到 Agentic RL 执行链路</h1>
 </div>
 
-把 Search-R1 的 Rollout 和 Trainer 放到不同 GPU 上之后，一个最实际的问题就来了：搜索 Agent 还在等工具返回，Trainer 手里却可能已经有别的轨迹可用。谁决定先跑哪一批、轨迹怎么交过去、下一条轨迹何时用上刚更新的权重？这三个问题得分别看。
+以 RLinf 的 Search-R1（多轮搜索训练）为例：生成端（Rollout）和训练端（Trainer）各用一组 GPU，一条搜索轨迹还在等工具返回，训练端却已有别的样本可用。谁决定先用哪一批，轨迹怎么交过去，正在生成的请求又怎么切到新权重？
 
 ## 一、RLinf 的分层模型
 
-搜索开始前，ComponentPlacement 先决定 Actor 和 Rollout 分别在哪组 GPU 上跑，WorkerGroup 再把进程拉起来。运行起来后，Runner 推进训练循环，轨迹则经 Channel 交给训练侧。要查某个阶段为什么一直没跑，先分清是进程没有启动、这一批没就绪，还是样本没有交过去。
+搜索开始前，ComponentPlacement 先决定训练策略的 Actor 和负责生成的 Rollout 分别在哪组 GPU 上跑，WorkerGroup 再把进程拉起来。运行起来后，Runner 推进训练循环，轨迹则经 Channel 交给训练侧。要查某个阶段为什么一直没跑，先分清是进程没有启动、这一批没就绪，还是样本没有交过去。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 490px">
@@ -107,7 +107,7 @@ RLinf 的 `Channel` 提供数据写入、读取和路由等机制，通过 Key �
 
 <strong>重要的是，Channel 解耦了进程通信，但并没有消除数据契约。</strong> Rollout 产生的 trajectory、token masks、logprobs、reward、group mapping 必须与 Actor / 算法实现的输入 Schema 一致，否则即使通信成功也可能得到错误的 Loss。
 
-在[文档所示的异步 Search-R1 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#how-it-fits-together)里，Buffer Worker 通过 `dataloader_channel` 向 Agent Loop 派发 prompt，组完成后再经 `agent_output_channel` 收回结果。假如一次更新需要两组，而且最早完成的 A、B 都通过了样本准入，Actor 就能先用这两组更新，不必等仍在搜索的 C。启用 Session Server 时，Buffer Worker 收到的是组元数据；训练侧 Actor 另外拉取实际轨迹。
+在[文档所示的异步 Search-R1 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#how-it-fits-together)里，Buffer Worker 通过 `dataloader_channel` 向 Agent Loop 派发 prompt，组完成后再经 `agent_output_channel` 收回结果。假设 A、B、C 是三道题各自的轨迹组，一次更新需要两组。若最早完成的 A、B 都通过了样本准入，Actor 就能先用这两组更新，无需等 C 组尚未结束的轨迹。启用 Session Server 时，Buffer Worker 收到的是组元数据；训练侧 Actor 另外拉取实际轨迹。
 
 ## 四、同一套分布式底座如何支撑三类任务？
 
@@ -133,7 +133,7 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 ## 五、Hybrid Engine：训练与推理如何交换参数？
 
-继续跟那条还没结束的轨迹：Actor 用 A、B 做完更新，要把新权重发给 Rollout。刚才经过 Channel 的是样本，现在要交接的是模型参数。即使两边运行同一个模型，如果训练和推理的并行布局不同，也得对齐参数名、形状、分片和目标 rank。
+继续跟 C 组里那条还在生成的请求：Actor 用 A、B 做完更新，要把新权重发给 Rollout。刚才经过 Channel 的是样本，现在要交接的是模型参数。即使两边运行同一个模型，如果训练和推理的并行布局不同，也得对齐参数名、形状、分片和目标 rank。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 710px">
