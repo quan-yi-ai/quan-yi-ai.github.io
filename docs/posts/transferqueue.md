@@ -1,6 +1,6 @@
 ---
 title: TransferQueue：RL 训推分离中的样本读写
-description: 从一条 RL 经验样本的写入、状态更新到微批消费，理解 TransferQueue 的控制面、数据面、异步编排和跨节点存储路径。
+description: 用一组 GRPO 样本说明 TransferQueue 怎样判断字段就绪、交付样本，以及 MooncakeStore 怎样跨节点取回数据。
 sidebar: false
 aside: right
 outline: [2, 2]
@@ -15,58 +15,18 @@ tags: [training]
   <h1 id="transferqueue" tabindex="-1">TransferQueue：RL 训推分离中的样本读写</h1>
 </div>
 
-同一道题，Rollout 生成了四条回答。前三条已经打完分，最后一条还在等 Reward。打分进程可以读取写好的回答，但如果 Trainer 要用这四条组成一个 GRPO 组，现在还不能更新。它得知道缺的是哪条、哪个字段，没必要反复把整批 Tensor 搬过来检查。
+同一道题，Rollout（采样）生成了 A、B、C、D 四条回答。A 一写好，奖励进程就能先给它打分；但 D 的奖励还没到，Trainer（训练进程）就不能拿这四条做这一次 GRPO 更新。**TransferQueue 是强化学习后训练中的样本交接层：先查需要的字段齐不齐，再取实际数据。** 下文以 [v0.2.0](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0) 为准。
 
-这就是 TransferQueue 的切入点：先查样本的字段有没有齐，再去取选中的数据。下面沿这一组回答看看这两步分别在哪里做。实现以 [v0.2.0 正式版](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0) 为准。
+<div id="一、训推分离与-rl-数据管理需求" aria-hidden="true"></div>
+<div id="一次-grpo-更新-同一道题的四条回答怎么走" aria-hidden="true"></div>
+<div id="四、基于-dataflow-的异步任务编排" aria-hidden="true"></div>
 
-## 一、训推分离与 RL 数据管理需求
+<div id="策略版本与一步异步约束" aria-hidden="true"></div>
+<div id="microbatch-采样与负载均衡" aria-hidden="true"></div>
 
-Rollout 写回答，Reward 补分数，Trainer 读取完整的一组样本、更新策略，再把新权重同步给 Rollout。TransferQueue 管中间这段样本交接：谁写好了什么、谁读过、实际数据去哪里取。至于策略版本是否还能参与训练，以及新权重什么时候下发，由训练框架决定。
+## 一、为什么要按字段判断样本就绪？
 
-当这些计算任务跑在不同的 Worker 上，训练端面临两个先后相接的问题：这一组是否可用？可用后，从哪里取 Tensor？分开回答，就能在缺分时只查状态，在样本齐了以后才传数据。这套分工和训练、推理是否共卡是两个问题；分卡让计算资源可以各自调配，也多了跨设备传输和参数同步要考虑。
-
-### 一次 GRPO 更新：同一道题的四条回答怎么走？
-
-假设当前策略版本是 v17，一道图文题采四条回答。下面是教学例子，字段名与角色怎么划分要看具体训练框架，不代表所有 GRPO 部署都一样。
-
-1. **准备输入。** 主控把 Prompt 放进本轮数据流。这四条轨迹可共用一份图像特征：若使用 SimpleStorage 的 `kv_link`，先把特征存入公共分区，再由四个样本链接引用；回答、奖励各存各的。这不是推理引擎的 KV Cache，也不是四条轨迹共享一份生成结果。
-2. **Rollout 出样本。** 推理 Worker 用 v17 生成 A、B、C、D，回写 Response，并记录生成时的策略版本。训练需要的 token 概率按框架方案记录或补算；若配置还需要参考策略的 Logprobs，就由相应的计算角色另行产出。TransferQueue 只记录字段就绪和交付字段，不计算这些概率。
-3. **Reward 打分并凑齐一组。** A 最早完成，Reward 只需要读到 A 的回答和评估输入，就能先写分数；不用等 D。可 GRPO 要用同一 Prompt 下回答的相对表现算优势，因此在这个例子里，D 的分数未出，训练端还不能把 A 当作可独立开训的一整组。**单条可以打分，和整组可以训练，是两个不同的就绪条件。** 组大小和策略版本的准入由训练框架/采样策略决定。
-4. **Trainer 取数、更新参数。** D 的分数还没写好，而这个示例只有这一组可供选择，`GET_META` 就返回空 `BatchMeta`，客户端稍后再查。D 补齐后，Controller 返回选中的索引和字段描述；Trainer 拿着这些索引去存储端取 Tensor。元数据用 MessagePack 编码，Tensor 是另一次读取。拿到一组有效样本后，训练侧依配置计算优势、执行前后向并更新 Actor，训练批次还可以再拆成 Microbatch。若只需部分图像帧，可让 SimpleStorage 的 GET Parser 在存储侧先切片；字节走哪条网络路径由存储后端决定。
-5. **同步权重，开始下一轮。** Trainer 得到 v18，训练框架把新权重同步给 Rollout。若前后两轮重叠，v17 的未完成轨迹能不能用于后续更新，是框架的版本与算法约束，不是 TransferQueue 看见字段都齐了就能决定的事。
-
-如果 Trainer 卡住，先问它现在拿到了什么。连索引都没拿到，查 D 有没有打完分、Controller 有没有选出整组；索引已经返回，再查 Tensor 从存储到训练侧走了多久。如果训练已经结束、只等 v18 生效，问题在权重同步，跟样本队列没关系。更完整的算法与框架角色见[大模型 RL 后训练框架](./rl-posttraining-frameworks.md)；对照实现时可看 [TransferQueue 训练流程示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/recipe/simple_use_case/single_controller_demo.py) 与 [verl 的 TransferQueue 文档](https://github.com/verl-project/verl/blob/main/docs/data/transfer_queue.md)。
-
-<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
-<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段"><img width="720" height="458" src="../public/diagrams/tq-figure-1.svg" alt="Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段" loading="lazy" /></button></div>
-  <figcaption><div align="center">计算任务与数据系统解耦：生产者写入样本，消费者按字段就绪状态读取</div></figcaption>
-</figure>
-</div>
-
-上图是一条样本在几个阶段之间的交接；有多组 Rollout 和 Update 同时运行时，下一张图展示数据如何在它们之间重新分配。
-
-<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
-<figure class="asb-figure" style="--asb-figure-width: 320px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="320" height="279" src="../public/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button></div>
-  <figcaption><div align="center">TransferQueue 在生产端与消费端之间动态重组数据流。图中署名：知乎 @小波基；来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">TransferQueue 介绍</a>。</div></figcaption>
-</figure>
-</div>
-
-## 二、TransferQueue 的控制面与数据面
-
-D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字段状态。Trainer 先问 Controller 能不能选出这一组，再通过 StorageManager 找到实际数据。第一步是<strong>控制面</strong>，第二步是<strong>数据面</strong>；Ray 可以启动、发现这些进程，但不等于每次读样本都通过 Ray 对象传输。
-
-<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
-<figure class="asb-figure" style="--asb-figure-width: 580px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="580" height="355" src="../public/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button></div>
-  <figcaption><div align="center">Actor、Reference、Reward、Rollout Controller 与 StorageUnit 的交互。图中虚线与实线区分控制与数据关系。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
-</figure>
-</div>
-
-### 样本索引、字段就绪与消费状态
-
-把一个 Global Batch 看成一张逻辑表：<strong>行是样本索引，列是 Prompt、Response、Reward、Logprobs 等字段</strong>。不同任务接力生产字段，Controller 维护相应状态；真实字段值存放在数据面，而不是把所有 Tensor 都塞进 Metadata。
+这组样本不是一次写完的：采样进程先写回答，奖励进程读到哪条就可以先给哪条打分，再把分数写回同一条样本。奖励进程只要 A 的回答和评估输入就能开工；训练进程却要比较同题四条回答的表现，因此要等这一组所需的字段全齐。**同一条样本能不能读，要看读的人准备用它做什么。**
 
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 650px">
@@ -75,85 +35,24 @@ D 补写分数时，分数值存进 StorageUnit，Controller 则更新 D 的字�
 </figure>
 </div>
 
-就绪表只记录逻辑状态，真正的字段值可以分散在不同 StorageUnit 上。下一张图展示这些字段怎样被并发读写。
+这种交接方式让采样和打分可以重叠，不必等四条回答全部生成才开始评分。但哪些回答属于同一组、允许训练使用多旧的策略采样结果、何时同步新权重，仍由训练框架决定。TransferQueue 不替算法做这些决定。
+
+<details>
+<summary>展开：多组样本的原始工作流与异步时间线</summary>
 
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
-<figure class="asb-figure" style="--asb-figure-width: 570px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="570" height="360" src="../public/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button></div>
-  <figcaption><div align="center">字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 720px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段"><img width="720" height="458" src="../public/diagrams/tq-figure-1.svg" alt="Rollout、Reward 和 Trainer 使用 TransferQueue 交接样本字段" loading="lazy" /></button></div>
+  <figcaption><div align="center">计算任务与数据系统解耦：生产者写入样本，消费者按字段就绪状态读取</div></figcaption>
 </figure>
 </div>
 
-例如，某 Trainer 要求字段 `response`、`reward` 和 `logprobs`，那么仅有 Prompt 或 Response 的样本都不能直接满足该请求。<strong>Ready 不是一个笼统的“样本完成”布尔值，而要结合请求字段和消费任务判断。</strong> 消费状态也需要区分 Task，不能把一个任务消费过直接理解成所有下游任务都不可再读。
-
-## 三、PUT / GET 请求的完整执行路径
-
-沿用回答与奖励分开产出的例子。本节先追踪生产方怎样写字段、更新就绪状态，再看训练方怎样按要求选出样本并取回数据。调用路径对应 [TransferQueueClient](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/client.py)、[Python Controller](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/controller.py) 和 [AsyncSimpleStorageManager](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/managers/simple_storage_manager.py)，聚焦正常读写流程。
-
-### PUT：索引分配、字段存储与状态更新
-
-1. <strong>生产者发起写入</strong>。调用客户端的 `async_put(data, metadata=...)`；当没有 Metadata 时，客户端可以借助 Controller 的 `GET_META(mode="insert")` 获取或分配 Global Index。
-2. <strong>数据面选择 StorageUnit</strong>。SimpleStorageManager 根据全局索引路由，把字段值发送给对应的 StorageUnit。
-3. <strong>控制面更新字段状态</strong>。写入完成后的 Metadata / 生产状态通知使消费者能判断哪些字段已经就绪；要区分实际 Payload 落盘（或落内存）和 Metadata 就绪这两个事件。
-
-这里的 `BatchMeta` 不是样本内容本身。它记录索引、字段 Schema 等信息，为后续读写提供依据。
-
-### GET：元数据选择与字段读取
-
-读取操作首先向 Controller 请求满足条件的 Batch Metadata：
-
-```python
-# 示例调用形状来自 TransferQueueClient API；省略 tq.init() 等初始化
-meta = await client.async_get_meta(
-    data_fields=["response", "reward", "logprobs"],
-    batch_size=4,
-    partition_id="train_0",
-    mode="fetch",
-    task_name="trainer",
-)
-if meta.size:
-    batch = await client.async_get_data(meta)
-```
-
-这个例子只放了同一题的四条回答，所以批大小设成 4 就够。一个 Partition 如果混有多道题，`batch_size=4` 只限制数量，不保证同题；要由上层组织候选，或在支持自定义 Sampler 的后端保持 prompt 分组。v0.2.0 的 Rust Controller 在 `tq.init` 收到自定义 Sampler 配置时会告警，仍用 Rust Controller 的内置 FIFO 采样，不切回 Python。
-
-对应的核心源码职责：
-
-1. **Client 发出 Metadata 请求**：[`async_get_meta`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/client.py#L272)。发送 `GET_META` ZMQ 请求，接收 `BatchMeta`。
-2. **Controller 选样本并标记消费**：[`get_metadata`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/controller.py#L1382)。执行 `fetch` 时，筛选字段已就绪且尚未被当前任务消费的索引；按 Sampler 的结果登记消费并生成 Metadata。
-3. **Client 发起 Tensor 读取**：[`async_get_data`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/client.py#L503)。根据 `BatchMeta` 调用 StorageManager 的读取方法。
-4. **StorageManager 按索引路由**：[`get_data`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/managers/simple_storage_manager.py#L739)。将索引转发到相应 StorageUnit，读完后按原顺序组装。
-5. **StorageUnit 返回数据**：[`get_data`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/simple_storage.py#L219)。按字段名和 Global Index 读取对应的数据。
-
-**v0.2.0：没取到就绪样本，立即返回空 `BatchMeta`（`size == 0`）。** 比如 Trainer 还缺 Reward，这次 `get_meta()` / `async_get_meta()` 不会在 Controller 里等 Reward 写回来。等数据的是调用方：`StreamingDataset` 已内置重试，自定义调用方要判断空结果并安排重试。旧的 `polling_mode` 在这版已弃用且不再生效。这样，消费者的等待不会占住 Controller，挡在生产者的就绪通知前面。
-
-空结果和读取失败不是一回事。上面追踪的 Python 路径在选中样本时就登记消费，不等 Tensor 读完或训练完成。**空结果可以重新查询；已经选中、随后读数据失败，要按上层的消费与重试规则处理**，不能当成同一种重试。
-
-查到样本后，Controller 要把索引和字段描述送回客户端。**MessagePack 是这里的二进制编码格式，不是传 Tensor 的网络协议。** v0.2.0 的 Controller ZMQ 回复改用原生 MessagePack，而不是 Python `pickle`。样本 tag 应是字符串键的字典，值用 `None`、布尔、64 位整数、浮点、字符串、字节、列表和同类嵌套字典；自定义 Python 对象先转换。Controller、Client 和 Storage 进程应一起升级。若版本升级还要恢复旧 Checkpoint，先核对其中的非原生元数据；另外，不要依赖 Controller ZMQ 回复携带 `BatchMeta.extra_info`，该通道不返回它。[v0.2.0 兼容性说明](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)
-
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
-<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图"><img width="760" height="396" src="../public/diagrams/tq-put-get-sequence.svg" alt="Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图" loading="lazy" /></button></div>
-  <figcaption><div align="center">先取 Metadata，再取 Payload；写入同样区分索引状态与实际字段的传输</div></figcaption>
+<figure class="asb-figure" style="--asb-figure-width: 320px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：多 Rollout 和多 Update 的动态数据路由"><img width="320" height="279" src="../public/images/figures/transferqueue-01.png" alt="多 Rollout 和多 Update 的动态数据路由" loading="lazy" /></button></div>
+  <figcaption><div align="center">TransferQueue 在生产端与消费端之间动态重组数据流。图中署名：知乎 @小波基；来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">TransferQueue 介绍</a>。</div></figcaption>
 </figure>
 </div>
-
-### 多 StorageUnit 路由与结果顺序恢复
-
-假设一次 GET 请求的 Global Index 顺序是 `[12, 7, 4, 9]`。使用两个 SimpleStorageUnit 且按 `global_index % 2` 路由：SU0 接收 `[12, 4]`，SU1 接收 `[7, 9]`。数据可能先后从不同 Unit 返回，但消费者预期的 Batch 顺序仍是 `[12, 7, 4, 9]`。
-
-<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
-<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装"><img width="670" height="349" src="../public/diagrams/tq-storage-routing.svg" alt="Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装" loading="lazy" /></button></div>
-  <figcaption><div align="center">示例使用两个 Unit，演示按索引路由和输出位置恢复；不是固定的物理集群拓扑</div></figcaption>
-</figure>
-</div>
-
-这段逻辑在 [`_group_by_hash`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/managers/simple_storage_manager.py#L305) 中明确可见：一边记录各 Unit 需要的 `global_indexes`，一边保留它们在原 Batch 的 `batch_positions`。<strong>并发读写不仅要搬对数据，还要把它放回正确位置。</strong>
-
-## 四、基于 DataFlow 的异步任务编排
-
-有了样本索引、字段就绪状态和按需读取机制，就可以让不同阶段的计算任务按自身进度推进，而不要求每次都由上游直接调用下游 RPC。
 
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
@@ -162,8 +61,6 @@ if meta.size:
 </figure>
 </div>
 
-回看[同一道题的四条回答](#一次-grpo-更新-同一道题的四条回答怎么走)：A 可以先打分，D 没补齐时整组不能训练。DataFlow 带来的重叠发生在各角色之间；它不改变下游对完整组和版本准入的要求。下面的时间线画的是这种重叠。
-
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure" style="--asb-figure-width: 735px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：传统工作流与 TransferQueue 流式 DataLoader 的重叠"><img width="735" height="448" src="../public/images/figures/transferqueue-05.png" alt="传统工作流与 TransferQueue 流式 DataLoader 的重叠" loading="lazy" /></button></div>
@@ -171,75 +68,80 @@ if meta.size:
 </figure>
 </div>
 
-### 策略版本与一步异步约束
+</details>
 
-DataFlow 让<strong>任务执行时间</strong>更灵活，但不自动保证 On-policy 条件。所谓“一步异步”，通常是让训练使用由上一策略版本生成的数据；它是一种需要明确约束的调度方式，并非 TransferQueue 的默认语义或所有算法都能无条件接受的策略。
+<div id="二、transferqueue-的控制面与数据面" aria-hidden="true"></div>
+<div id="三、put-get-请求的完整执行路径" aria-hidden="true"></div>
 
-例如要在训练更新模型时继续运行 Rollout，就必须知道每条样本由哪一个策略版本生成，并制定样本准入、权重更新和旧数据清理规则。<strong>数据系统提供状态与交付能力，算法层决定可接受的策略滞后。</strong>
+<div id="样本索引、字段就绪与消费状态" aria-hidden="true"></div>
+<div id="put-索引分配、字段存储与状态更新" aria-hidden="true"></div>
+<div id="get-元数据选择与字段读取" aria-hidden="true"></div>
+<div id="多-storageunit-路由与结果顺序恢复" aria-hidden="true"></div>
+<div id="七、transferqueue-核心源码路径" aria-hidden="true"></div>
 
-### Microbatch 采样与负载均衡
+## 二、Trainer 怎么取走一组样本？
 
-Response 长度不同会造成每个 DP Worker 的 Token 工作量不同。合理的采样和 Microbatch 分配有机会减少长尾等待，而不仅是平均分配相同数目的样本。能否实现及收益大小取决于 Sampler 的具体实现、元数据字段和运行配置。
+D 的分数要写进存储后端，写完才向 Controller 更新就绪状态。Trainer 取数也分两步：
 
-## 五、存储后端：SimpleStorage 与 MooncakeStore
-
-完成 Batch 选择之后，下一问题是<strong>真实 Tensor 存放在哪里、怎么跨节点交付</strong>。StorageManager 把上层请求与不同 Backend 分开，数据面并不是 Controller 内部的一个普通 Python List。
+1. **先查控制面。** Controller 按请求字段和消费任务筛选样本。D 的奖励还没写好、又没有别的可用组时，v0.2.0 立即返回空 `BatchMeta`，由调用方稍后再查。D 补齐后，返回选中的样本索引和字段描述。这些索引和描述叫**元数据（metadata）**。
+2. **再读数据面。** Trainer 凭索引从存储后端取回回答、奖励、训练所需的 Tensor 等**实际数据（payload）**。查状态没有搬动整批 Tensor；查到索引也不等于数据已经送达。
 
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
-<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：StorageManager 对多个 Backend 暴露统一数据操作"><img width="620" height="310" src="../public/diagrams/tq-figure-7.svg" alt="StorageManager 对多个 Backend 暴露统一数据操作" loading="lazy" /></button></div>
-  <figcaption><div align="center">相同逻辑数据请求可以交由不同后端处理，但它们的内存与网络路径不同</div></figcaption>
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图"><img width="760" height="396" src="../public/diagrams/tq-put-get-sequence.svg" alt="Producer、Controller、StorageManager 和 StorageUnit 的 PUT GET 时序图" loading="lazy" /></button></div>
+  <figcaption><div align="center">先取 Metadata，再取 Payload；写入同样区分索引状态与实际字段的传输</div></figcaption>
 </figure>
 </div>
 
-### SimpleStorage 的索引存储与访问
-
-SimpleStorage 是默认的存储后端，以 CPU 内存为主，也可配置本地 SSD Offload。它以多个 SimpleStorageUnit 组织样本数据，AsyncSimpleStorageManager 负责协调；StorageUnit 可分布在不同 Ray 节点上。v0.2.0 把网络部分拆给 `PayloadTransfer`，默认实现仍是 ZMQ，不因此承诺端到端零拷贝。
-
-在基础实现里，`StorageUnitData.put_data` 以 Global Index 为 Key 写入每个字段，`get_data` 根据字段名与索引读回结果。多个 StorageUnit 分担存储与网络请求，并不等于每个 Unit 都保存一份完整的 Global Batch。
-
-#### 同一份图像特征，怎样少存、少传？
-
-回到开头那道图文题。A、B、C、D 的回答和分数各自记录，只有图像特征相同。**`kv_link` 解决「存几份」**：先把 `features` 写入公共分区，再让每条样本的 `features` 链到同一份值；`response` 和 `reward` 仍各写各的。读样本时，上层可以同时拿到公共字段和私有字段。这是显式建立引用，不是自动按内容查重，也不保证每个接收端只收一次。删掉样本链接后，可另行回收不再被引用的公共值。[共享字段示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/tutorial/07_shared_fields.py)
-
-**存储侧 Parser 解决「本次要送哪些值」**。PUT 可以只传 StorageUnit 能访问的文件路径，由它读文件、解码后存下；GET 则可以在 StorageUnit 上选出需要的帧或 Tensor 行，再发送结果。比如这次只要第 0、2 行，就不必把整个 Tensor 送回客户端才切。GET 不修改已存数据；PUT/GET 的 Parser 都不改变样本数、顺序和字段名。节省的是客户端与存储端之间未用到的 Payload，存储端仍要承担读文件或切片开销。[Parser 示例](https://github.com/Ascend/TransferQueue/blob/v0.2.0/tutorial/08_data_parser.py)
-
-剩下的才是**字节怎么过网**。`PayloadTransfer` 把监听、请求和关闭（`listen` / `request` / `shutdown`）从存储逻辑里分出去：StorageUnit 仍决定存什么、切什么，传输后端决定怎么收发。v0.2.0 默认是 `ZmqPayloadTransfer`，并去掉了旧 SimpleStorageUnit 的 ZMQ Proxy 转发一跳；RDMA、UCX、NIXL 是可以接入的方向，不是这个版本给 SimpleStorage 自带的网络实现。MooncakeStore 的 RDMA 属于另一条路径。[传输接口](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/payload_transfer/base.py) · [v0.2.0 发布说明](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)
-
-这几个名字不在同一层：ZMQ 用来收发消息；RDMA 是网卡访问远端已注册内存的能力；[UCX](https://github.com/openucx/ucx/blob/master/docs/source/index.rst) 是通信库，可在适用条件下使用 TCP、InfiniBand 或 RoCE；[NIXL](https://github.com/ai-dynamo/nixl/blob/main/docs/BackendGuide.md) 是数据传输库，可以用 UCX 等作为底层插件。即便以后写了一个 NIXL 适配器，也还要看实际选了哪种传输路径。
-
-#### 适用场景与瓶颈
-
-- 优点：依赖相对少、部署与调试成本低；很适合本地调试、功能验证和初期分布式训练。
-- 限制：经典内存路径主要使用 CPU DRAM；跨节点传输、序列化和 Host↔GPU 拷贝可能成为吞吐瓶颈，启用可选 SSD 路径时还需分析磁盘 I/O。
-- <strong>分布式能力</strong>：SimpleStorage 可通过多个 StorageUnit 分担存储与请求，并不局限于单机字典。
-
-### MooncakeStore 的分层存储与远程传输
-
-MooncakeStore 是 TransferQueue 的高性能 KV 型存储 Backend，支持层次化存储及可配置的 TCP/RDMA 数据传输。它通常需要额外的 Mooncake 软件组件、元数据协调服务、内存段配置以及网络能力。文档将其标为 beta，具体接口和配置应以所用版本为准。
-
-MooncakeStore 更像一个可远程访问的共享数据层：写入方以 Key 标识数据，读取方使用对应 Key/元信息找到数据。和 SimpleStorage 一样，训练框架可以通过上层统一接口访问它，但底层的数据放置、迁移和传输路径不同。
-
-#### 配置示意与必要条件
-
-这四条样本是否走 RDMA，先看实际的 `protocol`，不能只看后端名。
+这里还有一个要分清的失败场景：Python 控制面在选中样本时就登记消费。因此「没选到样本」可以继续查；「已经选中、后来读数据失败」要按上层的恢复规则处理，不能当作前一种情况重试。
 
 <details>
-<summary>查阅：MooncakeStore 配置与部署条件</summary>
+<summary>展开：控制面架构原图与存储单元路由</summary>
 
-```yaml
-backend:
-  storage_backend: MooncakeStore
-  MooncakeStore:
-    protocol: rdma          # 也可配置为 tcp
-    use_gdr: false         # GPU Direct RDMA 另有硬件要求
-    metadata_server: localhost:50050
-    master_server_address: localhost:50051
-```
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
+<figure class="asb-figure" style="--asb-figure-width: 580px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TransferQueue 控制平面数据平面和训练推理角色"><img width="580" height="355" src="../public/images/figures/transferqueue-02.png" alt="TransferQueue 控制平面数据平面和训练推理角色" loading="lazy" /></button></div>
+  <figcaption><div align="center">Actor、Reference、Reward、Rollout Controller 与 StorageUnit 的交互。图中虚线与实线区分控制与数据关系。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
+</figure>
+</div>
 
-上述配置用于说明关键参数，并非完整部署文件。MooncakeStore 的实际传输协议以配置为准：启用该后端不意味着必然使用 RDMA，GPUDirect RDMA 还依赖受支持的 GPU、NIC、驱动与初始化条件。
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
+<figure class="asb-figure" style="--asb-figure-width: 570px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：StorageUnit 上按样本行字段列组织的并发读写"><img width="570" height="360" src="../public/images/figures/transferqueue-03.png" alt="StorageUnit 上按样本行字段列组织的并发读写" loading="lazy" /></button></div>
+  <figcaption><div align="center">字段分布到多个 StorageUnit，并允许不同阶段并发读写不同样本字段。来源：<a href="https://zhuanlan.zhihu.com/p/1930244241625449814">知乎 @小波基</a>。</div></figcaption>
+</figure>
+</div>
+
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 670px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装"><img width="670" height="349" src="../public/diagrams/tq-storage-routing.svg" alt="Global Index 通过取模路由至两个 StorageUnit 并按原始位置组装" loading="lazy" /></button></div>
+  <figcaption><div align="center">示例使用两个 Unit，演示按索引路由和输出位置恢复；不是固定的物理集群拓扑</div></figcaption>
+</figure>
+</div>
 
 </details>
+
+<div id="五、存储后端-simplestorage-与-mooncakestore" aria-hidden="true"></div>
+<div id="六、rdma、零拷贝与性能验证" aria-hidden="true"></div>
+<div id="mooncakestore-的分层存储与远程传输" aria-hidden="true"></div>
+
+<div id="simplestorage-的索引存储与访问" aria-hidden="true"></div>
+<div id="同一份图像特征-怎样少存、少传" aria-hidden="true"></div>
+<div id="适用场景与瓶颈" aria-hidden="true"></div>
+<div id="配置示意与必要条件" aria-hidden="true"></div>
+<div id="存储后端的选型维度" aria-hidden="true"></div>
+<div id="样本存储与模型显存管理的区别" aria-hidden="true"></div>
+<div id="预注册-bufferpool-为什么能加速-mooncakestore" aria-hidden="true"></div>
+<div id="性能验证方法" aria-hidden="true"></div>
+<div id="八、总结-transferqueue-的能力与系统边界" aria-hidden="true"></div>
+<div id="controller-与传输层的后续演进" aria-hidden="true"></div>
+<div id="参考资料" aria-hidden="true"></div>
+
+## 三、样本存在哪，跨节点怎么取？
+
+Trainer 的读法不变，真正保存和传输字段的是后端。**SimpleStorage** 主要用主机内存，v0.2.0 默认用 ZeroMQ（ZMQ）收发实际数据。比如四条图文回答共用同一份图像特征，用 `kv_link` 可以只存一份、让四条样本分别引用；如果一次只需要部分帧，存储侧的 GET Parser 还能先切片再传。这分别解决「存几份」和「传多少」。
+
+**MooncakeStore** 是另一种后端，用键来存取样本字段。假设 Trainer 要取 D 的回答，而存着它的是另一台机器。D 还在主机内存时，就从内存取；如果启用了 SSD Offload，且 D 的内存副本已被驱逐，Trainer 仍用同一个键，持有 SSD 副本的 Mooncake 进程会先把它读进缓冲区，再按配置把数据发到读取端。**SSD 决定数据存在哪一层，TCP 或 RDMA 决定数据怎么过网。** 走 RDMA 不代表 SSD 直达 GPU，也不代表读完会自动在共享内存里再留一份副本。[Mooncake SSD Offload 说明](https://github.com/kvcache-ai/Mooncake/blob/v0.3.14/docs/source/deployment/ssd/ssd-offload.md)
 
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
@@ -248,56 +150,19 @@ backend:
 </figure>
 </div>
 
-### 存储后端的选型维度
+选后端时，分开看容量与传输。v0.2.0 修复的是**启用 SSD 后数据已写盘、DRAM 却没能回收**的问题。项目的双节点 RDMA 验证写入了 240 个 8 MiB 的对象，总量超过 1.50 GiB 的 DRAM；从另一节点抽查的 56 个对象全部逐位一致，其中 40 个已经从 DRAM 驱逐。这个实验验证了数据能从 SSD 取回，不是 SSD 加速的测试。[修复与验证记录](https://github.com/Ascend/TransferQueue/pull/254)
 
-<div class="asb-table-kicker">SimpleStorage 与 MooncakeStore 对比</div>
+<details>
+<summary>展开：后端选择与 RDMA 暂存示意</summary>
 
-<table align="center">
-<thead>
-<tr>
-<th>评估项</th>
-<th>SimpleStorage</th>
-<th>MooncakeStore</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>核心定位</td>
-<td>易使用的 CPU 内存存储后端</td>
-<td>支持分层存储和可配置网络传输的 KV 后端</td>
-</tr>
-<tr>
-<td>网络路径</td>
-<td>v0.2.0 默认走 ZMQ；传输接口可替换</td>
-<td>可根据配置选择 TCP / RDMA</td>
-</tr>
-<tr>
-<td>部署前提</td>
-<td>相对较少的外部依赖</td>
-<td>需要额外组件、元信息服务与内存段配置</td>
-</tr>
-<tr>
-<td>重点核对</td>
-<td>CPU 拷贝、序列化、网络瓶颈</td>
-<td>RDMA/GDR 是否真的启用、注册与缓冲区开销</td>
-</tr>
-<tr>
-<td>性能结论</td>
-<td>需结合实测</td>
-<td>不能仅凭后端名称断言一定更快</td>
-</tr>
-</tbody>
-</table>
+RDMA 传输需要网卡能访问的注册内存。预注册 BufferPool 把缓冲区提前备好，分摊每次读写的分配和注册开销；读到的 Tensor 仍可能需要拷进暂存区。v0.2.0 扩展了 CPU Tensor 写入和非 Tensor 读写的复用路径。发布测试中，两节点 RoCE 的 Large Simple 吞吐比 v0.1.8 提高 36.8%，其中写入达到 180 Gbps。这些是后端的测试结果，不能用来推算训练加速比。
 
-选择后端不能仅看“是否支持 RDMA”。需要结合真实的字段类型、单次 Payload 大小、并发量、网络资源、部署维护成本和训练端的等待时间。
-
-### 样本存储与模型显存管理的区别
-
-D 的分数或者样本 Tensor 没到，先查 TransferQueue。样本已经到齐，但 Actor 没有显存做更新，才是 [TMS 和训练状态卸载](./gpu-memory-vmm-tms-offload.md)要解决的问题。一个管样本交接，一个管模型和训练状态占用的显存。
-
-## 六、RDMA、零拷贝与性能验证
-
-在上面的 GET 例子里，Trainer 已拿到 `[12, 7, 4, 9]` 的元数据。选出索引之后，剩下的延迟来自真实字段值送到消费端。即便都能走 RDMA，同一份 Tensor 是否先进入主机缓冲、最终是否还要复制到 GPU，也会改变这次 GET 的成本。分析这条路径，需要分别明确四个问题：<strong>源数据位于哪块内存、有没有中间 Buffer、网络使用哪种协议、最终 Tensor 在哪块设备上供训练消费。</strong>
+<div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 620px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：StorageManager 对多个 Backend 暴露统一数据操作"><img width="620" height="310" src="../public/diagrams/tq-figure-7.svg" alt="StorageManager 对多个 Backend 暴露统一数据操作" loading="lazy" /></button></div>
+  <figcaption><div align="center">相同逻辑数据请求可以交由不同后端处理，但它们的内存与网络路径不同</div></figcaption>
+</figure>
+</div>
 
 <div align="center" class="asb-figure-wrap asb-figure-wrap--compact">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 690px">
@@ -306,92 +171,6 @@ D 的分数或者样本 Tensor 没到，先查 TransferQueue。样本已经到�
 </figure>
 </div>
 
-<div class="asb-table-kicker">RDMA、零拷贝与 GPUDirect 的区别</div>
-
-<table align="center">
-<thead>
-<tr>
-<th>概念</th>
-<th>含义</th>
-<th>不能直接推断的事</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>RDMA</td>
-<td>在支持的网络、内存注册与协议条件下进行远程内存访问</td>
-<td>使用 RDMA 不代表全链路零拷贝</td>
-</tr>
-<tr>
-<td>CPU Host Buffer</td>
-<td>数据可先经过可访问、可注册的 CPU 内存缓冲区</td>
-<td>可能仍存在 CPU 复制或布局转换</td>
-</tr>
-<tr>
-<td>GPUDirect RDMA</td>
-<td>在硬件与驱动支持下，让 NIC 直接访问 GPU 相关内存</td>
-<td>不代表应用层没有序列化、Staging 或额外拷贝</td>
-</tr>
-<tr>
-<td>End-to-end Zero Copy</td>
-<td>需要逐段确认数据路径与内存所有权</td>
-<td>不能只看网络协议名称作出判断</td>
-</tr>
-</tbody>
-</table>
-
-例如：即使网络阶段使用 RDMA，某个 Tensor 也可能先被复制到 CPU 的已注册缓冲区，再经网络传输。真正想证明“GPU 到 GPU 零拷贝”，需要检查每个缓冲区的位置、数据转换/序列化步骤，以及源和目的端的 GPU Direct 路径。
-
-TransferQueue 的 Mooncake GDR 文档明确指出：GDR 是可选路径，依赖 protocol: rdma、use_gdr: true 以及硬件支持；它还会为每个启用 GDR 的进程准备固定 GPU staging buffer。因而即使使用 GDR，也不应把整条训练数据流水线简化成“永远没有拷贝”。
-
-### 预注册 BufferPool 为什么能加速 MooncakeStore？
-
-RDMA 网卡要访问一段内存，应用得先准备网卡可访问的注册缓冲区。如果每次 PUT 都临时申请并注册，成本就会跟请求数一起增长。**预注册 BufferPool 是提前注册一组缓冲区，传输前借一块，等网络操作结束再归还。** 它摊薄的是缓冲区注册和分配的成本，不意味着原始 Tensor 天生就在那块缓冲区，也不等于 GPU 到 GPU 零拷贝。
-
-v0.2.0 将这个做法扩到 CPU Tensor PUT（`use_put_buffer_pool: true` 显式打开），以及 RDMA 下的非 Tensor GET/PUT。非 Tensor PUT 可以把序列化结果直接写进借来的缓冲区，省掉先写临时缓冲、再拷进去的一步。官方与 v0.1.8 的对比中，Large Simple 吞吐提升 **36.8%**，其 PUT 达 **180 Gbps**；Large Complex 提升 **19.9%**。这是指定负载下后端的数字，不是 Controller 的 req/s，更不是整个训练的加速比。[发布说明与性能报告入口](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)
-
-**SSD Offload 则在管冷数据留在哪。** 它不是给 RDMA 准备的 BufferPool。v0.2.0 移除了会阻碍 MooncakeStore 驱逐对象的硬编码长租期；启用并正确配置 SSD Offload 后，才有从 DRAM 驱逐并使用 SSD 的路径，不等于默认把数据全写盘。
-
-### 性能验证方法
-
-性能评估应固定模型、采样数量、响应长度、GPU 数、节点和网络条件，综合观测：Rollout→Trainer 交付延迟（p50/p95）、单位时间可交付样本数、CPU DRAM 峰值、GPU 占用、序列化耗时、网络吞吐和 Trainer 等待数据的空闲时间。还要区分冷启动与稳态，避免把元数据服务启动时间混进每批传输耗时。
-
-后续验证建议将延迟拆成三个层次：Controller Metadata RPC 延迟、Storage Backend 传输延迟，以及从 Rollout 完成到 Trainer 实际可用 Batch 的<strong>端到端交付延迟</strong>。一项后端网络加速不一定等价于训练吞吐同比例提高。
-
-## 七、TransferQueue 核心源码路径
-
-定位卡点先看 `GET_META` 是否返回，再看选中的 Tensor 有没有送达；要读具体实现再打开下面的索引。
-
-<details>
-<summary>查阅：读写、采样和存储源码</summary>
-
-下列源码入口分别对应前文讨论的元数据选择、样本路由和字段访问流程。
-
-1. [`interface.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/interface.py)：先看对训练和推理 Worker 暴露的 API。
-1. [`client.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/client.py)：分别跟进读取 Metadata、读取 Payload 与写入这三条请求。
-1. [`controller.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/controller.py)：看如何筛选已就绪、未消费的索引，以及怎样把候选交给 Sampler。
-1. [`simple_storage_manager.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/managers/simple_storage_manager.py)：看 Global Index 怎样路由到 Unit，以及怎样恢复 Batch 顺序。
-1. [`simple_storage.py`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/simple_storage.py)：跟踪字段值怎样按 Index 写入与取回。
-1. [`config.yaml`](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/config.yaml)：最后核对实际启用的存储后端、协议和内存选项。
-
-<strong>阅读时要注意版本边界。</strong> 这些路径和行为按公开源码快照整理，正常读写示例追踪的是 Python Controller 路径。其他 Controller 后端或未来版本的采样、模块位置与接口可能不同。项目代码的提交版本和运行配置决定实际行为。
-
 </details>
 
-## 八、总结：TransferQueue 的能力与系统边界
-
-回到开头的四条回答：如果 Trainer 迟迟拿不到样本，先看第四条的 Reward 有没有写好。字段都齐了，再区分是 Controller 选样本慢，还是后端取 Tensor 慢。前者看排队、索引和编解码，后者看存储、拷贝和网络。换传输后端不会让 Reward 更早就绪；重写 Controller 也不会直接提高大 Tensor 的链路带宽。
-
-### Controller 与传输层的后续演进
-
-v0.2.0 的 Rust Controller 是可选后端：预构建 Linux wheel 已带扩展，库默认仍是 Python。发布所说的最高 421× 衡量的是单 Controller 的元数据 RPC，不是这里的 Tensor 数据面。Python 热路径、为什么不能据此判定 C++ 会慢，以及如何读这组测试，见 [《TransferQueue 重构：为什么用 Rust 而不是 C++？》](./transferqueue-python-cpp-rust.md)。
-
-## 参考资料
-
-MooncakeStore Client 源码：[github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/clients/mooncake_client.py](https://github.com/Ascend/TransferQueue/blob/v0.2.0/transfer_queue/storage/clients/mooncake_client.py)
-
-Mooncake GPUDirect RDMA 使用说明：[github.com/Ascend/TransferQueue/blob/v0.2.0/docs/storage_backends/mooncake_gdr.md](https://github.com/Ascend/TransferQueue/blob/v0.2.0/docs/storage_backends/mooncake_gdr.md)
-
-Relax Selective Offload PR #85：[github.com/redai-studio/Relax/pull/85](https://github.com/redai-studio/Relax/pull/85)
-
-这些架构图用于解释数据流与组件边界，不代表运行时 Profiling 结果；关于吞吐、延迟和零拷贝的结论，应以具体设备与部署条件下的测试为准。
+排查时看 Trainer 卡在哪一步：**没拿到索引，查字段是否齐、样本有没有被选中；拿到索引却没收到数据，查存储和传输。** Rust Controller 改的是前一步，为什么选 Rust 以及如何读性能数据，见[TransferQueue 重构](./transferqueue-python-cpp-rust.md)。

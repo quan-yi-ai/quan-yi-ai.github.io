@@ -200,9 +200,7 @@ export HF_HUB_OFFLINE=1
 </tbody>
 </table>
 
-## 九、总结：把日志当作资源与状态转换的证据
-
-这个案例最有代表性的观察是：<strong>0.6B 模型的权重不是占用最多显存的部分，KV Cache 才是主要资源；Graph Capture 则是一项可能显著影响冷启动时间的准备工作。</strong> 排查启动慢时，按时间戳拆开权重加载、Graph 捕获和网络等待；排查并发不足时，优先检查 KV token 预算和调度限制。
+<div id="九、总结-把日志当作资源与状态转换的证据" aria-hidden="true"></div>
 
 ## 参考资料
 

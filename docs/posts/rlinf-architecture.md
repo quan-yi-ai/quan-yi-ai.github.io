@@ -146,19 +146,17 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 
 该路径也可以用别的暂停方式：`in_place` 保留旧 KV 并用新权重接着生成；`drain` 等在途请求结束再更新。前者省了重算，但新权重会读到旧权重算出的 KV；后者把切换推迟到在途请求结束。这里说的是这条 SGLang 路径，不代表其他后端或共卡配置也这样做。
 
-## 六、阅读和扩展 RLinf 的建议路径
+<div id="六、阅读和扩展-rlinf-的建议路径" aria-hidden="true"></div>
 
-如果目标是实现某项 RL Infra 功能，从<strong>实际入口脚本</strong>向内追踪，往往比先读遍全部目录更有效。
+<details>
+<summary>扩展 RLinf 时，从哪里看源码？</summary>
 
-1. 在 `examples/` 中确定对应任务及 YAML，识别配置和硬件资源假设。
-2. 阅读 [Runner](https://github.com/RLinf/RLinf/tree/main/rlinf/runners) 的 `run()`，找出训练 step 的实际阶段顺序。
-3. 确认 Runner 创建了哪些 WorkerGroup，以及它们的 Rank 与 Placement。
-4. 沿 [Channel](https://github.com/RLinf/RLinf/tree/main/rlinf/scheduler/channel) 检查生产、读取、Batch Schema 与背压行为。
-5. 进入 [Actor / Rollout Worker](https://github.com/RLinf/RLinf/tree/main/rlinf/workers)，核对 Logprob、Loss、Optimizer 和模型版本。
-6. 最后再追踪 [Hybrid Engine](https://github.com/RLinf/RLinf/tree/main/rlinf/hybrid_engines) 的权重格式和传输细节。
+从实际的任务入口和 YAML 找到 [Runner](https://github.com/RLinf/RLinf/tree/main/rlinf/runners)，先确认它创建了哪些 Worker，以及样本字段怎样经 Channel 交付。若换了训练或推理后端，再核对 Actor 与 Rollout 之间的权重格式、版本以及目标 rank。仓库外的新算法或后端还要确认所需模块已在相关 Worker 进程中导入；只在 Driver 注册不够。
 
-对于仓库外的新算法或后端，还需要确认插件/注册模块是否在每个 Ray Worker 进程中被导入。Driver 中已经注册的 Python 对象，并不会自动传播为所有独立进程的模块状态。
+</details>
 
-## 七、总结：RLinf 的真正系统边界
+<div id="七、总结-rlinf-的真正系统边界" aria-hidden="true"></div>
+
+## 六、怎么判断卡在样本还是权重？
 
 回到 A、B、C：C 还在等搜索时，Actor 可以先用已经完整的 A、B。C 完成以后还要过样本准入；如果它正在生成时撞上换权重，旧 KV 怎么处理，要看推理端的暂停方式。排障先判断在等的是组就绪、样本交付还是 Rollout 恢复，三种等待不能靠调同一个参数来解决。

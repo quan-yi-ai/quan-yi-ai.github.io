@@ -32,7 +32,7 @@ lastUpdated: false
 
 ## 2. PD 分离：减少两类工作互相抢资源，但要搬 KV
 
-<strong>PD 分离</strong>是把 Prefill 和 Decode 分到不同的执行资源。Prefill Worker 处理输入，Decode Worker 接过需要的 KV 数据和请求状态，再接着生成。分离前就有 KV Cache；**分离新增的是跨 Worker 的交接，不是发明了 KV Cache**。Decode Worker 通常要把数据写进自己管理的槽位，不能直接拿对方的本地 GPU 地址来用。如果还启用了投机解码，交接的状态可能不只目标模型的 KV；不同草稿器要不要单独缓存、Prefill 是否需要真正起草，见[投机解码的 KV 分组与传输](./speculative-decoding-guide.md#draft-target-kv)。
+<strong>PD 分离</strong>是把 Prefill 和 Decode 分到不同的执行资源。Prefill Worker 处理输入，Decode Worker 接过需要的 KV 数据和请求状态，再接着生成。分离前就有 KV Cache；**分离新增的是跨 Worker 的交接，不是发明了 KV Cache**。Decode Worker 通常要把数据写进自己管理的槽位，不能直接拿对方的本地 GPU 地址来用。如果 Decode 侧已有可复用前缀，支持这种协作的实现可以只传缺的部分，具体取决于配置。如果还启用了投机解码，交接的状态可能不只目标模型的 KV；不同草稿器要不要单独缓存、Prefill 是否需要真正起草，见[投机解码的 KV 分组与传输](./speculative-decoding-guide.md#draft-target-kv)。
 
 判断拆分有没有用，至少看两个量：
 
@@ -102,11 +102,7 @@ RadixAttention 的前缀缓存可以用压缩前缀树来理解。树里可以�
 
 <div id="_5-回到那条长-prompt-三种「复用」别混在一起" aria-hidden="true"></div>
 
-## 5. 回到那条长 prompt：三件事别混在一起
-
-- **一条请求往后生成**：读历史 KV，只为新位置写 KV。
-- **另一条请求来了**：查共同前缀，能命中就少算一段 Prefill。
-- **同一条请求做 PD 分离**：让 Decode Worker 拿到它需要的 KV；这是跨 Worker 交接，不等于自动能复用上一轮对话。若 Decode 侧已经有可复用的前缀，支持这种协作的实现可以只传缺的那一段，但不能把它当成所有配置的默认行为。
+<div id="_5-回到那条长-prompt-三件事别混在一起" aria-hidden="true"></div>
 
 长 prompt 影响正在生成的请求，先看调度和 TTFT／TPOT；同样的前缀反复被计算，再查匹配粒度、淘汰和请求落在哪个 Worker。分清是哪一层的问题，才知道应该调 PD 划分、显存池，还是前缀缓存。
 
