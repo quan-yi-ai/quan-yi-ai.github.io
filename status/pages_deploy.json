@@ -63,7 +63,7 @@
       "rl-posttraining-frameworks": {
         "status": 200,
         "article_header": true,
-        "figures": 4
+        "figures": 5
       },
       "agentic-rl-infrastructure": {
         "status": 200,
@@ -83,7 +83,7 @@
       "speculative-decoding-guide": {
         "status": 200,
         "article_header": true,
-        "figures": 13
+        "figures": 14
       },
       "rlkernel-moe-router-consistency": {
         "status": 200,
@@ -103,8 +103,8 @@
     },
     "migrated_articles_all_ok": false
   },
-  "run_id": "48269253607",
-  "source_sha": "e60e4d10c98de1f909cb44d06ac3be14bccc30bd",
+  "run_id": "48269753113",
+  "source_sha": "601f9762d2561b00f037756ccd7df269e8c1f776",
   "build": "success",
   "deploy": "success",
   "result": "success"
