@@ -36,6 +36,15 @@ lastUpdated: false
 
 [DeepSeek 开源的 EPLB](https://github.com/deepseek-ai/EPLB)是一个**放置算法**。它吃进去的是每个逻辑专家的预计负载和可用的物理槽位，给出每个专家的副本数和位置。一个直观的理解是：如果某专家预计有 80 个 token，有两份副本，规划时可先按每份预计 40 个来算。DeepSeek 的实现反复给「预计负载 ÷ 当前副本数」最大的专家增加副本，再把副本按负载分配到设备。它还有分层策略，把专家组和节点约束纳入计算，不是单看哪张卡最闲。
 
+DeepSeek 的官方算例里，每层有 12 个逻辑专家，加 4 个副本槽位。以第一层为例，图中专家 5 同时出现在 Node 0 的 GPU 0 和 GPU 1 上：两个槽位各自装着一份相同的专家权重，但各自处理分到的 token。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek EPLB 专家副本放置原图"><img width="1534" height="234" src="../public/images/figures/moe-original/deepseek-eplb-example.png" alt="DeepSeek EPLB 分层放置：两台机器各有四张 GPU，每张 GPU 有两个专家槽位，重复的编号表示同一逻辑专家的副本" loading="lazy" /></button></div>
+  <figcaption><div align="center">图 2：每行对应一层 MoE；左右各是一个节点，每个蓝色竖栏是一张 GPU。图源：<a href="https://github.com/deepseek-ai/EPLB#interface-and-example">DeepSeek EPLB 官方仓库</a>。</div></figcaption>
+</figure>
+</div>
+
 规划完成后，框架要维护两套信息：**逻辑专家对应哪些物理槽位**，以及**各槽位实际装的是谁的权重**。前向过程可以这样读：
 
 1. **Router 选逻辑专家。** 这个 token 还是选 A，通常也沿用 Router 给 A 的组合权重。
@@ -49,7 +58,7 @@ lastUpdated: false
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 680px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA Wide-EP 原图：EPLB 在三张 GPU 间重排不同热度的专家，缓解最忙卡的负载"><img width="1280" height="720" src="../public/images/figures/moe-original/nvidia-wide-ep-figure-4.gif" alt="NVIDIA Wide-EP 原图：EPLB 在三张 GPU 间重排不同热度的专家，缓解最忙卡的负载" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 2：三张卡的专家槽位没有增加；变化的是专家的摆放。图源：<a href="https://developer.nvidia.com/blog/scaling-large-moe-models-with-wide-expert-parallelism-on-nvl72-rack-scale-systems/">NVIDIA Wide-EP 技术博客图 4</a>。</div></figcaption>
+  <figcaption><div align="center">图 3：三张卡的专家槽位没有增加；变化的是专家的摆放。图源：<a href="https://developer.nvidia.com/blog/scaling-large-moe-models-with-wide-expert-parallelism-on-nvl72-rack-scale-systems/">NVIDIA Wide-EP 技术博客图 4</a>。</div></figcaption>
 </figure>
 </div>
 

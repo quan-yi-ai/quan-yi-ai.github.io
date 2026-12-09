@@ -181,6 +181,13 @@
       "bytes": 383899,
       "width": 1280,
       "height": 720
+    },
+    {
+      "path": "/images/figures/moe-original/deepseek-eplb-example.png",
+      "sha256": "da65769930c919d3d7086853fa58016880bb17a41f15d6bcb27acfc48866a90f",
+      "bytes": 36438,
+      "width": 1534,
+      "height": 234
     }
   ]
 }
