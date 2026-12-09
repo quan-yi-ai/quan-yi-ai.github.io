@@ -28,7 +28,7 @@
       },
       "rust": {
         "http_status": 200,
-        "updated_heading": true,
+        "updated_heading": false,
         "old_editorial_heading_absent": true,
         "figure_count": 2
       },
@@ -103,8 +103,8 @@
     },
     "migrated_articles_all_ok": false
   },
-  "run_id": "48279561257",
-  "source_sha": "d174628232d0f36d954d7082c5c19f03ec9acbe0",
+  "run_id": "48280392611",
+  "source_sha": "aa3e9d529265da4a1151a3ee1f9d04519b1da826",
   "build": "success",
   "deploy": "success",
   "result": "success"
