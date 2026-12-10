@@ -42,5 +42,6 @@
   "transferqueue-python-cpp-rust": "2026-12-03T22:43:44+08:00",
   "transformer-parallel-attention": "2026-12-03T22:43:44+08:00",
   "transformer-pre-post-norm": "2026-12-03T23:14:31+08:00",
-  "vllm-v1-request-lifecycle": "2026-12-04T00:02:55+08:00"
+  "vllm-v1-request-lifecycle": "2026-12-04T00:02:55+08:00",
+  "mflashkv": "2026-12-11T00:45:40+08:00"
 }

@@ -31,6 +31,7 @@
 
 ## 推理服务与性能评测
 
+- <strong>[MFlashKV 中的 Co-design](./mflashkv.md)</strong> — MiniMax M4 如何提前两层选块、对齐 4 KiB KV 页，并用 GPU 发起的异步 I/O 把读盘与解码计算重叠。
 - <strong>[大模型性能指标](./llm-performance-metrics.md)</strong> — 训练与推理指标的定义、计算方法和影响因素。
 - <strong>[vLLM V1 的请求调度与执行](./vllm-v1-request-lifecycle.md)</strong> — 沿请求解释前端、连续批处理、缓存、GPU Worker 和流式输出。
 - <strong>[自回归模型与 DiT 的推理机制](./ar-dit-omni-inference.md)</strong> — 对照生成、掩码、瓶颈与并行，再看 Qwen3-Omni 的流式语音优化。

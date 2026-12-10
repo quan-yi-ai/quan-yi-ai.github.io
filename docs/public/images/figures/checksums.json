@@ -237,6 +237,76 @@
       "bytes": 221850,
       "width": 2455,
       "height": 1205
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-01.png",
+      "sha256": "ea677e2b2f47d08e8db1f941de5509cc83cdac7e97156e91a9852d4f9ea3ca48",
+      "bytes": 105586,
+      "width": 1314,
+      "height": 664
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-05.png",
+      "sha256": "6d70112d85d6b0aaf9099de6553b3a704c109ad13acc39475e5101a4a27c329e",
+      "bytes": 83532,
+      "width": 1304,
+      "height": 688
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-08.png",
+      "sha256": "dd3335391115618a1884c32534472cfd52dcda17b5a39dd27c9c767faf068753",
+      "bytes": 44868,
+      "width": 1517,
+      "height": 382
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-09.png",
+      "sha256": "c4b034197f140eb2e2a05983d8e5ccf48d7a96c09cc393e282eca797ee791690",
+      "bytes": 94192,
+      "width": 1517,
+      "height": 606
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-06.png",
+      "sha256": "5862ea9abdc50b43d312bd6751b7198d815b64c9fc9999f0758efdd7f24fa864",
+      "bytes": 113141,
+      "width": 1517,
+      "height": 455
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-11.png",
+      "sha256": "e91ea76b275dd20c77fc25f5c48cb20b108c4591ff070d47901c3be6a7e1a585",
+      "bytes": 120095,
+      "width": 1404,
+      "height": 636
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-12.png",
+      "sha256": "4f217f8fb416ad9db5a0a93c1a572ae2b35299b06e19f9e1670907884f0e47bc",
+      "bytes": 106234,
+      "width": 1517,
+      "height": 798
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-03.png",
+      "sha256": "e23b433c5d6f3412b8e296413f4f054b80d36068b2ad92be7002f6c3eb420420",
+      "bytes": 96163,
+      "width": 1336,
+      "height": 664
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-18.png",
+      "sha256": "8da8b242cff2427771d3f18ee2bc22bbfe2b524580693980a9ade566758384dc",
+      "bytes": 112717,
+      "width": 1517,
+      "height": 535
+    },
+    {
+      "path": "/images/figures/mflashkv/figure-15.png",
+      "sha256": "9a9454397fe916a9d213a55c5d88cef38aa6779e5a210c76b3b1556986d9f7ee",
+      "bytes": 84824,
+      "width": 1880,
+      "height": 372
     }
   ]
 }
