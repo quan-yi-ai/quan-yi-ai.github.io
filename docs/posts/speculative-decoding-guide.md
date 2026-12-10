@@ -82,9 +82,13 @@ tags: [inference]
 
 N-gram 和后缀匹配从已有文本找候选。上下文里有重复代码、固定模板或复述任务时，命中机会更高。遇到新内容，能检索到的候选可能很短。
 
-[Draft & Verify](https://arxiv.org/abs/2309.08168)用同一目标模型跳过部分层来起草，再用完整模型验证。[Lookahead](https://arxiv.org/abs/2402.02057)通过目标模型的 Jacobi 迭代构造和验证候选。两者都省掉了单独训练的草稿网络，但仍然要执行模型计算。
+[Draft & Verify](https://arxiv.org/abs/2309.08168)用同一目标模型跳过部分层来起草，再用完整模型验证。[Lookahead](https://arxiv.org/abs/2402.02057)通过目标模型的 Jacobi 迭代构造和验证候选。两者都省掉了单独训练的草稿网络，但仍然要执行模型计算。EAGLE-3 论文表 1 在 Vicuna-13B、MT-Bench、temperature=0 下给出的相对普通解码加速，Prompt Lookup 是 **1.58×**，Lookahead 是 **1.65×**。[同组对照](https://arxiv.org/html/2503.01840v3#S4.T1)
 
 ## 三、学习型草稿：从逐 token 到动态树
+
+学习型方法可以沿两条设计路线看：**逐步起草**用前一个候选作条件，从独立小模型走到复用目标特征的 EAGLE；**并行起草**从 Medusa 的多头走到 DFlash 的整块预测，DSpark 再补回相邻位置的条件依赖。DeepSeek-V3 的链式 MTP 是原生预测模块的设计，别把它和 Medusa 的独立头归成同一种并行。
+
+演进脉络可对照 [MOFANG 的投机解码演进](https://xiaomofang.github.io/posts/inference/speculative-decoding-evolution-mtp-eagle-dflash-dspark.html)；下文架构和数据按各论文的实验口径看。
 
 ### 独立小模型：先把目标模型的多轮前向合成一轮
 
@@ -117,7 +121,7 @@ N-gram 和后缀匹配从已有文本找候选。上下文里有重复代码、�
 <details>
 <summary>展开：固定一个位置，沿 MTP 深度看一次索引</summary>
 
-$
+$$
 \begin{aligned}
 u &= \mathrm{RMSNorm}(h_i^{k-1}),\\
 v &= \mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k})),\\
@@ -136,6 +140,8 @@ $$
 这里的 $[u;v]$ 表示拼接，$M_k$ 把拼接后的向量投影回主干维度。$z^k$ 和 $h^k$ 是按位置组成的序列，Transformer 模块处理整段 $z^k$；最终再从位置 $i$ 的 $h_i^k$ 经输出头预测目标。MTP 模块与主模型共享嵌入和输出头。训练时接入的是真实 token，起草时接入的是候选 token。草稿越长，越多位置会依赖先前的预测，接受长度和额外计算需要一起测量。
 
 </details>
+
+DeepSeek-V3 报告中，额外预测的第二个 token 在不同生成主题下接受率为 **85%–90%**，作者报告输出速率为普通解码的 **1.8×**。这是 V3 的部署结果，不是 MTP 通用收益。[DeepSeek-V3 §5.4.3](https://arxiv.org/html/2412.19437v2#S5.SS4.SSS3)
 
 ### EAGLE：带 token 条件的特征预测
 
@@ -185,7 +191,7 @@ EAGLE-2 主要改变的是**怎么分配树预算**。EAGLE-3 改的是**草稿�
 
 ### DFlash / DSpark：并行主干与轻量位置依赖
 
-顺序起草每多猜一个位置，通常要多走一步。DFlash 把多个待预测位置放进同一次草稿前向，依靠目标模型特征一次产出一个候选块。起草快了，但某个位置得分时，前一个位置具体会选出哪个 token 还没确定，块内衔接可能变差。[DFlash](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dflash/)
+顺序起草每多猜一个位置，通常要多走一步。DFlash 把多个待预测位置放进同一次草稿前向，把前缀的目标模型特征投影为各草稿层可读取的 K/V，用锚点和掩码占住待预测位置，一次产出一个候选块。起草快了，但某个位置得分时，前一个位置具体会选出哪个 token 还没确定，块内衔接可能变差。[DFlash](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dflash/)
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 750px">
@@ -459,4 +465,3 @@ $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全
 
 
 <div id="八、总结" aria-hidden="true"></div>
-
