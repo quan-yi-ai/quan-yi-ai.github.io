@@ -1,6 +1,6 @@
 ---
 title: 投机解码如何加速 LLM 生成？
-description: 解释投机解码怎样批量验证候选 token、保持目标分布，以及草稿器的分类、阶段重叠和在线更新。
+description: 按草稿来源梳理投机解码，从独立小模型、多头和特征复用，到动态树与并行块，并对照论文实测。
 sidebar: false
 aside: right
 outline: [2, 2]
@@ -15,9 +15,7 @@ tags: [inference]
   <h1 id="speculative-decoding" tabindex="-1">投机解码如何加速 LLM 生成？</h1>
 </div>
 
-LLM 每生成一个 token，都要等上一步的结果。如果先猜出接下来几个 token，能不能一次检查多个位置，少跑几次目标模型？
-
-这个思路可以类比 CPU 的分支预测：先沿预测的方向执行，等真实结果出来，再决定哪些工作能提交。换到 LLM，**猜的是接下来几个 token，负责检查的是目标模型**。这就是[投机解码（Speculative Decoding）](https://proceedings.mlr.press/v202/leviathan23a.html)：先提出候选（Draft），再由目标模型批量验证（Verify），最后只提交通过验证的连续前缀，并在需要时校正。
+投机解码让目标模型一次验证多个候选 token，少跑几轮串行前向。方法之间最关键的区别是：**候选从哪里来、能不能一次起草多个位置，以及目标模型值得验证多少**。独立小模型省的是每一步的成本，动态树少验希望不大的分支，并行块则尝试直接少走几步。它们解决的是不同问题，不是一条所有模型都要走的升级路线。
 
 ## 一、一次目标模型前向，怎样验证多个 token？
 
@@ -32,114 +30,11 @@ LLM 每生成一个 token，都要等上一步的结果。如果先猜出接下�
 </figure>
 </div>
 
-加速来自减少目标模型的串行前向次数。尤其在小 batch 下，如果一次验证几个候选的成本低于逐个运行目标模型，而且能接受足够长的前缀，这笔额外的起草开销就有机会省回来。下一节先回答：**草稿可以来自另一个分布，提交的结果还能和目标模型一致吗？**
+加速来自减少目标模型的串行前向次数。尤其在小 batch 下，如果一次验证几个候选的成本低于逐个运行目标模型，而且能接受足够长的前缀，这笔额外的起草开销就有机会省回来。
 
-## 二、为什么换了草稿，输出分布还能保持一致？
+## 二、草稿从哪里来？ {#四、草稿来源怎么分}
 
-如果目标策略是贪心解码，就逐个比较候选和目标模型在当前前缀下的 argmax。一旦不一致，提交目标模型选出的 token，并丢掉后续草稿。
-
-随机采样时，验证要回答的是概率问题。对**同一个已确认前缀**，设目标模型的下一 token 分布为 $p$，草稿的提议分布为 $q$。经典 Speculative Sampling 先从 $q$ 抽一个候选 $x$。对可能抽到的候选，$q(x)>0$，其接受概率为：
-
-$$
-a(x)=\min\left(1,\frac{p(x)}{q(x)}\right).
-$$
-
-草稿提出 $x$ 的概率是 $q(x)$，乘上接受概率，就留下 $\min(p(x),q(x))$ 的概率质量。若 $q$ 给某个 token 的概率太小，接受路径就补不满它在 $p$ 中应有的份额。**拒绝后的校正抽样，专门把这些没填满的份额补回来。**
-
-记 $[u]_+=\max(u,0)$，总拒绝概率为 $\rho$。仅在 $\rho>0$ 时需要构造校正分布 $r$：
-
-$$
-\begin{aligned}
-\rho &= 1-\sum_x\min(p(x),q(x)) \\
-&=\sum_x[p(x)-q(x)]_+,\\
-r(x)&=\frac{[p(x)-q(x)]_+}{\rho}.
-\end{aligned}
-$$
-
-当 $\rho>0$ 时，最终输出 $x$ 的总概率为
-
-$$
-\begin{aligned}
-&q(x)a(x)+\rho r(x)\\
-&=\min(p(x),q(x))\\
-&\quad+[p(x)-q(x)]_+\\
-&=p(x).
-\end{aligned}
-$$
-
-当 $q(x)=0$ 时，接受路径对这个 $x$ 的贡献为零，公式中的 $p(x)/q(x)$ 无需计算。若 $p=q$，所有候选都通过，无需校正。
-
-拿贪心草稿举个例子：草稿总是提议 A，而目标给 A、B、C 的概率分别是 60%、30%、10%。A 以 60% 的概率通过；剩下 40% 的拒绝情形中，校正分布按 3:1 选 B 或 C。于是最终概率还是 60%、30%、10%。**草稿用贪心，并不要求目标也改成贪心。**
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 400px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：接受拒绝采样保持目标分布的手写推导"><img width="400" height="533" src="../public/images/figures/speculative-decoding-guide-01.jpg" alt="接受拒绝采样保持目标分布的手写推导" loading="lazy" /></button></div>
-  <figcaption><div align="center">单 Token 的接受质量为 min(p(t), q(t))，拒绝后的校正路径补回 max(0, p(t)−q(t))。</div></figcaption>
-</figure>
-</div>
-
-把这条规则用于每一步，就得到与目标模型相同的条件分布。实现需要拿到草稿**实际使用**的 $q$，并让 $p$ 与所配置的目标采样策略一致。即使分布一致，同一个 seed 下的文本仍可能不同，因为随机数的使用顺序可以变化。
-
-接受率也不能只看目标模型的最大概率。固定前缀下，标准随机采样的单位置接受率是 $\sum_x\min(p(x),q(x))$：如果两边分布相同，哪怕最高概率只有 0.73，接受率仍是 100%。连续接受到第 3 个位置的概率，要乘的是三个位置在此前均接受条件下的通过率，不是把目标模型的 top-1 概率机械地连乘。
-
-## 三、草稿更准，为什么还可能更慢？
-
-**为什么一次验证多个位置，可能比逐个跑便宜？** 低 batch 的普通 Decode 中，目标模型的线性层每一步要读权重，却只处理少量新位置。验证时，候选位置的输入已经摆好，同一轮的矩阵乘法能让更多位置复用权重。这样，每读取一字节数据可能完成更多计算，也就是提高了计算访存比。小模型起草也可能因为每步读取的权重更少而比较便宜；但 Draft 并没有免掉访存，一些草稿器仍要串行生成候选。
-
-这里要区分**算过的候选**和**真正提交的 token**。批量验证多算了位置，可能还要读更多 KV、做更多注意力计算；被拒绝的位置不产生可用输出。所以下面的比较以每个提交 token 的成本为准。高并发下如果普通 Decode 已经把 GPU 用得很满，或者草稿通过率偏低，验证的额外工作也可能拖低总吞吐。
-
-对串行执行的一轮，记 $A$ 为平均提交的 token 数， $T_d$ 和 $T_v$ 分别为起草和验证耗时， $T_{\mathrm{overhead}}$ 为本轮的管理开销。平均每个提交 token 的耗时约为
-
-$$
-\frac{T_d+T_v+T_{\mathrm{overhead}}}{A}.
-$$
-
-$A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全接受时额外采出的目标 token。比较一大一小两个草稿器，假设两者每轮的验证与管理开销合计均为 8 ms：
-
-<table align="center">
-<thead>
-<tr>
-<th>草稿器</th>
-<th align="right">起草耗时</th>
-<th align="right">平均提交 token 数</th>
-<th align="right">每个提交 token 的耗时</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>小草稿器</td>
-<td align="right">2 ms</td>
-<td align="right">2</td>
-<td align="right">5.00 ms</td>
-</tr>
-<tr>
-<td>大草稿器</td>
-<td align="right">8 ms</td>
-<td align="right">3</td>
-<td align="right">5.33 ms</td>
-</tr>
-</tbody>
-</table>
-
-大草稿器每轮多交付一个 token，耗时却涨得更多。小草稿器更划算，不代表开投机解码一定更快：若同负载下普通解码每 token 只需 4 ms，表中两个方案都更慢。**先和不开投机的路径比，再比较草稿器。** 参数更多可能提高预测质量，也会增加计算与访存。加长草稿同样会增加工作量，越靠后的候选越依赖之前的位置全部通过。
-
-<div align="center" class="asb-figure-wrap">
-<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大投机解码性能取舍图"><img width="700" height="452" src="../public/diagrams/speculative-tradeoff.svg" alt="Draft 长度、接受长度、目标验证成本与实际加速收益关系" loading="lazy" /></button></div>
-  <figcaption><div align="center">Draft 成本、接受长度与目标验证成本共同决定收益，不能只根据接受率比较方法。</div></figcaption>
-</figure>
-</div>
-
-草稿器的设计就在改变这个比值：从哪里拿候选、一次能提出多少，以及为这些候选要付多少起草成本。
-
-## 四、草稿来源怎么分？
-
-按**候选是否来自专门学习的草稿器**，可以分成两类。一类使用独立小模型或附加在目标模型上的预测模块。另一类直接复用文本或目标模型已有的计算路径。两类都要提出候选，所以下面用「无额外草稿器」指代后一类。
-
-先记住这个分法即可。遇到具体方法时，只问它从哪里拿候选、这一轮要付多少起草成本。
-
-<details>
-<summary>查阅：常见草稿方案按来源分类</summary>
+按**有没有专门学习的草稿器**分两类。无额外草稿器也会提出候选；区别是不用额外训练一套专门做草稿的网络。候选是什么形状（链、树、块），是另一条轴。
 
 <table align="center">
 <thead>
@@ -183,21 +78,23 @@ $A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全
 </tbody>
 </table>
 
-</details>
-
-按来源分组之后，还可以问**草稿是逐步生成，还是一次提出多个位置**。这个区别决定了起草要等几次前向。下面先看不需要额外草稿器的两种做法，再看学习型草稿器怎样处理位置之间的依赖。
-
 ### 无额外草稿器：文本复用与目标模型复用
 
 N-gram 和后缀匹配从已有文本找候选。上下文里有重复代码、固定模板或复述任务时，命中机会更高。遇到新内容，能检索到的候选可能很短。
 
 [Draft & Verify](https://arxiv.org/abs/2309.08168)用同一目标模型跳过部分层来起草，再用完整模型验证。[Lookahead](https://arxiv.org/abs/2402.02057)通过目标模型的 Jacobi 迭代构造和验证候选。两者都省掉了单独训练的草稿网络，但仍然要执行模型计算。
 
+## 三、学习型草稿：从逐 token 到动态树
+
+### 独立小模型：先把目标模型的多轮前向合成一轮
+
+经典方案用较小的自回归模型逐个起草；目标模型一次验证整段候选。小模型单步便宜，却仍要逐 token 等待，还要维持自己的权重和 KV。原始论文在 **T5-XXL、以标准 T5X 为基线**的实验里报告 **2–3×** 加速；这不是所有生成任务的通用倍率。[原始论文](https://proceedings.mlr.press/v202/leviathan23a.html)
+
 ### Medusa：共享上下文，多头预测
 
-Medusa 在共享隐藏状态上增加多个未来位置预测头。各头共享上下文，但预测较远位置时没有像自回归草稿那样显式消费刚采样的前一候选。例如上下文允许“of course”或“no problem”时，独立位置预测可能组合出不协调的续写。
+**独立小模型每多猜一个 token，通常就要再跑一小步。** Medusa 在共享隐藏状态上增加多个未来位置预测头，一次给出多个位置的候选。各头共享上下文，但预测较远位置时没有像自回归草稿那样显式消费刚采样的前一候选。例如上下文允许“of course”或“no problem”时，独立位置预测可能组合出不协调的续写。
 
-候选会组织成一棵经过筛选的树。验证时，Tree Attention 让每个节点只读取自己的祖先，避免混用不同分支的上文。Medusa 的 typical acceptance 有自己的接受策略，不能直接套用第二节的分布保持证明。[Medusa 论文](https://arxiv.org/abs/2401.10774)
+候选会组织成一棵经过筛选的树。验证时，Tree Attention 让每个节点只读取自己的祖先，避免混用不同分支的上文。Medusa 的 typical acceptance 有自己的接受策略，不能直接套用文末的分布保持证明。[Medusa 论文](https://arxiv.org/abs/2401.10774)
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 590px">
@@ -208,9 +105,19 @@ Medusa 在共享隐藏状态上增加多个未来位置预测头。各头共享�
 
 ### MTP：把前一预测深度的表示接入下一深度
 
-Medusa 的多个头共享同一个上下文。DeepSeek-V3 的 MTP 则把预测模块依次接起来。主干在位置 $i$ 预测 $t_{i+1}$，第 $k$ 个模块再将上一预测深度的表示与 $t_{i+k}$ 的嵌入合在一起，预测 $t_{i+k+1}$。[DeepSeek-V3 §2.2](https://arxiv.org/html/2412.19437v2#S2.SS2)
+**同一个上下文出多个头，头与头之间还缺直接条件。** DeepSeek-V3 的 MTP 把额外预测模块依次接起来，下一深度会看到前一位置的 token。它本来是训练目标，也可以拿到推理时做草稿，并不是 Medusa 的后续版本。主干在位置 $i$ 预测 $t_{i+1}$，第 $k$ 个模块再将上一预测深度的表示与 $t_{i+k}$ 的嵌入合在一起，预测 $t_{i+k+1}$。[DeepSeek-V3 §2.2](https://arxiv.org/html/2412.19437v2#S2.SS2)
 
-$$
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V3 原图：主模型和逐深度 MTP 模块"><img width="1170" height="521" src="../public/images/figures/paper-originals/spec-deepseek-v3-mtp.svg" alt="DeepSeek-V3 原图：主模型和逐深度 MTP 模块" loading="lazy" /></button></div>
+  <figcaption><div align="center">每增加一个预测深度，就把前一深度的表示和对应 token 的嵌入接起来。 来源：<a href="https://arxiv.org/html/2412.19437v2#S2.F3">DeepSeek-V3 技术报告图 3</a>。</div></figcaption>
+</figure>
+</div>
+
+<details>
+<summary>展开：固定一个位置，沿 MTP 深度看一次索引</summary>
+
+$
 \begin{aligned}
 u &= \mathrm{RMSNorm}(h_i^{k-1}),\\
 v &= \mathrm{RMSNorm}(\mathrm{Emb}(t_{i+k})),\\
@@ -227,6 +134,8 @@ $$
 </div>
 
 这里的 $[u;v]$ 表示拼接，$M_k$ 把拼接后的向量投影回主干维度。$z^k$ 和 $h^k$ 是按位置组成的序列，Transformer 模块处理整段 $z^k$；最终再从位置 $i$ 的 $h_i^k$ 经输出头预测目标。MTP 模块与主模型共享嵌入和输出头。训练时接入的是真实 token，起草时接入的是候选 token。草稿越长，越多位置会依赖先前的预测，接受长度和额外计算需要一起测量。
+
+</details>
 
 ### EAGLE：带 token 条件的特征预测
 
@@ -248,9 +157,42 @@ $$
 </figure>
 </div>
 
+### EAGLE-2：固定树浪费预算，改为按上下文展开
+
+同一个候选深度，在「10+2=」这种确定位置和开放式续写中的通过机会不同。**EAGLE-2 保留 EAGLE 草稿器，用它已有的置信度估计候选的通过机会**，把展开与验证预算更多分给有望通过的分支。不需要为树另外训练模型，真正是否接受仍由目标模型决定。[EAGLE-2 §4](https://arxiv.org/html/2406.16858v2#S4)
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 650px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：EAGLE-2 论文原图：固定树与按上下文调整的动态树"><img width="397" height="188" src="../public/images/figures/paper-originals/spec-eagle2-tree.svg" alt="EAGLE-2 论文原图：固定树与按上下文调整的动态树" loading="lazy" /></button></div>
+  <figcaption><div align="center">左边总给固定数量的分支；右边把相同问题在不同上下文中的候选树画出来。 来源：<a href="https://arxiv.org/html/2406.16858v2#S2.F4">EAGLE-2 论文图 4</a>。</div></figcaption>
+</figure>
+</div>
+
+### EAGLE-3：换掉草稿训练目标，让后几步也学得会
+
+EAGLE-2 主要改变的是**怎么分配树预算**。EAGLE-3 改的是**草稿器本身**：上一代要求中间向量去拟合目标模型的下一步特征，作者观察到数据加多以后收益有限。EAGLE-3 去掉特征回归约束，融合目标模型低、中、高层特征，用 token 预测训练；训练时把草稿自己的上一步输出回灌，让它学会在自己产生的输入上继续猜。它仍可配动态树。[EAGLE-3 §3](https://arxiv.org/html/2503.01840v3#S3)
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 740px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：EAGLE-3 原图：草稿网络使用自己的上一步输出训练"><img width="920" height="435" src="../public/images/figures/paper-originals/spec-eagle3-training.svg" alt="EAGLE-3 原图：草稿网络使用自己的上一步输出训练" loading="lazy" /></button></div>
+  <figcaption><div align="center">重点看第二步的输入如何取得；训练时就让草稿器面对自己前一步产生的向量。 来源：<a href="https://arxiv.org/html/2503.01840v3#S3.F6">EAGLE-3 论文图 6</a>。</div></figcaption>
+</figure>
+</div>
+
+同一组可比读数：EAGLE-3 论文表 1 的 **Vicuna-13B、MT-Bench、temperature=0**，相对普通 AR 解码，Medusa **2.07×**，EAGLE **3.07×**，EAGLE-2 **4.26×**，EAGLE-3 **5.58×**；表中后三者的平均接受长度为 **3.98 → 4.83 → 6.65**。这证实了该配置下整套方法的收益，不能把全部提升归到某一项改动。[EAGLE-3 表 1](https://arxiv.org/html/2503.01840v3#S4.T1)
+
+## 四、并行块：把多步起草压到一次前向
+
 ### DFlash / DSpark：并行主干与轻量位置依赖
 
 顺序起草每多猜一个位置，通常要多走一步。DFlash 把多个待预测位置放进同一次草稿前向，依靠目标模型特征一次产出一个候选块。起草快了，但某个位置得分时，前一个位置具体会选出哪个 token 还没确定，块内衔接可能变差。[DFlash](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dflash/)
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--source" style="--asb-figure-width: 750px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DFlash 论文原图：从目标特征一次并行起草整个块"><img width="624" height="281" src="../public/images/figures/paper-originals/spec-dflash-design.svg" alt="DFlash 论文原图：从目标特征一次并行起草整个块" loading="lazy" /></button></div>
+  <figcaption><div align="center">虚线分开起草与验证；一次草稿前向输出多个位置，右侧仍由目标模型验证。 来源：<a href="https://arxiv.org/html/2602.06036v2#S3.F2">DFlash 论文图 2</a>。</div></figcaption>
+</figure>
+</div>
 
 DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一个候选修正后一个位置。它还预测候选被接受的概率，让调度器决定要验证多长的前缀。[DSpark](https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dspark/)
 
@@ -261,7 +203,11 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 </figure>
 </div>
 
-并行草稿内部能交换隐藏状态，不代表后一个位置知道前一个位置最终**选中了哪个 token**。DSpark 的 Markov 修正解决的是后一个问题。其他方法可以把相邻位置的信息提前放进主干，也可以先生成候选、再挑衔接更自然的一条路径。这里不按模型名逐个展开：判断标准仍是新机制能否在不增加太多起草成本的前提下，让验证一次推进更多 token。
+并行草稿内部能交换隐藏状态，不代表后一个位置知道前一个位置最终**选中了哪个 token**。DSpark 的 Markov 修正解决的是后一个问题。其他方法可以把相邻位置的信息提前放进主干，也可以先生成候选、再挑衔接更自然的一条路径。块内依赖补回来仍有成本；验证长度也要随候选质量和负载调整。
+
+同一篇论文里的并发对照更有启发：DFlash 论文表 5 的 **单张 B200、SGLang／FlashInfer、Llama 3.1 8B Instruct、GSM8K**，并发 1 时，EAGLE-3（树预算 60）和 DFlash（块 10）的总输出吞吐分别是普通解码的 **1.9×、2.4×**；并发 32 时变成 **0.6×、1.6×**。表中 EAGLE-3 的平均接受长度 **4.55** 甚至高于 DFlash 的 **4.32**。在这组配置里，起草和验证多花的时间足以抵消更长的接受前缀。[DFlash 表 5](https://arxiv.org/html/2602.06036v2#S5.T5)
+
+DSpark 论文表 1 的 **Qwen3-8B、HumanEval** 对照，DFlash 与 DSpark 的平均接受长度分别是 **4.64 与 5.52**。这是起草质量指标，不代表吞吐也按同样比例增加。[DSpark 表 1](https://arxiv.org/html/2607.05147v1#S4.T1)
 
 ## 五、上线时怎么验证正确性和收益？
 
@@ -353,7 +299,7 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：自适应验证的在线接受率估计"><img width="950" height="541" src="../public/images/figures/spec-decode-adaptive.png" alt="自适应验证的在线接受率估计" loading="lazy" /></button></div>
-  <figcaption><div align="center">估计器用目标模型给出的接受与拒绝结果校准。图里的 p 是预测接受率，不是第二节的目标分布。图取自中文分享 PPT，参见 <a href="https://docs.google.com/presentation/d/1umt4WficFSuHlhgm7La9bSwROSdeRDDAMGX0b-SWO_0/edit">vLLM Office Hours #61</a>。</div></figcaption>
+  <figcaption><div align="center">估计器用目标模型给出的接受与拒绝结果校准。图里的 p 是预测接受率，不是附录中的目标分布。图取自中文分享 PPT，参见 <a href="https://docs.google.com/presentation/d/1umt4WficFSuHlhgm7La9bSwROSdeRDDAMGX0b-SWO_0/edit">vLLM Office Hours #61</a>。</div></figcaption>
 </figure>
 </div>
 
@@ -412,6 +358,105 @@ DSpark 保留并行草稿主干，再用较轻的低秩 Markov 模块按前一�
 
 草稿训练最直接的目标，是更好地预测**部署时的目标模型**，不是学另一个更强模型的表达风格。实践中可以用目标模型重新生成训练响应，并按线上流量覆盖代码、长上下文、多轮工具调用或思考段。是否需要重选目标模型的隐藏层、扩大草稿块、在线微调，应该用目标模型和真实负载重新验证，而不是把某个模型的实验配置当成通用配方。[Speculators 训练数据说明](https://docs.vllm.ai/projects/speculators/en/latest/tutorials/response_regeneration/)
 
-## 八、总结
+## 附录：分布保持与成本算例
 
-回到开头的问题：投机解码把原先逐 token 运行的多次目标前向，换成一次批量验证。能否加速，取决于多提交的 token 所省下的时间，能不能抵消额外的起草、验证和等待成本。对线上服务，用相同负载下的生成时延、吞吐和显存开销判断收益。
+### 二、为什么换了草稿，输出分布还能保持一致？
+
+如果目标策略是贪心解码，就逐个比较候选和目标模型在当前前缀下的 argmax。一旦不一致，提交目标模型选出的 token，并丢掉后续草稿。
+
+随机采样时，验证要回答的是概率问题。对**同一个已确认前缀**，设目标模型的下一 token 分布为 $p$，草稿的提议分布为 $q$。经典 Speculative Sampling 先从 $q$ 抽一个候选 $x$。对可能抽到的候选，$q(x)>0$，其接受概率为：
+
+$$
+a(x)=\min\left(1,\frac{p(x)}{q(x)}\right).
+$$
+
+草稿提出 $x$ 的概率是 $q(x)$，乘上接受概率，就留下 $\min(p(x),q(x))$ 的概率质量。若 $q$ 给某个 token 的概率太小，接受路径就补不满它在 $p$ 中应有的份额。**拒绝后的校正抽样，专门把这些没填满的份额补回来。**
+
+记 $[u]_+=\max(u,0)$，总拒绝概率为 $\rho$。仅在 $\rho>0$ 时需要构造校正分布 $r$：
+
+$$
+\begin{aligned}
+\rho &= 1-\sum_x\min(p(x),q(x)) \\
+&=\sum_x[p(x)-q(x)]_+,\\
+r(x)&=\frac{[p(x)-q(x)]_+}{\rho}.
+\end{aligned}
+$$
+
+当 $\rho>0$ 时，最终输出 $x$ 的总概率为
+
+$$
+\begin{aligned}
+&q(x)a(x)+\rho r(x)\\
+&=\min(p(x),q(x))\\
+&\quad+[p(x)-q(x)]_+\\
+&=p(x).
+\end{aligned}
+$$
+
+当 $q(x)=0$ 时，接受路径对这个 $x$ 的贡献为零，公式中的 $p(x)/q(x)$ 无需计算。若 $p=q$，所有候选都通过，无需校正。
+
+拿贪心草稿举个例子：草稿总是提议 A，而目标给 A、B、C 的概率分别是 60%、30%、10%。A 以 60% 的概率通过；剩下 40% 的拒绝情形中，校正分布按 3:1 选 B 或 C。于是最终概率还是 60%、30%、10%。**草稿用贪心，并不要求目标也改成贪心。**
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 400px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：接受拒绝采样保持目标分布的手写推导"><img width="400" height="533" src="../public/images/figures/speculative-decoding-guide-01.jpg" alt="接受拒绝采样保持目标分布的手写推导" loading="lazy" /></button></div>
+  <figcaption><div align="center">单 Token 的接受质量为 min(p(t), q(t))，拒绝后的校正路径补回 max(0, p(t)−q(t))。</div></figcaption>
+</figure>
+</div>
+
+把这条规则用于每一步，就得到与目标模型相同的条件分布。实现需要拿到草稿**实际使用**的 $q$，并让 $p$ 与所配置的目标采样策略一致。即使分布一致，同一个 seed 下的文本仍可能不同，因为随机数的使用顺序可以变化。
+
+接受率也不能只看目标模型的最大概率。固定前缀下，标准随机采样的单位置接受率是 $\sum_x\min(p(x),q(x))$：如果两边分布相同，哪怕最高概率只有 0.73，接受率仍是 100%。连续接受到第 3 个位置的概率，要乘的是三个位置在此前均接受条件下的通过率，不是把目标模型的 top-1 概率机械地连乘。
+
+### 三、草稿更准，为什么还可能更慢？
+
+**为什么一次验证多个位置，可能比逐个跑便宜？** 低 batch 的普通 Decode 中，目标模型的线性层每一步要读权重，却只处理少量新位置。验证时，候选位置的输入已经摆好，同一轮的矩阵乘法能让更多位置复用权重。这样，每读取一字节数据可能完成更多计算，也就是提高了计算访存比。小模型起草也可能因为每步读取的权重更少而比较便宜；但 Draft 并没有免掉访存，一些草稿器仍要串行生成候选。
+
+这里要区分**算过的候选**和**真正提交的 token**。批量验证多算了位置，可能还要读更多 KV、做更多注意力计算；被拒绝的位置不产生可用输出。所以下面的比较以每个提交 token 的成本为准。高并发下如果普通 Decode 已经把 GPU 用得很满，或者草稿通过率偏低，验证的额外工作也可能拖低总吞吐。
+
+对串行执行的一轮，记 $A$ 为平均提交的 token 数， $T_d$ 和 $T_v$ 分别为起草和验证耗时， $T_{\mathrm{overhead}}$ 为本轮的管理开销。平均每个提交 token 的耗时约为
+
+$$
+\frac{T_d+T_v+T_{\mathrm{overhead}}}{A}.
+$$
+
+$A$ 包括接受的草稿 token，以及本轮实际输出的校正 token 或全接受时额外采出的目标 token。比较一大一小两个草稿器，假设两者每轮的验证与管理开销合计均为 8 ms：
+
+<table align="center">
+<thead>
+<tr>
+<th>草稿器</th>
+<th align="right">起草耗时</th>
+<th align="right">平均提交 token 数</th>
+<th align="right">每个提交 token 的耗时</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>小草稿器</td>
+<td align="right">2 ms</td>
+<td align="right">2</td>
+<td align="right">5.00 ms</td>
+</tr>
+<tr>
+<td>大草稿器</td>
+<td align="right">8 ms</td>
+<td align="right">3</td>
+<td align="right">5.33 ms</td>
+</tr>
+</tbody>
+</table>
+
+大草稿器每轮多交付一个 token，耗时却涨得更多。小草稿器更划算，不代表开投机解码一定更快：若同负载下普通解码每 token 只需 4 ms，表中两个方案都更慢。**先和不开投机的路径比，再比较草稿器。** 参数更多可能提高预测质量，也会增加计算与访存。加长草稿同样会增加工作量，越靠后的候选越依赖之前的位置全部通过。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 700px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大投机解码性能取舍图"><img width="700" height="452" src="../public/diagrams/speculative-tradeoff.svg" alt="Draft 长度、接受长度、目标验证成本与实际加速收益关系" loading="lazy" /></button></div>
+  <figcaption><div align="center">Draft 成本、接受长度与目标验证成本共同决定收益，不能只根据接受率比较方法。</div></figcaption>
+</figure>
+</div>
+
+
+
+<div id="八、总结" aria-hidden="true"></div>
+
