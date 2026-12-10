@@ -909,13 +909,27 @@ html { scroll-behavior:smooth; }
   margin-top: 16px;
 }
 
-/* Keep displayed equations scrollable on narrow screens without a vertical scrollbar. */
-.VPDoc .vp-doc mjx-container[display="true"] {
+/* Scroll a wide equation as one row; never make MathJax itself a scroll box. */
+.VPDoc .vp-doc mjx-container {
+  overflow: visible;
+}
+.VPDoc .vp-doc .asb-display-math {
+  max-width: 100%;
+  margin-block: 1em;
+  padding-block: 0.75em;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-block: 0.5em;
 }
-.VPDoc .vp-doc mjx-container[display="true"] > svg {
+.VPDoc .vp-doc .asb-display-math::-webkit-scrollbar:vertical {
+  display: none;
+  width: 0;
+}
+.VPDoc .vp-doc .asb-display-math > mjx-container {
+  width: max-content;
+  min-width: 100%;
+  margin: 0 !important;
+}
+.VPDoc .vp-doc .asb-display-math > mjx-container > svg {
   display: block;
   margin-inline: auto;
 }

@@ -14,6 +14,16 @@ export default defineConfig({
   markdown: {
     math: true,
     config(md) {
+      // The SVG itself must not scroll. Only the outer block handles wide equations.
+      const renderMathBlock = md.renderer.rules.math_block
+      if (renderMathBlock) {
+        md.renderer.rules.math_block = (tokens, idx, options, env, self) => {
+          const math = renderMathBlock(tokens, idx, options, env, self)
+          if (!math.startsWith('<mjx-container ')) return math
+          return '<div class="asb-display-math" role="group" aria-label="数学公式" tabindex="0">' +
+            math.replace(/^<mjx-container tabindex="0" /, '<mjx-container ') + '</div>\n'
+        }
+      }
       // GitHub resolves article links from docs/posts. VitePress serves public files at the site root.
       md.core.ruler.after('inline', 'article_repository_paths', state => {
         const isShortHeader = (label: string) => {
