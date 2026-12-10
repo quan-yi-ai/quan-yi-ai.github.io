@@ -908,3 +908,14 @@ html { scroll-behavior:smooth; }
 .VPDoc .vp-doc .asb-figure-wrap + h3 {
   margin-top: 16px;
 }
+
+/* Keep displayed equations scrollable on narrow screens without a vertical scrollbar. */
+.VPDoc .vp-doc mjx-container[display="true"] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.5em;
+}
+.VPDoc .vp-doc mjx-container[display="true"] > svg {
+  display: block;
+  margin-inline: auto;
+}
