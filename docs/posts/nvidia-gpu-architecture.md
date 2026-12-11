@@ -63,12 +63,12 @@ H100 的完整框图里，L2 缓存横贯中间，上下是 8 个 GPC，每个 G
 <tr><td style="text-align:left">A100</td><td style="text-align:right">108</td><td style="text-align:right">40 MB</td><td style="text-align:left">同一颗 die 内分两半</td></tr>
 <tr><td style="text-align:left">H100 SXM</td><td style="text-align:right">132</td><td style="text-align:right">50 MB</td><td style="text-align:left">同一颗 die 内分两半</td></tr>
 <tr><td style="text-align:left">B200</td><td style="text-align:right">148</td><td style="text-align:right">126 MB</td><td style="text-align:left">两颗 die 各一半</td></tr>
-<tr><td style="text-align:left">B300</td><td style="text-align:right">152</td><td style="text-align:right">约 130 MB（参考值）</td><td style="text-align:left">两颗 die 各一半</td></tr>
+<tr><td style="text-align:left">B300（实测配置）</td><td style="text-align:right">148</td><td style="text-align:right">126 MiB</td><td style="text-align:left">两颗 die 各一半</td></tr>
 </tbody>
 </table>
 </div>
 
-**表 1-2｜各代产品启用的 SM 与 L2。** 完整设计的 SM 数见表 1-1。表里列的是特定产品配置，B300 的 L2 为近似参考值，不能套用到所有 Blackwell Ultra 产品。[代际配置对照](https://www.bilibili.com/video/BV1Jgnj6AEWx/)
+**表 1-2｜各代产品启用的 SM 与 L2。** 完整设计的 SM 数见表 1-1。表里列的是特定产品配置。B300 行采用实测配置的启用 SM 数和整颗 GPU 的 L2 容量，不能套用到所有 Blackwell Ultra 产品。[B300 测试配置](https://arxiv.org/html/2611.07535v2#S2.SS1)
 
 ### 1.2 成品 GPU 为什么只启用部分 SM
 

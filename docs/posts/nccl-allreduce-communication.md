@@ -89,7 +89,7 @@ $$
 
 双二叉树把消息分两份，两个互补逻辑树并行。图里在一棵树有孩子的 rank，在另一棵树可以只作为叶子；中继职责不集中在同一批 rank。每半份数据从叶到根，再由根回到叶，理想通信深度约为两倍树高。这里的“树形”描述逻辑顺序，不是让所有卡把张量完整地发给同一个 root；真实带宽项还受分块流水、两棵树共享的链路和拓扑限制，不能把树当成固定的 AVL 实现，也不能承诺固定倍数。
 
-Ring 和 Tree 比的是各 rank 如何协作；如果支持在互连上做部分归约，就不必让所有工作都由 rank 自己完成。跨节点时，**CollNet** 可通过支持集合语义的网络插件，在节点内先归约，再利用支持的网络继续归约和分发。节点内则有利用 NVLink SHARP 的 **NVLS / NVLSTree**，不要把它与 InfiniBand 网络的 SHARP 混为一谈。
+Ring 和 Tree 比的是各 rank 如何协作；如果支持在互连上做部分归约，就不必让所有工作都由 rank 自己完成。跨节点时，**CollNet** 可通过支持集合语义的网络插件，在节点内先归约，再利用支持的网络继续归约和分发。**NVLS / NVLSTree** 都能利用 NVLink SHARP。NVLSTree 把 NVLink 域内的归约与节点间 Tree 连接起来；具备相应网络支持时，NVLS 也可以将 NVLink SHARP 与 IB SHARP 组合。两种 SHARP 的作用范围不同。
 
 也有的优化并不针对完整 AllReduce。比如只做 AllGather 或 ReduceScatter 时，**PAT**（Parallel Aggregated Trees）是面向多 rank、小到中等消息的候选之一。它是否可用取决于 NCCL 版本、拓扑和操作。选好算法，也还没决定这次传输用什么协议。
 

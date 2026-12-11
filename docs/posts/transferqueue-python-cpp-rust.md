@@ -96,7 +96,7 @@ Rust 是 [v0.2.0 的可选后端](https://github.com/Ascend/TransferQueue/releas
 
 ## 四　性能数据能说明什么？
 
-**项目压测：旧 Python Controller 对比重构后的 Rust Controller。** 在单 Controller、128 个连接、4,096 个活跃样本、16 个字段的混合元数据请求压测中（Controller 固定到 4 个 CPU 核），索引跨度为 4,096 时吞吐是 1,917 → 65,819 req/s（34.3×）；跨度增到 262,144 时是 158 → 66,786 req/s（421.6×）。这里同时换了请求循环、状态布局和编码方式；测的也不是 Tensor 传输或训练吞吐。Python 后端随后也优化了状态查询，不能把这组数当成新版 Python 与 Rust 的新对照。另一次测试将连接数增到 1,024，Rust 的请求 P99 是 18.6 ms（稠密）和 17.9 ms（稀疏）；这些延迟不对应上面的 421.6×。
+**项目压测：旧 Python Controller 对比重构后的 Rust Controller。** 在单 Controller、128 个连接、4,096 个活跃样本、16 个字段的混合元数据请求压测中（Controller 固定到 4 个 CPU 核），索引跨度为 4,096 时吞吐是 1,917 → 65,819 req/s（34.3×）；跨度增到 262,144 时是 158 → 66,786 req/s（约 420 倍）。这里同时换了请求循环、状态布局和编码方式；测的也不是 Tensor 传输或训练吞吐。Python 后端随后也优化了状态查询，不能把这组数当成新版 Python 与 Rust 的新对照。另一次测试将连接数增到 1,024，Rust 的请求 P99 是 18.6 ms（稠密）和 17.9 ms（稀疏）；这些延迟不对应上面约 420 倍的吞吐对比。
 
 **我们的小实验：同一段扫描逻辑，分别用三种语言写。** 同一个 AMD EPYC 9V74 的一个逻辑核，固定 4,096 条样本，从同样的位置找前 32 条就绪记录。把有效状态分散到稀疏表，或者压进紧凑表，返回的逻辑行相同。下表为 7 轮中位数，单位 **µs/查询**，使用 CPython 3.12.16、GCC 14.2.0（`-O3`）和 rustc 1.86.0（`-C opt-level=3`），不计建表与进程启动时间。[源码和逐轮数据](https://github.com/quan-yi-ai/quan-yi-ai.github.io/tree/main/examples/transferqueue-metadata-scan)
 

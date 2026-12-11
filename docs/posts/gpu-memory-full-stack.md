@@ -484,9 +484,12 @@ def sleep(self, offload_tags=..., discardable=()):   # 简化：略去 discardab
 
 def wake_up(self, tags=None):                        # 相当于 resume
     for ptr, data in self.pointer_to_data.items():
-        if data.is_asleep and (tags is None or data.tag in tags):
-            self._create_and_map(handle)             # 将物理页重新映射回原 ptr
-            if data.cpu_backup_tensor: cudaMemcpy(ptr, cpu_ptr, ...)  # H2D 拷回
+        if data.is_asleep and (
+            tags is None or data.tag in tags or data.tag not in DEFERRABLE_TAGS
+        ):
+            self._create_and_map(data.handle)        # 将物理页映射回原地址
+            if data.cpu_backup_tensor is not None:
+                cudaMemcpy(ptr, data.cpu_backup_tensor.data_ptr(), ...)  # 示意：从 CPU 拷回
 ```
 
 这两条实现可以对照底层机制，但不能把一个库的参数直接套到另一个库上：
@@ -505,7 +508,7 @@ def wake_up(self, tags=None):                        # 相当于 resume
 
 - `region(tag)` ←→ `use_memory_pool(tag)`：划定可释放区域并打 tag
 - 两者都能释放受管分配对应的物理显存，同时保留虚拟地址。TMS 的 `pause(tag)` 按标签选择暂停范围；vLLM 的 `offload_tags` 选择休眠时哪些分配需要 CPU 备份，不是暂停范围。`discardable` 则单独标记唤醒后由调用方重写的地址。
-- `resume(tag)` ←→ `wake_up(tags)`：重建物理，映射回原地址
+- `resume(tag)` 和 `wake_up(tags)` 都会把物理页映射回原地址。此版 vLLM 仅允许 `weights` 和 `kv_cache` 按 `tags` 延后唤醒；其他标签仍会唤醒。
 - `enable_cpu_backup` ←→ offload vs discard：数据是否备份到 CPU
 - `AllocationMetadata`（C++ map）←→ `pointer_to_data`（Python dict）：记账结构
 - 底层都是 `cuMemCreate / cuMemMap / cuMemUnmap / cuMemRelease`

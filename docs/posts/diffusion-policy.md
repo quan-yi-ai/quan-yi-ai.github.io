@@ -12,14 +12,14 @@ lastUpdated: false
 
 # Diffusion Policy 与机器人动作生成
 
-同一只杯子，同一张托盘，机械臂可能从左绕过去，也可能从右绕过去。Diffusion Policy 是一种机器人控制策略：给定当前画面和机器人状态，用条件扩散生成接下来一段控制指令，而不是把多种可行动作直接平均成一条。它的[原论文](https://arxiv.org/abs/2303.04137)用 DDPM 生成的是动作序列，不是图像。
+同一只杯子，同一张托盘，机械臂可能从左绕过去，也可能从右绕过去。Diffusion Policy 是一种机器人控制策略：给定当前画面和机器人状态，用条件扩散生成接下来一段控制指令，而不是把多种可行动作直接平均成一条。它的[原论文](https://arxiv.org/abs/2303.04137)生成的是动作序列，不是图像：仿真基准使用改进版 DDPM（iDDPM），真机基准使用 DDIM 采样。
 
 ## Diffusion Policy、DPM 和 DDPM 有什么关系？
 
 - **扩散模型（Diffusion Model）**：先定义怎样给数据加噪，再学习怎样从噪声生成数据。
 - **DPM（Diffusion Probabilistic Model，扩散概率模型）**：这里是一个模型类别，既包含预设的加噪过程，也包含学出来的反向去噪过程。
 - **DDPM（Denoising Diffusion Probabilistic Models，去噪扩散概率模型）**：DPM 的一种具体实现。训练时按预设规则给数据加噪，网络学习预测加进去的噪声；生成时才从纯噪声出发，反复用预测结果去噪。[DDPM 原论文](https://arxiv.org/abs/2006.11239)
-- **Diffusion Policy**：给定机器人观测，用扩散模型生成一段动作，再执行其中一部分。原版用 DDPM 生成动作，但 DDPM 本身不规定怎样使用机器人观测或怎样执行动作。
+- **Diffusion Policy**：给定机器人观测，用扩散模型生成一段动作，再执行其中一部分。原版在 DDPM 系列的扩散框架下学习动作分布，但这种扩散框架本身不规定怎样使用机器人观测或怎样执行动作。
 
 关系是：**DPM 包含 DDPM，不是 DPM 负责加噪、DDPM 负责去噪。** Diffusion Policy 在其上定义怎样用观测生成并执行动作。
 
@@ -40,7 +40,7 @@ lastUpdated: false
 
 **执行**：先执行生成序列的前几步，再用新观测预测下一段。这叫滚动时域控制，能让策略根据执行后实际发生的变化重新判断。
 
-论文基于 DDPM，部分真机实验改用 DDIM 减少生成时的去噪迭代。它减少的是生成一段动作时模型要算几次，不是机械臂每秒执行多少个控制指令。[Diffusion Policy 期刊版](https://journals.sagepub.com/doi/10.1177/02783649241273668) [DPM-Solver](https://arxiv.org/abs/2206.00927)也是用于加速扩散采样的数值求解器，不是另一种机器人策略，也不是原版 Diffusion Policy 的必需组件。
+在论文报告的真机基准中，训练使用 100 个扩散时间步，推理用 DDIM 把去噪迭代减到 16 步。它减少的是生成一段动作时模型要算几次，不是机械臂每秒执行多少个控制指令。[Diffusion Policy 期刊版](https://journals.sagepub.com/doi/10.1177/02783649241273668) [DPM-Solver](https://arxiv.org/abs/2206.00927)也是用于加速扩散采样的数值求解器，不是另一种机器人策略，也不是原版 Diffusion Policy 的必需组件。
 
 ## 换成 Flow Matching，哪一步变了？
 

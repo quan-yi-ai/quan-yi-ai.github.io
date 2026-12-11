@@ -171,7 +171,7 @@ $$
 <table align="center">
 <thead><tr><th>架构</th><th>层怎么搭配</th><th>怎样读取远处的历史</th></tr></thead>
 <tbody>
-<tr><td>Kimi Linear</td><td>每 3 层 KDA 配 1 层全局 MLA</td><td>KDA 通过状态传递历史；MLA 层能读所有可见位置的压缩 KV，不需要先做 Top-K</td></tr>
+<tr><td>Kimi Linear</td><td>Kimi Linear 48B-A3B 的前 24 层按 3 层 KDA、1 层全局 MLA 交错，最后 3 层按 2 层 KDA、1 层全局 MLA 排列</td><td>KDA 通过状态传递历史；MLA 层能读所有可见位置的压缩 KV，不需要先做 Top-K</td></tr>
 <tr><td>Qwen3.8-Flash-Next</td><td>每 3 层 GDN 配 1 层 QSA</td><td>QSA 先选 micro-block，再读入选块里的 token；远处的位置只有在所属块入选时才会被读取</td></tr>
 <tr><td>DeepSeek-V4</td><td>主要搭配 CSA 与 HCA，并保留局部窗口路径</td><td>对远处历史，CSA 选压缩条目，HCA 扫高倍率压缩后的摘要；这也是混合注意力，但不是线性层加稀疏层</td></tr>
 </tbody>
