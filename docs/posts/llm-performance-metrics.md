@@ -149,7 +149,7 @@ $T_{\mathrm{end}}$ 是从同一个发请求起点到收到末个输出 token 的
 
 开关投机的 A/B 使用相同目标模型、硬件、请求集、采样参数和并发；说明输出长度和前缀缓存是否对齐。**看一条请求生成有多快**，报单请求输出速度或 TPOT；**看这套服务能多接多少负载**，报总输出吞吐和延迟目标下的 goodput。TTFT 单列，只统计客户端最终收到的输出，不把被拒绝、未验证的草稿或内部回滚计入。比如同样是首 token 之后的 300 个输出，6 秒降到 4 秒，速度是 50 → 75 token/s，即 **1.5×**，而耗时下降约 **33%**。
 
-若要定位原因，再读引擎计数：**草稿接受率** = 接受的草稿 token 数 ÷ 实际提出的草稿 token 数（注明裁剪后是否仅以送验候选为分母）；**平均接受长度** = 接受的草稿 token 数 ÷ 验证轮数。若计入每轮追加的校正或额外目标 token，应单独叫**平均提交长度**，并注明统计发生在停止条件处理之前还是之后。开启对应版本的[引擎投机指标](https://docs.vllm.ai/en/latest/features/speculative_decoding/acceptance_metrics/)即可取数；不同工具的“接受长度”命名可能不同。这些解释为什么变快，不是速度本身。见[投机解码的分类与实测](./speculative-decoding-guide.md)。
+若要定位原因，再读引擎计数：**草稿接受率** = 接受的草稿 token 数 ÷ 实际提出的草稿 token 数（注明裁剪后是否仅以送验候选为分母）；**平均通过的草稿长度** = 接受的草稿 token 数 ÷ 验证轮数。[vLLM 的 `mean_acceptance_length`](https://docs.vllm.ai/en/latest/features/speculative_decoding/acceptance_metrics/#response-fields) 在这项比值上再加 1，计入每轮目标模型补出的 token。若统计最终发给用户的 token，还要注明停止条件的截断如何计入。这些解释为什么变快，不是速度本身。见[投机解码的分类与实测](./speculative-decoding-guide.md)。
 
 ## 4. 推理：怎样估算一次 Decode 迭代的耗时？
 
