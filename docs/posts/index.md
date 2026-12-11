@@ -52,7 +52,6 @@
 
 - <strong>[MoE 并行：TP、EP、DP+EP 与 DeepEP](./moe-tp-ep-deepep.md)</strong> — 从共享专家和权重放置，到 dispatch、combine 与缓冲布局。
 - <strong>[NCCL 集合通信与算法选择](./nccl-allreduce-communication.md)</strong> — 分清通信算法、协议、互连和单边操作。
-- <strong>[DeepSeek 算子库更新总览：DeepGEMM、FlashMLA 与 DeepEP](./deepseek-operator-library-updates.md)</strong> — 按组件拆解算子、通信与运行边界。
 - <strong>[Online Softmax 与分组量化的分块累积原理](./online-softmax-group-quantization.md)</strong> — 用分块示意图和手算解释这两种方法怎样减少等待。
 - <strong>[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)</strong> — PyTorch 分配器、TMS、SGLang/vLLM 与 slime/verl 的显存管理调用链。
 - <strong>[RL 训练状态卸载：从 TMS 到 Selective CPU Offload](./gpu-memory-vmm-tms-offload.md)</strong> — Megatron Flat Buffer、优化器状态、CPU View 与恢复正确性。
