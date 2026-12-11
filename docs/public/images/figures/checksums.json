@@ -1,6 +1,13 @@
 {
   "images": [
     {
+      "path": "/images/figures/inference-perf-latency-qps.png",
+      "sha256": "a759f4c4ad5011029b3a2711db52a26309c6b7e9b71ce31dbdc19c760797d458",
+      "bytes": 98673,
+      "width": 2100,
+      "height": 600
+    },
+    {
       "path": "/images/figures/ray-distributed-framework-03.png",
       "sha256": "b7aaf9886cb67e0787f43ae3d4c8fda38f80ad400d75abfd92fa390c78ea3346",
       "bytes": 103957,

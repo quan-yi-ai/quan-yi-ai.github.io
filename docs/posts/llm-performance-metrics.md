@@ -136,6 +136,15 @@ $T_{\mathrm{end}}$ 是从同一个发请求起点到收到末个输出 token 的
 - **服务总输出吞吐** = 所有请求在同一测量窗口内输出的 token 数之和 ÷ 窗口墙钟时间。例如 10 秒内并发请求共输出 3,000 个 token，就是 **300 token/s**；不能拿各请求耗时相加当分母。**总 token 吞吐**另计入输入 token，不等于实际重算量。报告窗口、失败请求口径和并发或到达率。
 - **[SLO goodput](https://docs.vllm.ai/en/stable/cli/bench/serve/)**（SLO 即服务目标）= 同时满足所有服务目标的成功请求数 ÷ 同一时长。例：10 s 完成 100 个请求，85 个同时满足首 token ≤ 500 ms、TPOT ≤ 80 ms/token，那么请求吞吐为 10 req/s，goodput 为 8.5 req/s。明确单 token 请求如何参与含 TPOT 的 SLO，不能把两个各自满足阈值的请求比例相乘。
 
+提高请求到达率时，ITL 可以先变长，TTFT 到接近饱和才陡升。压测不能只看单一指标：同一个压测点要同时读首 token 延迟、输出间隔和实际吞吐，再用请求目标判断可承受的负载。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：请求速率变化下的 TTFT、NTPOT 和 ITL"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/images/figures/inference-perf-latency-qps-mobile.png" width="733" height="1587" /><img width="2100" height="600" src="../public/images/figures/inference-perf-latency-qps.png" alt="三张原图分别对照所设请求速率与平均 TTFT、标准化每输出 token 时间、平均 ITL；ITL 先缓升，TTFT 在高负载处陡升" loading="lazy" /></picture></button></div>
+  <figcaption><div align="center">图 2：横轴是压测设定的请求速率，不是服务实际完成率。左图是平均 TTFT，右图是平均 ITL；中图是 Inference Perf 的 NTPOT，不是前文定义的 TPOT。本次对照使用 Llama 3.1 8B、H100 和 vLLM 0.11.0，不把图中转折点当成通用容量。<a href="https://doi.org/10.21105/joss.10314">Chandrasekar 等，Inference Perf</a>，<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。</div></figcaption>
+</figure>
+</div>
+
 ### 投机解码加速多少，怎么测？
 
 开关投机的 A/B 使用相同目标模型、硬件、请求集、采样参数和并发；说明输出长度和前缀缓存是否对齐。**看一条请求生成有多快**，报单请求输出速度或 TPOT；**看这套服务能多接多少负载**，报总输出吞吐和延迟目标下的 goodput。TTFT 单列，只统计客户端最终收到的输出，不把被拒绝、未验证的草稿或内部回滚计入。比如同样是首 token 之后的 300 个输出，6 秒降到 4 秒，速度是 50 → 75 token/s，即 **1.5×**，而耗时下降约 **33%**。
