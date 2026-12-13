@@ -56,7 +56,7 @@ $$
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Roofline 带宽斜线、计算平台与转折点"><img width="740" height="324" src="../public/diagrams/roofline-compute-memory.svg" alt="Roofline 带宽斜线、计算平台与转折点" loading="lazy" /></button></div>
-  <figcaption><div align="center">转折点等于计算峰值除以带宽，并不是计算强度的上限。</div></figcaption>
+  <figcaption><div align="center">斜线是带宽给出的上界，平台是算力峰值；两条线相交时，算术强度等于峰值算力除以峰值带宽。</div></figcaption>
 </figure>
 </div>
 
@@ -134,13 +134,13 @@ $T_{\mathrm{end}}$ 是从同一个发请求起点到收到末个输出 token 的
 - **端到端延迟**：从发出请求到该请求完成。按请求分别计时，再对成功请求的耗时取 P50/P99，同时报失败/超时率。若接口以收到末个 token 为完成，需明示；若选择收到流结束信号为完成，端到端延迟可以大于上述 $T_{\mathrm{end}}$。
 - **单请求输出速度（首 token 之后）** = $(N_{\mathrm{out}}-1)/(T_{\mathrm{end}}-\mathrm{TTFT})$。从客户端拿首、末 token 的时间与最终输出计数；对同一请求，它就是以秒计的 TPOT 的倒数。沿用上面的 11 个 token：10 ÷ 0.8 = **12.5 token/s**。比较多请求时，注明是逐请求算速度后取分位数，还是把全部间隔数与时长分别求和，不能直接用平均 TPOT 的倒数代替前者。
 - **服务总输出吞吐** = 所有请求在同一测量窗口内输出的 token 数之和 ÷ 窗口墙钟时间。例如 10 秒内并发请求共输出 3,000 个 token，就是 **300 token/s**；不能拿各请求耗时相加当分母。**总 token 吞吐**另计入输入 token，不等于实际重算量。报告窗口、失败请求口径和并发或到达率。
-- **[SLO goodput](https://docs.vllm.ai/en/stable/cli/bench/serve/)**（SLO 即服务目标）= 同时满足所有服务目标的成功请求数 ÷ 同一时长。例：10 s 完成 100 个请求，85 个同时满足首 token ≤ 500 ms、TPOT ≤ 80 ms/token，那么请求吞吐为 10 req/s，goodput 为 8.5 req/s。明确单 token 请求如何参与含 TPOT 的 SLO，不能把两个各自满足阈值的请求比例相乘。
+- **[SLO goodput](https://docs.vllm.ai/en/stable/cli/bench/serve/)**（SLO 即服务目标）= 同时满足所有服务目标的成功请求数 ÷ 同一时长。例：10 s 完成 100 个请求，85 个同时满足首 token ≤ 500 ms、TPOT ≤ 80 ms/token，那么请求吞吐为 10 req/s，goodput 为 8.5 req/s。单 token 请求没有可测的 TPOT。用 vLLM 的 `bench serve` 时，这类请求不进入 TPOT 分布，但 `--goodput` 会把它的 TPOT 记为 0，再检查其他 SLO。两个 SLO 必须在同一请求上同时满足，不能把各自的通过比例相乘。
 
 ### 投机解码加速多少，怎么测？
 
 开关投机的 A/B 使用相同目标模型、硬件、请求集、采样参数和并发；说明输出长度和前缀缓存是否对齐。**看一条请求生成有多快**，报单请求输出速度或 TPOT；**看这套服务能多接多少负载**，报总输出吞吐和延迟目标下的 goodput。TTFT 单列，只统计客户端最终收到的输出，不把被拒绝、未验证的草稿或内部回滚计入。比如同样是首 token 之后的 300 个输出，6 秒降到 4 秒，速度是 50 → 75 token/s，即 **1.5×**，而耗时下降约 **33%**。
 
-若要定位原因，再读引擎计数：**草稿接受率** = 接受的草稿 token 数 ÷ 实际提出的草稿 token 数（注明裁剪后是否仅以送验候选为分母）；**平均通过的草稿长度** = 接受的草稿 token 数 ÷ 验证轮数。[vLLM 的 `mean_acceptance_length`](https://docs.vllm.ai/en/latest/features/speculative_decoding/acceptance_metrics/#response-fields) 在这项比值上再加 1，计入每轮目标模型补出的 token。若统计最终发给用户的 token，还要注明停止条件的截断如何计入。这些解释为什么变快，不是速度本身。见[投机解码的分类与实测](./speculative-decoding-guide.md)。
+若要定位原因，再读引擎计数。vLLM 的 `num_draft_tokens` 包含提出后未送验的候选，`num_verified_draft_tokens` 只统计目标模型实际验证过的候选。比如提出 7 个，送验 4 个，接受 3 个，按提出量算是 3/7，按送验量算是 3/4，报告时要注明分母。**平均通过的草稿长度** = 接受的草稿 token 数 ÷ 验证轮数。[vLLM 的 `mean_acceptance_length`](https://docs.vllm.ai/en/latest/features/speculative_decoding/acceptance_metrics/#response-fields) 按这项比值加 1 来计算，把每轮目标模型补出的 token 算进去。这是验证侧的计数口径，遇到 EOS、停止串或输出上限时，要另看最终发给客户端的 token 数。这些解释为什么变快，不是速度本身。见[投机解码的分类与实测](./speculative-decoding-guide.md)。
 
 ## 4. 推理：怎样估算一次 Decode 迭代的耗时？
 

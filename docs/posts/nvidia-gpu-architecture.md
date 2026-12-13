@@ -28,8 +28,8 @@ V100、A100 和 H100 的单颗计算裸片都在 800 多平方毫米，晶体管
 H100 的完整框图里，L2 缓存横贯中间，上下是 8 个 GPC，每个 GPC 有 9 个 TPC，每个 TPC 有 2 个 SM，一共 144 个。左右两侧是 HBM 内存控制器。图上的 PCIe、NVLink 和 GigaThread Engine 则分别承担对外通信和芯片内部的工作分发。
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 730px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA H100 完整芯片官方框图（1999 × 893）"><img width="730" height="326" src="../public/images/figures/nvidia-gpu-architecture/h100-full-chip.png" alt="NVIDIA H100 完整芯片官方框图（1999 × 893）" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 900px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA H100 完整芯片官方框图（1999 × 893）"><img width="900" height="402" src="../public/images/figures/nvidia-gpu-architecture/h100-full-chip.png" alt="NVIDIA H100 完整芯片官方框图（1999 × 893）" loading="lazy" /></button></div>
   <figcaption><strong>图 1-1｜NVIDIA 官方 H100 完整芯片框图。</strong> 图中 144 个 SM 是完整设计数，不是 H100 SXM 的实际启用数。<a href="https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/">来源：NVIDIA Hopper 架构，图 3</a></figcaption>
 </figure>
 </div>
@@ -63,7 +63,7 @@ H100 的完整框图里，L2 缓存横贯中间，上下是 8 个 GPC，每个 G
 <tr><td style="text-align:left">A100</td><td style="text-align:right">108</td><td style="text-align:right">40 MB</td><td style="text-align:left">同一颗 die 内分两半</td></tr>
 <tr><td style="text-align:left">H100 SXM</td><td style="text-align:right">132</td><td style="text-align:right">50 MB</td><td style="text-align:left">同一颗 die 内分两半</td></tr>
 <tr><td style="text-align:left">B200</td><td style="text-align:right">148</td><td style="text-align:right">126 MB</td><td style="text-align:left">两颗 die 各一半</td></tr>
-<tr><td style="text-align:left">B300（实测配置）</td><td style="text-align:right">148</td><td style="text-align:right">126 MiB</td><td style="text-align:left">两颗 die 各一半</td></tr>
+<tr><td style="text-align:left">B300（实测配置）</td><td style="text-align:right">148</td><td style="text-align:right">126 MiB</td><td style="text-align:left">两颗 die 各约一半</td></tr>
 </tbody>
 </table>
 </div>
@@ -109,8 +109,8 @@ A100 用两个较小的交叉开关连接本侧 GPC 和 L2，再保留跨区通�
 **跨区取回的数据可以在本侧 L2 留副本。** 左侧 SM 首次跨区取回数据后，如果副本仍有效，再读同一地址就能在左侧命中。代价是两侧若各保留一份，会多占 L2 空间。A100 和 H100 都观察到了这个行为。[NVIDIA：GPU 内存局部性](https://developer.nvidia.com/blog/accelerating-data-processing-with-nvidia-multi-instance-gpu-and-numa-node-localization/#memory_hierarchy_in_nvidia_gpus) · [DGNA：L2 读写实验](https://arxiv.org/html/2607.19922v1)
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 730px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：完整 GA100 裸片的官方功能框图"><img width="730" height="366" src="../public/images/figures/nvidia-gpu-architecture/a100-full-chip.png" alt="完整 GA100 裸片的官方功能框图" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 900px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：完整 GA100 裸片的官方功能框图"><img width="900" height="451" src="../public/images/figures/nvidia-gpu-architecture/a100-full-chip.png" alt="完整 GA100 裸片的官方功能框图" loading="lazy" /></button></div>
   <figcaption><strong>图 1-3｜NVIDIA 的 A100 完整芯片框图。</strong> 中间是同一颗 die 内的两半 L2。对照上图看：A100 分隔的是片内缓存与布线，下面的 B200 分隔的是两颗 die。</figcaption>
 </figure>
 </div>
@@ -121,20 +121,20 @@ A100 用两个较小的交叉开关连接本侧 GPC 和 L2，再保留跨区通�
 
 把表里的晶体管数除以裸片面积，V100 约是 **2,590 万/mm²**，H100 约是 **9,830 万/mm²**。面积近似不变，整体密度提高了约 3.8 倍。
 
-Blackwell 用 **NV-HBI** 在封装内部把两颗 die 连成一块逻辑 GPU，NVIDIA 公布的片间互连带宽是 **10 TB/s**，两颗 die 共 **2,080 亿个晶体管**，采用 TSMC 4NP。两边各有计算、L2 和 HBM 接口；软件使用的是一块 GPU。片间高速、缓存一致不等于跨 die 访问与本地访问完全一样。NV-HBI 连的是同一封装里的两颗 die，NVLink 连的是对外设备，别把两个名字混用。[NVIDIA Blackwell 架构](https://www.nvidia.com/en-us/data-center/technologies/blackwell-architecture/)
+B200 和 B300 用 **NV-HBI** 在封装内部把两颗 die 连成一块逻辑 GPU，NVIDIA 公布的片间互连带宽是 **10 TB/s**，两颗 die 共 **2,080 亿个晶体管**，采用 TSMC 4NP。两边各有计算、L2 和 HBM 接口；软件使用的是一块 GPU。片间高速、缓存一致不等于跨 die 访问与本地访问完全一样。NV-HBI 连的是同一封装里的两颗 die，NVLink 连的是对外设备，别把两个名字混用。[NVIDIA Blackwell 架构](https://www.nvidia.com/en-us/data-center/technologies/blackwell-architecture/)
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 730px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA Blackwell Ultra 的双裸片官方架构图"><img width="730" height="475" src="../public/images/figures/nvidia-gpu-architecture/blackwell-ultra-dual-die.webp" alt="NVIDIA Blackwell Ultra 的双裸片官方架构图" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA Blackwell Ultra 的双裸片官方架构图"><img width="820" height="534" src="../public/images/figures/nvidia-gpu-architecture/blackwell-ultra-dual-die.webp" alt="NVIDIA Blackwell Ultra 的双裸片官方架构图" loading="lazy" /></button></div>
   <figcaption><strong>图 1-4｜Blackwell Ultra 双裸片对照。</strong> 中央标着 NV-HBI 的接缝才是两颗裸片之间的互连，两边都能找到 GPC、L2 和 HBM 控制器。它与 B200 的双裸片设计可作结构上的对照，但这是 <strong>Blackwell Ultra</strong> 的图，图中的 288 GB、峰值算力等不是 B200 规格。<a href="https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/">NVIDIA Blackwell Ultra 架构，图 1</a></figcaption>
 </figure>
 </div>
 
 对照两张图，先看中间那条线：A100 总图的中线连的是同一颗 die 内的两个 L2 分区；Blackwell 图的中线连的是两颗实际的 die。**连线太长**解释了为什么单 die 要分区；**单颗面积接近曝光上限**解释了 B200 为什么用双 die。两个问题相关，但不是一回事。
 
-**10 TB/s 的片间互连带宽**和显存带宽对应不同流量，不能用两者的比值判断跨 die 访问是否会成为瓶颈。
+**10 TB/s 的片间互连带宽**和显存带宽对应不同流量，不能用两者的比值判断跨 die 访问是否会成为瓶颈。在一项 B200 微基准里，绕过 L1 测得本地与跨裸片 L2 访问分别约为 364 和 725 个周期。这是该测试的结果，不是 NVIDIA 标称延迟。[B200 L2 延迟实测，图 5](https://arxiv.org/html/2609.24270v1#S6.SS1.SSS1)
 
-按这组产品配置比较，B200 相对 V100 的总计算裸片面积约为 **2 倍**，晶体管约 **10 倍**，显存带宽约 **9 倍**，16 位 Tensor Core 峰值算力约 **18 倍**。这组整卡数据不是每 SM 的吞吐，也不是 GEMM 的实测加速比。它说明了一个变化：计算能力涨得比显存带宽快，要把执行单元用满，数据的供给和复用就越来越重要。[代际数据对照](https://www.bilibili.com/video/BV1Jgnj6AEWx/)
+用 [V100 SXM2](https://images.nvidia.com/content/technologies/volta/pdf/tesla-volta-v100-datasheet.pdf) 和 [HGX B200](https://www.nvidia.com/en-us/data-center/hgx/) 的单 GPU 规格对照：显存带宽从 **0.9 TB/s** 到最高 **8 TB/s**，约 9 倍；稠密 FP16 Tensor Core 峰值从 **125 TFLOPS** 到约 **2,250 TFLOPS**，约 18 倍。B200 的算力按 HGX 表的八卡稀疏峰值除以 16 折算，不是 GEMM 实测。算力增长快于显存带宽，能否在片上复用矩阵块就更重要。
 
 整卡有多少 SM，与单个 SM 能同时驻留多少线程，是两个问题。
 
@@ -197,8 +197,8 @@ RTX 4090 标有 16,384 个 CUDA Core，分布在 128 个 SM 里，每个 SM 有 
 NVIDIA GeForce RTX 4090 采用 Ada Lovelace 架构，它的每个 SM 都分成四个处理分区，每个分区有自己的 Warp Scheduler、发射单元和寄存器堆，也有 32 条可执行 FP32 的通道（其中 16 条兼做 INT32）。全 SM 共 65,536 个 32 位寄存器，四个分区共享配置为 L1 Cache／Shared Memory 的 128 KiB 片上存储。[NVIDIA Ada 架构白皮书：SM 框图](https://images.nvidia.com/aem-dam/Solutions/Data-Center/l4/nvidia-ada-gpu-architecture-whitepaper-V2.02.pdf) · [Ada Tuning Guide：片上存储](https://docs.nvidia.com/cuda/archive/12.4.1/ada-tuning-guide/index.html)
 
 <div align="center" class="asb-figure-wrap">
-<figure class="asb-figure" style="--asb-figure-width: 730px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA 官方 Ada Lovelace SM 架构图"><img width="730" height="1051" src="../public/images/figures/nvidia-gpu-architecture/ada-sm.png" alt="NVIDIA 官方 Ada Lovelace SM 架构图" loading="lazy" /></button></div>
+<figure class="asb-figure" style="--asb-figure-width: 540px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA 官方 Ada Lovelace SM 架构图"><img width="540" height="777" src="../public/images/figures/nvidia-gpu-architecture/ada-sm.png" alt="NVIDIA 官方 Ada Lovelace SM 架构图" loading="lazy" /></button></div>
   <figcaption><strong>图 2-3｜NVIDIA 官方 Ada Lovelace SM 框图。</strong> 从上往下看，每个分区都有 L0 指令缓存、Warp Scheduler、Dispatch 和 16,384 个 32 位寄存器。FP32、INT32、LD/ST、SFU 和 Tensor Core 是不同执行资源；最下面的 L1／Texture Cache／Shared Memory 由四个分区共用。<a href="https://www.nvidia.cn/geforce/news/rtx-40-series-vram-video-memory-explained/">来源：NVIDIA GeForce 技术文章</a></figcaption>
 </figure>
 </div>
@@ -272,9 +272,9 @@ NVIDIA GeForce RTX 4090 采用 Ada Lovelace 架构，它的每个 SM 都分成�
 </table>
 </div>
 
-**表 3-2｜调亮像素的七条 SASS 指令。** 第 3 条 LDG 的 Stall Count 为 1，不表示 Load 一个周期就完成；第 5 条 FMUL 还得等这笔读取的动态依赖。[反汇编与指令依赖示例](https://www.bilibili.com/video/BV1tx15zDE7R/)
+**表 3-2｜调亮像素的七条 SASS 指令。** 第 3 条 LDG 的 Stall Count 为 1，不表示 Load 一个周期就完成；第 5 条 FMUL 还得等这笔读取的动态依赖。
 
-一组 RTX A6000 微基准测得，连续依赖的 FMUL 发射间隔是 **4 个周期**。像素封顶示例的乘法后则留了 **5 个周期**。在两组指令组合中，把相应的间距手动缩短一个周期，消费者就读到了旧值。这里数的是生产者与消费者的依赖间距，并不是有足够多独立指令时的平均发射间隔。Scoreboard 负责跟踪指令依赖，不必把它理解成每个寄存器都配一份完整账本。[固定延迟微基准](https://www.bilibili.com/video/BV1tx15zDE7R/)
+一组 RTX A6000 微基准测得，连续依赖的 FMUL 发射间隔是 **4 个周期**。像素封顶示例的乘法后则留了 **5 个周期**。在两组指令组合中，把相应的间距手动缩短一个周期，消费者就读到了旧值。这里数的是生产者与消费者的依赖间距，并不是有足够多独立指令时的平均发射间隔。Scoreboard 负责跟踪指令依赖，不必把它理解成每个寄存器都配一份完整账本。
 
 ### 3.3 可变延迟：登记请求，等结果回来再销账
 
@@ -289,7 +289,7 @@ NVIDIA GeForce RTX 4090 采用 Ada Lovelace 架构，它的每个 SM 都分成�
 </figure>
 </div>
 
-最后还要有空闲执行单元。RTX 4090 的一个分区有 **16 条 FP32 专用通道、16 条 FP32／INT32 共用通道**，所以一个 Warp 的 FP32 指令可以用到 32 条通道，INT32 只能用其中 16 条。一组吞吐测试测得，浮点乘、整数乘加、整数异或的平均发射间隔分别为 **1.02、2.01、1.97 个周期**；浮点和整数流交错时为 **1.08 个周期**。这些是多条指令的平均值，不是单条依赖指令等待结果的延迟。[NVIDIA Ada 白皮书](https://images.nvidia.com/aem-dam/Solutions/Data-Center/l4/nvidia-ada-gpu-architecture-whitepaper-V2.02.pdf) · [指令吞吐测试](https://www.bilibili.com/video/BV1tx15zDE7R/)
+最后还要有空闲执行单元。RTX 4090 的一个分区有 **16 条 FP32 专用通道、16 条 FP32／INT32 共用通道**，所以一个 Warp 的 FP32 指令可以用到 32 条通道，INT32 只能用其中 16 条。一组吞吐测试测得，浮点乘、整数乘加、整数异或的平均发射间隔分别为 **1.02、2.01、1.97 个周期**；浮点和整数流交错时为 **1.08 个周期**。这些是多条指令的平均值，不是单条依赖指令等待结果的延迟。[NVIDIA Ada 白皮书](https://images.nvidia.com/aem-dam/Solutions/Data-Center/l4/nvidia-ada-gpu-architecture-whitepaper-V2.02.pdf)
 
 ## 4. Tensor Core 的矩阵乘加
 
@@ -366,7 +366,7 @@ Tensor Core 不用逐次发标量乘加：送入一块数据，一个 A 元素�
 
 ### 5.3 发出后可以做别的，到用结果时再等
 
-WGMMA 是异步矩阵乘加：发完本批，可以准备下一批 A、B，到需要读结果或覆盖仍在使用的输入缓冲区时再同步。PTX 指令族叫 **WGMMA**（如 `wgmma.mma_async`），Hopper 反汇编里看到的是 **HGMMA**。[NVIDIA PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions)
+WGMMA 是异步矩阵乘加。当前批还在算时，可以用另一块缓冲区准备下一批 A、B。用 `wgmma.commit_group` 提交一组操作；读累加结果或覆盖这组操作仍在用的输入缓冲区之前，用 `wgmma.wait_group` 等对应的组完成。PTX 指令族叫 **WGMMA**（如 `wgmma.mma_async`），Hopper 反汇编里看到的是 **HGMMA**。[NVIDIA PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions)
 
 每个 64 × 256 输出块有 16,384 个 FP32 累加值，由 Warpgroup 的 128 个线程分摊，即 **每线程 128 个累加值**。输出块越大，寄存器压力越高。
 
@@ -377,13 +377,13 @@ WGMMA 是异步矩阵乘加：发完本批，可以准备下一批 A、B，到�
 </figure>
 </div>
 
-## 6. Blackwell 的 Tensor Memory
+## 6. B200 的 Tensor Memory
 
 仍用 **128 × 256** 的输出块。用 FP32 累加，需要 **128 × 256 × 4 = 131,072 字节 = 128 KiB**。一块 SM 的寄存器堆有 **256 KiB**；单是这块累加结果就占一半。如果均摊给 128 个线程，每线程得放 **256 个 FP32 累加值**，已经超过每线程 255 个寄存器的上限，还没给地址和临时量留位置。Hopper 的示例拆成两个 Warpgroup，合计 256 个线程。
 
 ### 6.1 不再拿线程的寄存器保存中间结果
 
-Blackwell 的每个 SM 新增 **Tensor Memory（TMEM）**，容量为 **128 lane × 512 列 × 4 字节 = 256 KiB**。Tensor Core 把中间累加结果留在 TMEM，不用线程寄存器存这块结果；要做后处理时，再用 `tcgen05.ld` 读回寄存器。
+以 B200（SM100）为例，每个 SM 都有 **Tensor Memory（TMEM）**，容量为 **128 lane × 512 列 × 4 字节 = 256 KiB**。Tensor Core 把中间累加结果留在 TMEM，不用线程寄存器存这块结果；要做后处理时，再用 `tcgen05.ld` 读回寄存器。RTX 5090 同样属于 Blackwell，但它是 SM120，不走这里的 `tcgen05` 路径。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 730px">
@@ -413,7 +413,7 @@ B200 这条路径用 `tcgen05.mma`，一条 MMA 由 **一个线程发出**，并
 
 ### 6.3 两个 CTA 合作，复用同一个 B 块
 
-如果想算 **256 × 256** 输出，可用 **2-CTA** 的例子：两个 CTA 分别在两个 SM 上，上下各算 128 行、各存自己的 TMEM。以 K = 16 的 FP16 批次为例，每侧 A 为 **4 KiB**，完整 B 为 **8 KiB**。独立做时两个 SM 各准备一整份 B，每侧 A+B 共 **12 KiB**；结对时 B 按列分到两侧，每侧存 **4 KiB** 的 B，A+B 成为 **8 KiB**，两边仍要完成相同数量的乘加。这里比较的是该例每侧需要摆放的输入块，不是整个 kernel 的带宽实测。代价是两侧 CTA 得协调执行与同步；也要按 Blackwell 的接口管理 TMEM，而不是照搬 Hopper 的 WGMMA 内核。[NVIDIA PTX ISA：Tensor Memory 与 tcgen05](https://docs.nvidia.com/cuda/parallel-thread-execution/#tensorcore-5th-generation-family-of-instructions) [NVIDIA CUTLASS 的 2-SM GEMM 示例](https://github.com/NVIDIA/cutlass/blob/main/examples/cute/tutorial/blackwell/04_mma_tma_2sm_sm100.cu)也是 **256×256×16**、FP16 输入和 FP32 累加。代码中两个 CTA 都参与准备数据，但只有 leader CTA 发 2-SM MMA；结果先累加到 TMEM，写回全局内存前才读回寄存器。
+如果想算 **256 × 256** 输出，可用 **2-CTA** 的例子：两个 CTA 分别在两个 SM 上，上下各算 128 行、各存自己的 TMEM。以 K = 16 的 FP16 批次为例，每侧 A 为 **4 KiB**，完整 B 为 **8 KiB**。独立做时两个 SM 各准备一整份 B，每侧 A+B 共 **12 KiB**；结对时 B 按列分到两侧，每侧存 **4 KiB** 的 B，A+B 成为 **8 KiB**，两边仍要完成相同数量的乘加。这里比较的是该例每侧需要摆放的输入块，不是整个 kernel 的带宽实测。代价是两侧 CTA 得协调执行与同步；也要按 SM100 的接口管理 TMEM，而不是照搬 Hopper 的 WGMMA 内核。[NVIDIA PTX ISA：Tensor Memory 与 tcgen05](https://docs.nvidia.com/cuda/parallel-thread-execution/#tensorcore-5th-generation-family-of-instructions) [NVIDIA CUTLASS 的 2-SM GEMM 示例](https://github.com/NVIDIA/cutlass/blob/main/examples/cute/tutorial/blackwell/04_mma_tma_2sm_sm100.cu)用的是 **256 × 256 × 16** 的单条 2-SM MMA 指令，FP16 输入、FP32 累加。示例的 K tile 实际是 64，要累加 4 条这样的 MMA。代码中两个 CTA 都参与准备数据，但只有 leader CTA 发 2-SM MMA；结果先累加到 TMEM，写回全局内存前才读回寄存器。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 730px">

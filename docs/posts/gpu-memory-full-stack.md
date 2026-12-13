@@ -44,7 +44,7 @@ tags: [inference, training]
 
 ## 二、PyTorch 怎样分配和回收显存
 
-`empty_cache()` 不能帮还活着的 Tensor 腾地方。就算最后一个 Tensor 引用已经释放，PyTorch 也可能把空闲块留给下次分配；这才是清缓存能处理的情况。下面以 PyTorch 原生缓存分配器为例，其他后端的计数和回收行为可能不同。
+`empty_cache()` 不能帮还活着的 Tensor 腾地方。就算最后一个 Tensor 引用已经释放，PyTorch 也可能把空闲块留给下次分配；这才是清缓存能处理的情况。下面先以 PyTorch 原生缓存分配器的普通段为例（不启用 `expandable_segments`）；可扩展段和其他后端的分配、回收和统计行为可能不同。
 
 <div id="_2-0-从一个-tensor-开始" aria-hidden="true"></div>
 
@@ -117,7 +117,7 @@ y = x.view(-1)
 
 - `struct Block`：一块显存的记账单元，含 `ptr / size / stream / allocated / prev / next / event_count`。
 - 一次 `cudaMalloc` 得到一个 <strong>segment</strong>，可被切成多个相邻 Block（split）；释放时相邻 free block 合并（merge）。
-- 大小不同走不同 pool（small ≤ 1MB / large），减少碎片。
+- 普通段按请求大小分池：小请求的阈值是 1 MiB。分池减少大块被小请求切碎的机会。
 
 ### 2.2 分配路径：优先复用缓存，不足时才向驱动申请
 ```text
@@ -157,7 +157,7 @@ def empty_cache():                 # memory.py
 Block 记录创建它的 `stream`，默认只能在<strong>同一 stream</strong> 上复用。若要在其他 stream 上使用某 tensor，
 可以调用 `tensor.record_stream(s)` 登记，或由调用者显式管理安全的 stream 同步与存储生命周期。登记后，分配器借助 CUDA event（`event_count`）确认该 stream
 使用完毕后才会复用这块显存。否则可能出现「显存已被复用、旧 kernel 仍在读取」的数据竞争。`record_stream` 负责避免过早复用，不负责建立生产者与消费者的数据依赖；跨 stream 读取前还需适当的 `wait_stream` / event 同步。
-这与 pause 前必须先 synchronize 是同一个道理：<strong>异步执行下，回收显存前必须确认不再有人使用</strong>。
+这和 pause 解除映射前要等访问完成是同一个道理：<strong>异步执行下，回收显存前必须确认不再有人使用</strong>。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
@@ -201,7 +201,7 @@ torch_memory_saver 的 `region()` 和 vLLM 的 `use_memory_pool()` 都会用到�
 
 一种朴素做法是「pause 时 `del tensor`、resume 时重新 `torch.empty`」，但它存在一个致命问题：
 <strong>重新分配不能保证拿回原虚拟地址</strong>。而启用 <strong>CUDA Graph</strong> 的推理引擎在 decode 阶段会复用捕获的执行图，
-graph 捕获时会把 kernel 参数中的<strong>显存地址固化</strong>到 graph node 中，replay 时不再重新读取指针。
+图节点记录的是捕获时传给 kernel 的显存虚拟地址；普通 replay 不会重新求值 Python 变量。这里讨论的是不显式修改图节点的重放。
 Graph replay 仍会访问捕获时记录的地址。如果想让它使用一块新 Tensor，仅重新绑定 Python 变量不够；旧地址若已失效，重放可能访问错误或非法的地址。
 
 CUDA VMM 的价值就在这里：它把一次分配拆成两种相互独立的资源——
@@ -299,7 +299,7 @@ cu_mem_set_access(*ptr, allocation_size, device);
 ```
 
 注意 `set_memory_margin_bytes` 这个 OOM 护栏：若设置了 margin，malloc 前会先 `cudaMemGetInfo`，
-当本次分配大小与 margin 之和超过空闲显存时主动返回 OOM。它限制初次分配挤占预留空间，但不能保证以后 resume 时一定有足够显存；其他阶段和进程仍可能消耗资源。
+当按粒度对齐后的物理分配大小加上 margin 超过空闲显存时，主动返回 OOM。它限制初次分配挤占预留空间，但不能保证以后 resume 时一定有足够显存；其他阶段和进程仍可能消耗资源。
 
 ### 3.3 pause：释放物理，保留虚拟地址
 `TorchMemorySaver::pause(tag)` 遍历 metadata，对 tag 匹配且处于 ACTIVE 的分配：
@@ -470,7 +470,7 @@ class _TorchMemorySaverAdapterReal(TorchMemorySaverAdapter):
 ### 4.2 vLLM：CuMemAllocator 如何休眠和恢复
 文件：`vllm/vllm/device_allocator/cumem.py`
 
-这条 vLLM 路径由 CuMemAllocator 管理 GPU 存储。它和 TMS 都用 VMM 分开管理虚拟地址与物理显存，但暂停范围和备份策略不同。下面是省略部分分支的示意：
+这里看所引版本的默认 CuMem 后端，其他 Sleep Mode 后端不一定走这个分配器。CuMemAllocator 管理它自己内存池的分配；如果启用了可扩展 KV Cache，Worker 还会单独释放这个缓存的物理存储、保留虚拟地址。它和 TMS 都用 VMM 分开管理虚拟地址与物理显存，但暂停范围和备份策略不同。下面是省略部分分支的示意：
 
 ```python
 with allocator.use_memory_pool(tag="weights"):   # 相当于 TMS 的 region
@@ -489,12 +489,12 @@ def wake_up(self, tags=None):                        # 相当于 resume
         ):
             self._create_and_map(data.handle)        # 将物理页映射回原地址
             if data.cpu_backup_tensor is not None:
-                cudaMemcpy(ptr, data.cpu_backup_tensor.data_ptr(), ...)  # 示意：从 CPU 拷回
+                self._copy(data.cpu_backup_tensor.data_ptr(), ptr, data.handle[1])  # H2D
 ```
 
 这两条实现可以对照底层机制，但不能把一个库的参数直接套到另一个库上：
 - `_python_free_callback` 在 `cuMemUnmap` 前调用 `torch.accelerator.synchronize(...)`——
-  与 pause 前必须先同步是<strong>同一个硬约束</strong>，其注释写明否则会 `CUDA_ERROR_ILLEGAL_ADDRESS`。
+  与 pause 前等待在途访问完成是同一个约束；此处代码用设备同步保证安全。
 - `use_memory_pool` 会临时关闭 `expandable_segments`（pytorch#147851）——
   在该版本中，仅当配置开启时临时关闭。这里和 TMS 一样需要把自定义分配路径的接管范围说明清楚，不能据此认定所有后端都会冲突。
 - `sleep` 分为 <strong>offload（CPU 备份）</strong> 与 <strong>discard（直接丢弃）</strong>，对应 TMS 的 `enable_cpu_backup` 开关。
@@ -580,7 +580,7 @@ def on_step_end(self):    self.checkpoint_manager.update_weights(...); resume_ge
 
 `engine_workers.py` 中有一处<strong>必须知道的跨引擎差异</strong>（直接影响 resume 逻辑）：
 - <strong>SGLang</strong> 的 `sleep_level=1`：在本文 verl 的 LoRA adapter 保留 base weights 路径中，启用 `free_cache_engine` 后，TP 组 leader 只释放 KV Cache，不释放权重。恢复时<strong>不应</strong>再 resume weights。
-- <strong>vLLM</strong> 的 level-1 sleep：经由 `CuMemAllocator.sleep(offload_tags=("weights",))`，weights 已被 unmap，<strong>必须</strong> resume。
+- <strong>vLLM</strong> 的 level-1 sleep：默认 CuMem 后端也会解除权重的 GPU 映射，旧值另存 CPU；用之前要唤醒。
 
 ### 5.4 tag 相似，sleep level 不应跨引擎套用
 
@@ -590,13 +590,13 @@ def on_step_end(self):    self.checkpoint_manager.update_weights(...); resume_ge
 <thead><tr><th scope="col">路径与级别</th><th scope="col">释放与恢复</th></tr></thead>
 <tbody>
 <tr><th scope="row">verl / SGLang<br /><code>sleep_level=1</code></th><td><strong>释放：</strong>仅释放 KV Cache，权重不走此次 release。<br /><strong>恢复：</strong>恢复 KV Cache，不重复唤醒未暂停的权重。</td></tr>
-<tr><th scope="row">verl / SGLang<br /><code>sleep_level=2</code></th><td><strong>释放：</strong>权重与 KV Cache 都释放。<br /><strong>恢复：</strong>先恢复权重存储并更新权重，再恢复 KV Cache。</td></tr>
+<tr><th scope="row">verl / SGLang<br /><code>sleep_level=2</code></th><td><strong>释放：</strong>权重与 KV Cache 都释放。<br /><strong>恢复：</strong>先恢复权重存储并更新权重；训练侧清理相关资源后，再恢复 KV Cache。</td></tr>
 <tr><th scope="row">vLLM 原生<br /><code>sleep(level=1)</code></th><td><strong>释放：</strong>权重备份到 CPU 并释放受管 GPU 存储，旧 KV 丢弃。<br /><strong>恢复：</strong>唤醒时恢复权重内容，重建 KV。</td></tr>
-<tr><th scope="row">vLLM 原生<br /><code>sleep(level=2)</code></th><td><strong>释放：</strong>常规参数和旧 KV 都丢弃。<br /><strong>恢复：</strong>先唤醒权重存储，重新加载或更新权重，再唤醒 KV Cache。</td></tr>
+<tr><th scope="row">vLLM 原生<br /><code>sleep(level=2)</code></th><td><strong>释放：</strong>丢弃会被后续更新重写的参数和旧 KV；该版本会保留仍需使用的非参数状态，也可指定要保留的参数。<br /><strong>恢复：</strong>先唤醒权重存储，重新加载或更新权重，再唤醒 KV Cache。</td></tr>
 </tbody>
 </table>
 
-vLLM level 2 还会处理部分非参数模型 buffer，并提供特定参数保留选项，详见[官方 Sleep Mode 文档](https://docs.vllm.ai/en/latest/features/sleep_mode/)。因此，“level 1 只释放 KV cache”只能用于上表对应的适配路径，不能作为全局定义。
+[该版本的 Worker 实现](https://github.com/vllm-project/vllm/blob/955f85be04b6250d26e6915e26bdf6720fbc8258/vllm/v1/worker/gpu_worker.py#L338-L384)在 level 2 按参数底层 Storage 计算可丢弃集合；共享同一分配的其他内容仍需保留时，不能只看参数名判断整个分配都可扔。因此，“level 1 只释放 KV cache”只能用于上表对应的适配路径，不能作为全局定义。
 
 ### 5.5 训练侧：释放哪些状态，是另一个决策层
 

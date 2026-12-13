@@ -16,7 +16,7 @@ tags: [model-architecture, inference]
   <p class="asb-story-subtitle"><strong>同一段历史，不同层究竟存什么、读什么？</strong></p>
 </div>
 
-混合注意力是在同一个模型里，让不同的层采用不同的注意力机制。比较这些机制，先看两个问题：历史信息存成什么？生成下一个 token 时，又读其中的哪些内容？比如，有的层保留每个历史位置的 KV，但每次只读选中的一小部分。
+这里主要看按层混合的注意力：不同层采用不同机制。有些层还在层内同时读取两类历史，例如 DeepSeek-V4 的压缩条目和近期窗口。比较这些机制，先看两个问题：历史信息存成什么？生成下一个 token 时，又读其中的哪些内容？比如，有的层保留每个历史位置的 KV，但每次只读选中的一小部分。
 
 <div id="_1-基础知识与缩写" aria-hidden="true"></div>
 
@@ -49,7 +49,7 @@ Kimi K3 的常规组合是三层 KDA（Kimi Delta Attention）加一层 Gated ML
 <div id="kimi-k3-paper-architecture" class="asb-figure-wrap" align="center">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 740px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Kimi K3 论文原图：每个块含三层 KDA 和一层 Gated MLA"><img width="1619" height="1340" src="../public/images/figures/kimi-k3-paper-fig2.png" alt="Kimi K3 论文原图：每个块含三层 KDA 和一层 Gated MLA" loading="lazy" /></button></div>
-  <figcaption><div align="center">看右侧虚线框里的 3× 和 1×：每组先过三层 KDA，再过一层能看完整可见历史的 Gated MLA。这是模型在层与层之间混用两类注意力。 图源：<a href="https://arxiv.org/html/2607.24653v2#S2.F2">Kimi K3 技术报告图 2</a>。</div></figcaption>
+  <figcaption><div align="center">看右侧虚线框里的 3× 和 1×：每组先过三层 KDA，再过一层能看完整可见历史的 Gated MLA。这是模型在层与层之间混用两类注意力。<a href="https://arxiv.org/html/2607.24653v2#S2.F2">Kimi K3 原图</a></div></figcaption>
 </figure>
 </div>
 
@@ -79,7 +79,7 @@ GLM-5.3-Flash 和 Qwen3.8-Flash-Next 也让多数层维护固定状态，但其�
 
 ## 3. 先问压缩了什么，再比较 IndexPool、QSA 与 CSA
 
-假设有 8,192 个历史 token。为方便比较，令两种做法都按四个位置的粒度组织历史、都选 512 项。这里只对齐选择粒度和数量，不是三款模型的实际配置。
+假设有 8,192 个历史 token。为方便比较，令两种做法都按四个位置的粒度组织历史、都选 512 项，假设池化索引的块不重叠。这里只对齐选择粒度和数量，不是三款模型的实际配置。
 
 | 设计 | 选出的 512 项是什么？ | 注意力实际读什么？ |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ GLM-5.3-Flash 和 Qwen3.8-Flash-Next 也让多数层维护固定状态，但其�
 <div id="deepseek-v4-paper-csa" class="asb-figure-wrap" align="center">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V4 论文原图：CSA 压缩主 KV 后筛选，再与未压缩的近端 KV 一起读取"><img width="2455" height="1205" src="../public/images/figures/deepseek-v4-paper-fig3-csa.svg" alt="DeepSeek-V4 论文原图：CSA 压缩主 KV 后筛选，再与未压缩的近端 KV 一起读取" loading="lazy" /></button></div>
-  <figcaption><div align="center">沿主 KV 那条线看：先压缩，再从压缩条目里选 Top-K；入选条目不展开。近期 KV 走单独的滑窗支路。 图源：<a href="https://arxiv.org/html/2606.19348v1#S2.F3">DeepSeek-V4 技术报告图 3</a>。</div></figcaption>
+  <figcaption><div align="center">沿主 KV 那条线看：先压缩，再从压缩条目里选 Top-K；入选条目不展开。近期 KV 走单独的滑窗支路。<a href="https://arxiv.org/html/2606.19348v1#S2.F3">DeepSeek-V4 CSA 原图</a></div></figcaption>
 </figure>
 </div>
 
@@ -159,4 +159,4 @@ Kimi 架构图中的 Block AttnRes 处理的是同一个 token 怎样从前面�
 
 把第三节的算例落到推理开销上，至少要分开算三笔账：KV、索引和循环状态常驻多少字节；生成一个 token 实际读了多少字节；找出要读的位置花了多少时间。比如 Top-K 固定在 512，只限制入选项数，不限制索引器要扫描多少候选，也不保证两种机制最终读取同样多的 KV。压测时把索引与注意力的耗时分开，并区分 Prefill 和 Decode。
 
-DeepSeek-V4.1-Flash 的 CSA2 还允许跨层复用：主 KV、索引器 K 和 Top-K 结果是三份不同的东西。当前层可以复用前面一层的 KV，同时自己重新选位置。这时省去了重复生成 KV 的工作，但仍要付索引筛选的开销。[DeepSeek-V4.1-Flash §2.3](https://arxiv.org/html/2609.19969v1#S2.SS3)
+DeepSeek-V4.1-Flash 的 CSA2 还允许跨层复用：主 KV、索引器 K 和 Top-K 结果是三份不同的东西。Reindex 层沿用前序层留下的主 KV 和索引器 K，用本层的索引器 Q 重新打分、选 Top-K；Reuse 层则直接沿用前序层的 Top-K，不再打分。两种层都仍计算自己的主 Query 和近期窗口 KV。[DeepSeek-V4.1-Flash §2.3](https://arxiv.org/html/2609.19969v1#S2.SS3)

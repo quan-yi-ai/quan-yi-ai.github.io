@@ -323,7 +323,7 @@ M_{\mathrm{act}} &= 2\times4096^2\times 2\,\mathrm{B} \\
 \end{aligned}
 $$
 
-这只是<strong>一个 Microbatch 的单个 Stage 边界激活</strong>，不包括反向梯度、额外通信或流水调度开销。PP 的关键工程问题是 Microbatch 数量、Stage 负载均衡与 Pipeline Bubble。
+这是一个 microbatch 在一个 stage 边界的逻辑激活大小，不是 PP 组的总通信量。若激活沿 SP 分片或在多个 TP rank 上重复发送，需要按实际每条 P2P 边的张量布局重新统计；反向的激活梯度也另计。PP 的关键工程问题是 Microbatch 数量、Stage 负载均衡与 Pipeline Bubble。
 
 ### Sequence Parallel：让部分激活不必在整个 TP 组复制
 
@@ -351,9 +351,9 @@ $$
 
 ### Context Parallel：切 Token，但 Attention 还要看到全局上下文
 
-CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。FFN 逐 token 算本地分片。Attention 则跨卡取得可见的 K、V。计算全局分数的逻辑块形状为 [B, Nₕ, S / C, S]，可以逐块计算。
+CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。FFN 逐 token 算本地分片。Attention 则要合并所有可见 K/V 对本地 Query 的贡献。不叠加 TP 时，本地 Query 对全局 Key 的逻辑分数形状是 [B, Nₕ, S / C, S]；实际可以分块计算，不必分配整张分数矩阵。
 
-把四个 token 按连续位置分给两张卡。对于因果 Attention，GPU 0 上的前两个 Query 不能看后两个 token；GPU 1 上的后两个 Query 却都需要 GPU 0 的 K/V。切的是输出 token 的归属，不是把注意力限制在本卡内。[Megatron Core 的 CP 实现](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/context_parallel.html)
+把四个 token 按连续位置分给两张卡。对于因果 Attention，GPU 0 上的前两个 Query 不能看后两个 token；GPU 1 上的后两个 Query 都依赖 GPU 0 上前两个 token 的 K/V。这里用连续分片示意因果依赖，不表示实际训练总把连续的一段交给一张卡。切的是输出 token 的归属，不是把注意力限制在本卡内。[Megatron Core 的 CP 实现](https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/context_parallel.html)
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
@@ -452,7 +452,7 @@ for Q_i in query_tiles(Q):
 
 Q、K、V 按 tile 搬到片上，分数和概率就地消费，避免把完整 [S, S] 写入 HBM。密集 Attention 仍有平方级计算。伪代码说明的是分块和归一化原则，实际 kernel 会改变循环顺序、并行方式和流水排程。
 
-把单卡分块过程延伸到多卡，每张 GPU 都可以对本地 K/V 计算 $(m,\ell,a)$。局部最大值与指数和不能直接求和，但可以通过<strong>最大值重标定</strong>合并；这正是下面 Tree Attention 使用的数学基础。
+把单卡分块过程延伸到多卡，每张 GPU 都可以对本地 K/V 计算 $(m,\ell,a)$。局部指数和是在各自的最大值基准上计算的，不能直接相加；先把它们换到共同基准，再求和。这也是下面分布式 Decode 所用的归约思路。
 
 不过分布式 Attention 不一定都选择传输统计量：Ring Attention 的主要做法是让 K/V 块流向保留 Query 的 GPU，然后在 Query 所在 GPU 上持续更新 Online Softmax 状态。下面先对比它们各自交换的数据。
 
@@ -488,7 +488,7 @@ O &= a/\ell
 \end{aligned}
 $$
 
-这使得 Attention 结果能够按树形结构逐层归约：设备不必传输完整的历史 K/V，只需交换与当前 Query 对应的归约统计量（具体实现还需计入 Query 的分发等开销）。归约时仍需处理因果掩码、数值稳定性和全掩码行等情况。
+上式是可按树合并的数学形式，并不要求通信库直接归约一个三元组。[Tree Decoding 的实现方案](https://arxiv.org/html/2408.04093#S5.SS2)先让本地 FlashAttention 返回局部输出和 log-sum-exp（LSE）。各卡对 LSE 做一次 MAX AllReduce，得到共同基准，再把局部输出和各自的归一化质量换到这一基准，对分子、分母分别做 SUM AllReduce。历史 K/V 留在原卡；Query 若不在各卡上，要另计分发。数学上等价不意味着浮点执行逐位相同；全掩码行也要单独处理。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 780px">
@@ -499,11 +499,9 @@ $$
 
 两者不能简单判断“哪个总是更快”：Ring Attention 的长序列训练 / prefill 路径与 Tree Attention 重点优化的长上下文 decode 路径并不完全相同，性能也受互连拓扑、序列长度、批大小和实现细节影响。
 
-参考：[Tree Attention 原论文](https://arxiv.org/abs/2408.04093) · [代码实现](https://github.com/Zyphra/tree_attention)
-
 ### Ulysses：基于 All-to-All 的维度重排
 
-还有一种不同的分布式 Attention 思路：<strong>DeepSpeed Ulysses</strong> 在设备间进行 All-to-All，使数据由序列维切分转换为 Head 维切分；每张卡随后对自己的 Head 计算 Attention，再进行反向的 All-to-All 还原布局。
+还有一种不同的分布式 Attention 思路：<strong>DeepSpeed Ulysses</strong> 在设备间进行 All-to-All，使数据由序列维切分转换为 Head 维切分；每张卡随后对自己的 Head 计算 Attention，再用一次逆向的 All-to-All 还原原先的序列分片。这两次通信都发生在 Attention 前向中，不是指反向传播。
 
 可以这样归纳：<strong>Ring 交换 K/V 块，Tree 归约 Attention 统计量，Ulysses 重排切分布局。</strong> 它们解决的是跨设备获取全局上下文的问题，但具体通信方式不同。实际系统还可以组合多种方法。
 
@@ -652,8 +650,6 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 - <strong>谁拥有参数与激活？</strong> 按样本、层、特征、Token，还是专家切分？
 - <strong>算子需要什么输入布局？</strong> 是本地独立可算、需要别的分片，还是需要归约同一输出位置的部分和？
 - <strong>交换什么，交换多少，何时交换？</strong> 是激活、梯度、K/V、路由 Token，还是 Softmax 统计量？通信能否与计算重叠？
-
-这套判断方法可以继续用于理解分布式训练、长上下文推理、MoE 路由和强化学习后训练框架中的训推数据流。
 
 ## 扩展：Attention Kernel 与 KV Cache 管理
 

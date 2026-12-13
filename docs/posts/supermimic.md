@@ -12,7 +12,7 @@ lastUpdated: false
 
 # SuperMimic
 
-**一张 H100 训练 3 小时，SuperMimic 就在约 13 万段动作的[同一套仿真评测](https://arxiv.org/abs/2610.28480)中超过了 SONIC：平均动作跟踪得分更高，失败片段从 179 段降到 25 段。** [SONIC](https://research.nvidia.com/labs/dair/publication/sonic2026/) 是 NVIDIA 训练的一套人形机器人全身控制策略，任务也是让机器人跟上一段给定动作。用来对照的是它的公开模型，原先用了 128 张 L40 训练 7 天。两边训练条件不同，不能把时间差直接当成同配置加速。
+**一张 H100 训练 3 小时，SuperMimic 就在约 13 万段动作的[同一套仿真评测](https://arxiv.org/abs/2610.28480)中超过了 SONIC：平均动作跟踪得分更高，失败片段从 179 段降到 25 段。** [SONIC](https://research.nvidia.com/labs/dair/publication/sonic2026/) 是 NVIDIA 训练的一套人形机器人全身控制策略，任务也是让机器人跟上一段给定动作。用来对照的是它的公开模型，原先用了 128 张 L40 训练 7 天。两边用不同的 GPU，训练数据规模也不同。3 小时包含训练循环，不含事后的 Checkpoint 评测，不能据此推成同硬件上的加速比。
 
 SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训练控制器，还额外学了一个模型。**控制器学的是「该发什么关节指令」；额外学到的模型则预测「指令发出去后，身体会怎么变」。** 比如机器人迈步时已经向右歪：控制器要决定下一步怎么调整关节；模型接收此刻的身体状态和这条关节指令，预测下一刻身体是更歪了，还是开始回正。这个模型叫世界模型。它在训练时用来推演动作的后果；上机后，实际发指令的仍是控制器。
 
@@ -35,7 +35,7 @@ SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
 <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：仿真采样、拟合世界模型和训练控制器的数据流"><img width="720" height="238" src="../public/diagrams/supermimic/original-training-loop.png" alt="仿真采样、拟合世界模型和训练控制器的数据流" loading="lazy" /></button></div>
-<figcaption><strong>图 1｜SuperMimic 的训练闭环。</strong> 仿真器收集动作和结果；世界模型学习预测身体怎么变，训练控制器时再沿预测轨迹反传回报。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
+<figcaption><strong>图 1｜SuperMimic 的训练闭环。</strong> 仿真器收集动作和结果；世界模型学习预测身体怎么变，训练控制器时再沿预测轨迹反传回报。</figcaption>
 </figure>
 </div>
 
@@ -50,11 +50,11 @@ SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
 <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：单步推演速度与达到目标回报所需推演步数的两组对照"><img width="720" height="192" src="../public/diagrams/supermimic/original-training-efficiency.png" alt="单步推演速度与达到目标回报所需推演步数的两组对照" loading="lazy" /></button></div>
-<figcaption><strong>图 2｜训练时间省在两处。</strong> 读图时先分清两种横轴：一边看推演有多快，另一边看需要推演多少步。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
+<figcaption><strong>图 2｜训练时间省在两处。</strong> 读图时先分清两种横轴：一边看推演有多快，另一边看需要推演多少步。</figcaption>
 </figure>
 </div>
 
-训练省在两处。其一，常用的并行规模下，世界模型的**单步推演**比 MuJoCo Warp 快 10 倍以上。其二，在一组 LAFAN1 对照中，两边都用世界模型，SuperMimic 达到 PPO-WM 最佳训练回报所用的**想象步数**约为其 1/64。这是两组不同的实验，不能相乘当成端到端加速。
+训练省在两处。其一，常用的并行规模下，世界模型的**单步推演**比 MuJoCo Warp 快 10 倍以上。其二，在 LAFAN1 的走、跑和冲刺子集中，两边都用世界模型，SuperMimic 达到 PPO-WM 最佳训练回报所用的**想象步数**约为其 1/64。这是两组不同的实验，不能相乘当成端到端加速。
 
 ## 3. 单卡三小时和双卡零失败，各说明什么？
 
@@ -75,16 +75,16 @@ SuperMimic 为什么能用更少的训练预算学会跟踪动作？它除了训
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
 <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：跟踪回报、随动作库规模变化的训练开销和预测误差"><img width="720" height="228" src="../public/diagrams/supermimic/original-scaling-results.png" alt="跟踪回报、随动作库规模变化的训练开销和预测误差" loading="lazy" /></button></div>
-<figcaption><strong>图 3｜跟踪回报与训练成本。</strong> 动作库扩大时，图中分别对照训练回报、达到目标回报的训练开销和模型预测误差。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
+<figcaption><strong>图 3｜跟踪回报与训练成本。</strong> 动作库扩大时，图中分别对照训练回报、达到目标回报的训练开销和模型预测误差。</figcaption>
 </figure>
 </div>
 
-真机试了另一件事：在仿真里学会跟踪的同一套策略，能不能放到 G1 上跑。论文展示了跳步、侧滚和翻转；上机的是控制策略，训练用的世界模型不参与在线推演。演示证明这些动作能迁移，不等于整个动作库都在真机上试过。
+真机试了另一件事：在仿真里学会跟踪的同一套策略，能不能放到 G1 上跑。论文展示了跳步、侧滚和翻转；上机的是控制策略，训练用的世界模型不参与在线推演。演示只说明这些参考动作能在真机上跟踪，不等于整个动作库都在真机上试过。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 720px">
 <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Unitree G1 真机跟踪跳步、侧滚和翻转动作"><img width="720" height="429" src="../public/diagrams/supermimic/original-g1-motions.png" alt="Unitree G1 真机跟踪跳步、侧滚和翻转动作" loading="lazy" /></button></div>
-<figcaption><strong>图 4｜Unitree G1 真机动作跟踪。</strong> 图中展示跳步、侧滚和翻转，不代表整个动作库的真机表现。 原图：<a href="https://arxiv.org/abs/2610.28480">Liao 等，SuperMimic</a>。</figcaption>
+<figcaption><strong>图 4｜Unitree G1 真机动作跟踪。</strong> 图中展示跳步、侧滚和翻转，不代表整个动作库的真机表现。</figcaption>
 </figure>
 </div>
 

@@ -56,7 +56,7 @@ return (rows,)
 
 上面的 FX 图是某些假设下抓出来的。**Guard 检查这些假设是否仍成立**，不检查“这组输入值上次有没有算过”。比如 `w` 固定为 `[128,64]`，如果只把 `x[32,128]` 的元素换掉，相关条件不变，它可以用同一份编译结果重新计算。换成 `x[64,128]`，固定第一维为 32 的版本就不适用；动态版本如果覆盖 64，还可能复用。其他 Guard 也可以检查 dtype、设备、Stride 或关联的 Python 状态，不只有 Shape。
 
-用 `TORCH_LOGS=recompiles,graph_breaks` 区分两类问题：**重编译是手里的版本用不了；断图是这段执行没抓成一张图**。两者不应混着数。默认策略在尺寸变化后可能尝试放宽形状，不能把每个新尺寸都当成一定会编译。
+用 `TORCH_LOGS=recompiles,graph_breaks` 区分两类问题：**断图是这段执行没抓成一张图；重编译是已有可用版本都没通过 Guard 后，又为这次执行编译新版本**。这两种事件不应混着数。尺寸变化后，默认策略可能编译一个能接受更多尺寸的版本；后续新尺寸也可能命中它。达到限制后还可能退回 eager，而不是不断编译。
 
 ## 三、AOTAutograd 在前向和反向之间留下什么？
 
@@ -67,7 +67,7 @@ return (rows,)
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 780px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：矩阵乘、加法、ReLU 与逐行求和的前向及反向图"><img width="2800" height="1264" src="../public/images/figures/pytorch-compiler-illustrated-01.jpg" alt="矩阵乘、加法、ReLU 与逐行求和的前向及反向图" loading="lazy" /></button></div>
-  <figcaption>原图的 y 对应正文的 W，矩阵尺寸不同，梯度依赖相同。黄色虚线指出反向需要读到的输入和 ReLU 掩码。来源：<a href="https://www.bilibili.com/video/BV149h16QE7p">《图解 PyTorch 编译器》</a>。</figcaption>
+  <figcaption>图里的 y 对应正文的 W。黄色虚线标出这段反向需要的输入和 ReLU 掩码。<a href="https://www.bilibili.com/video/BV149h16QE7p">《图解 PyTorch 编译器》原图</a></figcaption>
 </figure>
 </div>
 
@@ -114,13 +114,13 @@ Triton 代码描述每个程序实例负责的一块索引。下面只用伪代�
 
 ## 六、编译成本、Autotune 和 CUDA Graph 不是一回事
 
-首次调用付的是抓图和编译成本；同一个进程中，Guard 命中后能复用已编译路径；跨进程则还要看持久缓存的键、版本和设备配置。`max-autotune` 可能在适用路径上实测多个 GEMM 候选，以更高的一次性成本换稳态速度。短命进程或频繁重编译时，这笔账未必合算。
+冷启动的首次调用除了执行计算，还要付出抓图和编译成本；同一个进程中，Guard 命中后能复用已编译路径；跨进程则还要看持久缓存的键、版本和设备配置。`max-autotune` 可能在适用路径上实测多个 GEMM 候选，以更高的一次性成本换稳态速度。短命进程或频繁重编译时，这笔账未必合算。
 
 CUDA Graph 不负责决定加法和 ReLU 能不能融合。它捕获**已经选好的 CUDA 工作序列**，在满足地址、形状和依赖要求时重放，从而减少 CPU 端重复发射。动态推理常用分桶，让相近形状走可复用的路径；不是任意形状都能共用一份 CUDA Graph。比较收益时分别记录**冷启动时间、重编译次数、稳态延迟、峰值显存**，别用一次端到端快慢替代归因。若结果异常，可依次用 `eager`、`aot_eager`、`inductor` 后端缩小范围。
 
 ## 七、模式重写：为什么先改哪一处会影响结果？
 
-前面的融合例子解释「相邻计算如何合并执行」。这里换一个问题：如果要先改写计算图，**即使两个改写都正确，一次扫描也未必能用完所有规则**。`PatternMatcherPass.apply` 先收集候选，再按逆序检查；本轮新建节点不自动加入这份候选。用 `a-b → a+(-b)`，并让 `b=-x`：第一遍新建双重取负，第二遍应用 `-(-x) → x`，第三遍无改动，命中是 **1／1／0**。这是特定 pass 的演示结果，不代表 Inductor 整条流水线只做一次扫描。
+前面的融合例子解释「相邻计算如何合并执行」。这里换一个问题：如果要先改写计算图，**即使两个改写都正确，一次扫描也未必能用完所有规则**。`PatternMatcherPass.apply` 先收集候选，再按逆序检查；本轮新建节点不会自动加入这份已收集的候选表。用 `a-b → a+(-b)`，并让 `b=-x`：第一遍新建双重取负，第二遍应用 `-(-x) → x`，第三遍无改动，命中是 **1／1／0**。这是特定 pass 的演示结果，不代表 Inductor 整条流水线只做一次扫描。
 
 <details>
 <summary>延伸：MLIR 的遍历顺序、工作列表和等式饱和</summary>
@@ -134,10 +134,10 @@ CUDA Graph 不负责决定加法和 ReLU 能不能融合。它捕获**已经选�
 return %q : i32
 ```
 
-`nsw` 是 **No Signed Wrap**：这里讨论乘法不发生有符号溢出的输入。没有这个前提，整数乘 2 后再除 2 不一定能还原 `x`。
+`nsw` 是 **No Signed Wrap**：带这个标记的乘法如果发生有符号溢出，会产生 poison。对有定义的输入，乘 2 再除 2 才能还原 `x`；不能把这条化简直接套到允许环绕的乘法上。
 
 - **先看除法。** `divsi` 的 fold 认出上游是带 `nsw` 的乘法，而且乘数与除数都是 2，直接把结果替换为 `%x`。没有使用者的乘法和常量随后删除。
-- **先看乘法。** 示例额外注册的强度削减规则把 `muli` 换成 `shli`（左移一位）。轮到除法时，上游是移位，原来的 fold 不匹配，因此停在 `shli → divsi`。
+- **先看乘法。** 示例额外注册的规则把乘 2 换成左移一位；要保留上述溢出语义，可在 `shli` 上也保留 `nsw`。轮到除法时，上游是移位，原来的 fold 不匹配，因此停在 `shli → divsi`。
 
 <figure align="center">
   <button class="asb-zoom-trigger" type="button" aria-label="放大：同一段整数 IR 先处理除法与先处理乘法的两种结果"><img width="740" height="319" src="../public/diagrams/rewrite-order.svg" alt="同一段整数 IR 先处理除法与先处理乘法的两种结果" loading="lazy" /></button>
@@ -178,7 +178,7 @@ return %q : i32
 
 ## 参考资料
 
-- [PyTorch 编译模型与 Graph Break](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/compile/programming_model.html) · [Functionalization](https://docs.pytorch.org/docs/stable/generated/torch.func.functionalize.html)
-- [PyTorch Kernel Fusion](https://pytorch.org/blog/why-is-pytorch-compile-so-fast-kernel-fusion/) · [Inductor PatternMatcher 源码](https://github.com/pytorch/pytorch/blob/main/torch/_inductor/pattern_matcher.py) · [CUDA Graph Trees](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/torch.compiler_cudagraph_trees.html)
+- [PyTorch 编译模型与 Graph Break](https://docs.pytorch.org/docs/stable/torch.compiler_troubleshooting.html) · [Functionalization](https://docs.pytorch.org/docs/stable/generated/torch.func.functionalize.html)
+- [PyTorch Kernel Fusion](https://pytorch.org/blog/why-is-pytorch-compile-so-fast-kernel-fusion/) · [Inductor PatternMatcher 源码](https://github.com/pytorch/pytorch/blob/v2.10.0/torch/_inductor/pattern_matcher.py#L1971-L2052) · [CUDA Graph Trees](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/torch.compiler_cudagraph_trees.html)
 - [egg](https://arxiv.org/abs/2004.03082) · [TENSAT](https://arxiv.org/abs/2101.01332)
 - [视频合集](https://space.bilibili.com/106695488/channel/collectiondetail?sid=9198587)（机制参考；图中沿用本文独立算例和口径）。

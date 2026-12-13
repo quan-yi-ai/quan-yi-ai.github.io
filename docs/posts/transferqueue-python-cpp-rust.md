@@ -15,7 +15,7 @@ tags: [training]
   <h1 id="从transferqueue重构理解python-cpp-rust" tabindex="-1">TransferQueue 重构：为什么用 Rust 而不是 C++？</h1>
 </div>
 
-第一次看到 [TransferQueue 的重构提案（RFC）](https://github.com/Ascend/TransferQueue/issues/220) 时，我的第一反应是：**既然要把处理样本状态的代码从 Python 挪出去，为什么选 Rust，而不是 C++？**
+[TransferQueue 的重构提案](https://github.com/Ascend/TransferQueue/issues/220)把查询样本状态的代码从 Python 挪进 Rust。**C++ 也能做这件事，所以要分开问：哪些改动让查询变快，Rust 又能减少哪类错误？**
 
 **TransferQueue 是 RL 后训练中用来交接样本的数据系统。** 比如用问答训练模型：Rollout（采样进程）生成回答，Reward（打分进程）给回答补上分数，Trainer（训练进程）拿回答和分数更新模型。这三步可以由不同进程完成：回答和分数分别写入 TransferQueue，训练端等所需字段齐了，再取走可用样本。TransferQueue 不生成回答、不打分，也不负责同步新权重。
 
@@ -25,7 +25,7 @@ tags: [training]
 
 Metadata 和 Payload 说的是**传什么**；控制面和数据面说的是**走哪条路径**。以一条编号为 42 的样本为例：
 
-- **Metadata（元数据）**：描述数据的信息，比如样本编号是 42、回答和分数两个字段都已就绪。Trainer 走**控制面**，发 `GET_META` 向 Controller 查可用批次。Controller 返回样本索引和字段描述；如果还没凑齐，就返回空的 `BatchMeta`，由调用方按需重试。
+- **Metadata（元数据）**：描述数据的信息，比如样本编号是 42、回答和分数两个字段都已就绪。Trainer 走**控制面**，发 `GET_META` 向 Controller 查可用批次。Controller 返回样本索引和字段描述；如果还没有满足采样条件的批次，就立即返回空 `BatchMeta`，由调用方决定是否重试。
 - **Payload（实际数据）**：样本 42 的回答 token 和分数本身。拿到索引后，Trainer 再走**数据面**，从存储端把这些字段值取回来。
 
 <p id="zeromq"><strong>ZeroMQ（ZMQ）</strong>是进程之间收发消息的通信库。在控制面，它传送 Controller 的请求和回复；<strong>MessagePack</strong> 则把回复里的元数据编码成字节。</p>
@@ -78,7 +78,7 @@ Python 和 Ray 还保留应用接口与进程编排，Rust 通过 PyO3 接管同
 </figure>
 </div>
 
-Rust 是 [v0.2.0 的可选后端](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)，默认仍是 Python。可用 `tq.init({"controller": {"backend": "rust"}})` 启用。内置采样按插入顺序取样本（FIFO），不会执行 Python 的自定义采样器。
+Rust 是 [v0.2.0 的可选后端](https://github.com/Ascend/TransferQueue/releases/tag/v0.2.0)，默认仍是 Python。可用 `tq.init({"controller": {"backend": "rust"}})` 启用。这个版本只用内置 FIFO 采样；若配置了 Python 自定义采样器，启用 Rust 时会提示并改用 FIFO，不会退回 Python 执行自定义逻辑。
 
 ## 三　Rust 和 C++ 的区别在哪里？
 
@@ -96,7 +96,7 @@ Rust 是 [v0.2.0 的可选后端](https://github.com/Ascend/TransferQueue/releas
 
 ## 四　性能数据能说明什么？
 
-**项目压测：旧 Python Controller 对比重构后的 Rust Controller。** 在单 Controller、128 个连接、4,096 个活跃样本、16 个字段的混合元数据请求压测中（Controller 固定到 4 个 CPU 核），索引跨度为 4,096 时吞吐是 1,917 → 65,819 req/s（34.3×）；跨度增到 262,144 时是 158 → 66,786 req/s（约 420 倍）。这里同时换了请求循环、状态布局和编码方式；测的也不是 Tensor 传输或训练吞吐。Python 后端随后也优化了状态查询，不能把这组数当成新版 Python 与 Rust 的新对照。另一次测试将连接数增到 1,024，Rust 的请求 P99 是 18.6 ms（稠密）和 17.9 ms（稀疏）；这些延迟不对应上面约 420 倍的吞吐对比。
+**项目压测：旧 Python Controller 对比重构后的 Rust Controller。** 在单 Controller、128 个连接、4,096 个活跃样本、16 个字段的混合元数据请求压测中（Controller 固定到 4 个 CPU 核），索引跨度为 4,096 时吞吐是 1,917 → 65,819 req/s（34.3×）；跨度增到 262,144 时是 158 → 66,786 req/s（约 420 倍）。这个对照同时换了请求循环、状态布局和编码，不能拆出每项的收益。原生 MessagePack 也是 v0.2.0 的协议更新，不应归因于 Rust 本身。这组请求测的是元数据 RPC，不是 Tensor 传输或训练吞吐。Python 后端随后也优化了状态查询，不能把这组数当成新版 Python 与 Rust 的新对照。另一次测试将连接数增到 1,024，Rust 的请求 P99 是 18.6 ms（稠密）和 17.9 ms（稀疏）；这些延迟不对应上面约 420 倍的吞吐对比。
 
 **我们的小实验：同一段扫描逻辑，分别用三种语言写。** 同一个 AMD EPYC 9V74 的一个逻辑核，固定 4,096 条样本，从同样的位置找前 32 条就绪记录。把有效状态分散到稀疏表，或者压进紧凑表，返回的逻辑行相同。下表为 7 轮中位数，单位 **µs/查询**，使用 CPython 3.12.16、GCC 14.2.0（`-O3`）和 rustc 1.86.0（`-C opt-level=3`），不计建表与进程启动时间。[源码和逐轮数据](https://github.com/quan-yi-ai/quan-yi-ai.github.io/tree/main/examples/transferqueue-metadata-scan)
 

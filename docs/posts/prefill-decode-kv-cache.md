@@ -26,7 +26,7 @@ KV Cache 存的是注意力用的 Key 和 Value。先看它怎么产生，再看
 
 输入 token 已经全部知道。虽然因果注意力规定每个位置只能看自己及更早的位置，一次前向仍可以并行处理多个输入位置。模型在每一层为这些位置算出 Key 和 Value。到了输入末尾，通常也拿到了生成第一个输出 token 所需的 logits。
 
-<strong>Decode（解码）</strong>是自回归的：必须先选出一个输出 token，才能用它推进下一步。这里说的是 token，不一定是一个汉字或一个英文单词。处理新位置时，模型计算当前位置的 Query、Key 和 Value，用 Query 读取可见历史的 K/V，并把当前位置的 K/V 追加进缓存。这样就不用为了每个新 token，把旧位置的 K/V 再计算一遍。**缓存省掉的是历史 K/V 的重复计算，不是历史 K/V 的读取。**
+<strong>Decode（解码）</strong>是自回归的：必须先选出一个输出 token，才能用它推进下一步。这里说的是 token，不一定是一个汉字或一个英文单词。处理新位置时，模型计算该位置的 Query、Key 和 Value。在标准因果自注意力里，Query 能看到历史位置，也能看到本位置新算出的 K/V；实现可以先写缓存，也可以把本位置的 K/V 直接交给注意力再写回。这样就不用为了每个新 token，把旧位置的 K/V 再计算一遍。**缓存省掉的是历史 K/V 的重复计算，不是历史 K/V 的读取。**
 
 为什么常听到「Prefill 偏算力、Decode 偏带宽」？长 prompt 可以把多个位置的计算聚在一起，权重读入后能被更多位置复用，往往更容易吃满算力。低 batch 的 Decode 每一步只给每个请求推进少量 token，读模型权重和历史 KV 的开销往往更显眼。但这不是固定规则：短 prompt、大 batch、长上下文、模型结构和算子实现都可能改变瓶颈。
 
@@ -45,13 +45,13 @@ KV Cache 里存的不是「每个字符对应一个向量」。对于这里讨�
 
 <div id="_4-vllm-和-sglang-物理存储思路相近-查找入口不同" aria-hidden="true"></div>
 
-## 3. vLLM 和 SGLang：物理存储思路相近，查找入口不同
+## 3. vLLM 和 SGLang 怎样查找前缀 {#_3-vllm-和-sglang-物理存储思路相近-查找入口不同}
 
 ### vLLM：PagedAttention 管块，前缀缓存按内容查块
 
 PagedAttention 让注意力根据块表读取 KV：请求看到的是按顺序排列的逻辑块，但块表可以把它们指向不连续的物理块。<strong>PagedAttention 不是前缀哈希本身</strong>；即使不开跨请求自动前缀缓存，也可以分块管理同一个请求的 KV。
 
-打开自动前缀缓存后，在常见的按完整块匹配的路径里，vLLM 用**父块哈希、当前块的 token ID、必要的额外标识**构成当前块的缓存键。父块部分很重要：当前块里的 token 一样，但之前的前缀不一样，不能把它们当作同一份 KV。命中的块可共享；两个请求分叉后，各自往自己的后缀位置写。活跃引用结束后，缓存块可以先留在池中，空间紧张、块被重新分配时再淘汰。
+打开[自动前缀缓存](https://docs.vllm.ai/en/latest/design/prefix_caching/)后，在常见的按完整块匹配路径里，vLLM 用**父块哈希、当前块的 token ID、必要的额外标识**构成当前块的缓存键。父块部分很重要：当前块里的 token 一样，但之前的前缀不一样，不能把它们当作同一份 KV。命中的块可共享；两个请求分叉后，各自往自己的后缀位置写。活跃引用结束后，缓存块可以先留在池中，空间紧张、块被重新分配时再淘汰。
 
 块大小由版本、配置和后端决定，**16 是下面的例子，不是所有 vLLM 部署的统一默认值**。部分符合条件的混合模型布局还会区分物理块大小与更细的前缀匹配粒度。
 
@@ -59,11 +59,11 @@ PagedAttention 让注意力根据块表读取 KV：请求看到的是按顺序�
 
 RadixAttention 的前缀缓存可以用压缩前缀树来理解。树里可以把一整段 token ID 存成同一段索引，**不是每个 token 都要建一个节点，也不是树节点本身存放整块 KV 数据**。查找时沿 token 序列匹配，拿到对应的 KV 槽位索引；在一段中间分叉时，可以拆分索引上的节点，而不必复制历史 KV。实际的 KV 仍由显存池和分配器管理。
 
-普通 RadixCache 的页大小为 1 时，可以按 token 粒度匹配；按多 token 页存储的路径会对齐到可缓存的完整页。所以「SGLang 永远按单 token 命中」也不准确。活动请求引用的缓存会被保护，空闲后是否保留以及何时淘汰，由缓存策略和可用空间决定。
+SGLang 的[普通 RadixCache](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/mem_cache/radix_cache.py#L408-L461)页大小为 1 时，可以按 token 粒度匹配；按多 token 页存储的路径会对齐到可缓存的完整页。所以「SGLang 永远按单 token 命中」也不准确。活动请求引用的缓存会被保护，空闲后是否保留以及何时淘汰，由缓存策略和可用空间决定。
 
 ### 同样的 19 个共享 token，比较一次
 
-回到开头的两个请求：按完整 16-token 块匹配时，剩余 3 个共享 token 凑不成第二个完整块；按单 token 匹配时，则到第 20 个 token 才停止。这说的是**已有 KV 可匹配的长度**，不是保证执行时跳过多少计算；比如有的实现即使完整前缀命中，也需要处理末尾位置来拿下一 token 的 logits。
+回到开头的两个请求：按完整 16-token 块匹配时，剩余 3 个共享 token 凑不成第二个完整块；按单 token 匹配时，则到第 20 个 token 才停止。这说的是**已有 KV 可匹配的长度**，不是保证执行时跳过多少计算；例如 [vLLM V1 的实现](https://github.com/vllm-project/vllm/blob/main/vllm/v1/core/kv_cache_manager.py)会留出末尾位置重新计算 logits；如果命中仍要对齐完整块，可能需要重算的不只一个 token。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 660px">
@@ -78,14 +78,14 @@ RadixAttention 的前缀缓存可以用压缩前缀树来理解。树里可以�
 
 这两个问题由不同策略回答：
 
-- **淘汰决定腾哪段 KV。** 以 SGLang 的普通 RadixCache 配置 LRU（最近最少使用）为例，空间不足时，从没有被活跃请求引用、且没有子节点的候选里，先淘汰最久未访问的叶节点。比如两条缓存分支共用一段系统提示词，先删掉一个旧后缀，并不会删掉另一条分支还依赖的公共前缀。等最后一个子节点也删掉，公共前缀本身又没有活跃引用，才可能成为新的淘汰候选，甚至在同一轮继续被淘汰。
-- **调度决定哪个等待请求先算。** SGLang 可选 LPM（Longest Prefix Match，最长前缀匹配）。简单看，若本轮两个请求只能先放进一个，A 先到但没有命中，B 后到但命中了一大段已缓存的前缀，按 LPM 排序有可能先处理 B，省下这次 Prefill 的一部分计算。这里比较的是**每条请求能命中已有缓存多少 token**，不是光看排队请求彼此像不像。实际入批还受预算、等待队列和实现里的排序限制；LPM 不是所有部署的默认行为，也不保证每轮都让命中最长的请求先跑。按 FCFS（先到先服务）排队时，请求获准执行后照样可以复用已命中的前缀。
+- **淘汰决定腾哪段 KV。** 以 SGLang [普通 RadixCache 的 LRU](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/mem_cache/radix_cache.py#L596-L624)（最近最少使用）为例，空间不足时，从没有被活跃请求引用、且没有子节点的候选里，先淘汰最久未访问的叶节点。比如两条缓存分支共用一段系统提示词，先删掉一个旧后缀，并不会删掉另一条分支还依赖的公共前缀。等最后一个子节点也删掉，公共前缀本身又没有活跃引用，才可能成为新的淘汰候选，甚至在同一轮继续被淘汰。
+- **调度决定哪个等待请求先算。** SGLang 可选 [LPM](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/managers/schedule_policy.py#L807-L817)（Longest Prefix Match，最长前缀匹配）。简单看，若本轮两个请求只能先放进一个，A 先到但没有命中，B 后到但命中了一大段已缓存的前缀，按 LPM 排序有可能先处理 B，省下这次 Prefill 的一部分计算。这里比较的是**每条请求能命中已有缓存多少 token**，不是光看排队请求彼此像不像。实际入批还受预算、等待队列和实现里的排序限制；LPM 不是所有部署的默认行为，也不保证每轮都让命中最长的请求先跑。按 FCFS（先到先服务）排队时，请求获准执行后照样可以复用已命中的前缀。
 
 <div id="_2-pd-分离-减少两类工作互相抢资源-但要搬-kv" aria-hidden="true"></div>
 
 ## 4. PD 分离：减少两类工作互相抢资源，但要搬 KV
 
-<strong>PD 分离</strong>是把 Prefill 和 Decode 分到不同的执行资源。Prefill Worker 处理输入，Decode Worker 接过需要的 KV 数据和请求状态，再接着生成。分离前就有 KV Cache；**分离新增的是跨 Worker 的交接，不是发明了 KV Cache**。Decode Worker 通常要把数据写进自己管理的槽位，不能直接拿对方的本地 GPU 地址来用。如果 Decode 侧已有可复用前缀，支持这种协作的实现可以只传缺的部分，具体取决于配置。如果还启用了投机解码，交接的状态可能不只目标模型的 KV；不同草稿器要不要单独缓存、Prefill 是否需要真正起草，见[投机解码的 KV 分组与传输](./speculative-decoding-guide.md#draft-target-kv)。
+<strong>PD 分离</strong>是把 Prefill 和 Decode 分到不同的执行资源。以 [DistServe](https://arxiv.org/html/2401.09670v3#S3) 为例，Prefill 实例生成首 token，Decode 实例接着生成后续 token。Prefill Worker 处理输入，Decode Worker 接过需要的 KV 数据和请求状态，再接着生成。分离前就有 KV Cache；**分离新增的是跨 Worker 的交接，不是发明了 KV Cache**。Decode Worker 通常要把数据写进自己管理的槽位，不能直接拿对方的本地 GPU 地址来用。如果 Decode 侧已有可复用前缀，支持这种协作的实现可以只传缺的部分，具体取决于配置。如果还启用了投机解码，交接的状态可能不只目标模型的 KV；不同草稿器要不要单独缓存、Prefill 是否需要真正起草，见[投机解码的 KV 分组与传输](./speculative-decoding-guide.md#draft-target-kv)。
 
 判断拆分有没有用，至少看两个量：
 
@@ -111,11 +111,3 @@ Decode 每轮给每条活跃请求推进一个位置（以普通逐 token 解码
 <div id="_5-回到那条长-prompt-三件事别混在一起" aria-hidden="true"></div>
 
 长 prompt 影响正在生成的请求，先看调度和 TTFT／TPOT；同样的前缀反复被计算，再查匹配粒度、淘汰和请求落在哪个 Worker。分清是哪一层的问题，才知道应该调 PD 划分、显存池，还是前缀缓存。
-
-## 参考资料
-
-- [DistServe §3：分离后的组批与并行取舍](https://arxiv.org/html/2401.09670v3#S3) · [vLLM Benchmark：TTFT 与 TPOT 的口径](https://docs.vllm.ai/en/stable/benchmarking/cli/)
-- [PagedAttention 论文](https://arxiv.org/abs/2309.06180) · [vLLM 前缀缓存设计](https://docs.vllm.ai/en/latest/design/prefix_caching/) · [vLLM 分离式 Prefill](https://docs.vllm.ai/en/latest/features/disagg_prefill/)
-- [vLLM 缓存块大小的后端解析](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/platforms/interface.py#L797-L829) · [混合 KV 布局的匹配粒度](https://github.com/vllm-project/vllm/blob/f78f6b8ce773430e1be5a82b33471e3aadbc1f4f/vllm/v1/core/kv_cache_utils.py#L824-L905)
-- [SGLang 论文：RadixAttention](https://arxiv.org/abs/2312.07104) · [SGLang RadixCache 匹配与页对齐源码](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/mem_cache/radix_cache.py#L408-L461) · [SGLang Decode 侧可选前缀复用](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/disaggregation/decode.py#L1833-L1850)
-- [SGLang 普通 RadixCache 的叶节点淘汰](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/mem_cache/radix_cache.py#L596-L624) · [SGLang LPM 排序](https://github.com/sgl-project/sglang/blob/05a02ef3703c7460afa681dc27940adbc757ab65/python/sglang/srt/managers/schedule_policy.py#L807-L817)

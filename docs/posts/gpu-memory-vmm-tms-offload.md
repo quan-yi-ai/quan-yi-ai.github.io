@@ -15,7 +15,7 @@ tags: [training]
   <h1 id="gpu-memory-management" tabindex="-1">RL 训练状态卸载：从 TMS 到 Selective CPU Offload</h1>
 </div>
 
-Actor 刚做完一次优化器更新，下一轮 Rollout 要用同一批 GPU。眼下有三样东西占着显存：更新后的模型参数、Adam 记下的动量和二阶矩，以及刚用过的梯度。前两样还要用，第三样在确认更新已消费完、没有在途读写后，可以不搬到 CPU，等下次训练再分配。**同样是腾显存，为什么这三样东西不能一起扔、也不必一起搬？**
+Actor 刚做完一次优化器更新，下一轮 Rollout 要用同一批 GPU。眼下有三样东西占着显存：更新后的模型参数、Adam 记下的动量和二阶矩，以及刚用过的梯度。参数要交给 Rollout，优化器状态要留给下一次更新；如果梯度已被消费、累积窗口已结束且没有在途读写，就可以丢弃旧梯度，等训练恢复后再分配缓冲区。**同样是腾显存，为什么这三样东西不能一起扔、也不必一起搬？**
 
 下面看 Relax 的 Megatron 实现：Actor 睡着时，新权重仍要能同步给推理；醒来时，训练要能从原来的优化器状态接着走。至于推理侧怎么省出显存，另见[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)。
 
@@ -25,7 +25,7 @@ Actor 刚做完一次优化器更新，下一轮 Rollout 要用同一批 GPU。�
 
 Rollout 需要推理权重、KV Cache 和工作区，训练又要放激活、梯度与优化器状态。显存不够两边同时驻留时，让 Actor 在安全的迭代边界睡下，比每轮销毁训练进程再启动更直接。但睡下不等于什么都不用了：Rollout 要接收刚更新的参数，下一次训练要恢复 FP32 Master Weights（如果配置中有）和 Adam 的历史状态。
 
-梯度的要求不同。只要本轮梯度已经被优化器消费，累积窗口已经结束，并且后面没有仍依赖它的读写，旧值就不用跨阶段保留。反过来，有些 Dispatcher Cache 不值得备份，仍需要主动清除引用：否则它会把已经不用的计算图和激活继续留在显存里。**旧值要不要保存，与现在能不能释放，是两个判断。**
+梯度的要求不同。只要本轮梯度已经被优化器消费，累积窗口已经结束，并且后面没有仍依赖它的读写，旧值就不用跨阶段保留。反过来，Dispatcher 的临时缓存可以重建，但要先清掉旧引用，否则相关的 Autograd 图和激活可能继续占用显存。**旧值要不要保存，与现在能不能释放，是两个判断。**
 
 <div id="一、先确定卸载需要保留什么" aria-hidden="true"></div>
 
@@ -42,7 +42,7 @@ Rollout 需要推理权重、KV Cache 和工作区，训练又要放激活、梯
 <tbody>
 <tr>
 <td>如何释放设备资源</td>
-<td>暂时解除受管分配的物理映射</td>
+<td>解除受管地址的映射并释放对应物理分配</td>
 <td>按训练语义搬移状态，释放相应存储</td>
 </tr>
 <tr>
@@ -52,7 +52,7 @@ Rollout 需要推理权重、KV Cache 和工作区，训练又要放激活、梯
 </tr>
 <tr>
 <td>如何保留内容</td>
-<td>根据 region 的 CPU backup 等配置保存</td>
+<td>只有启用 CPU backup 等内容保留机制时才保留旧值</td>
 <td>显式保存参数和优化器状态，丢弃可重建内容</td>
 </tr>
 <tr>
@@ -95,8 +95,8 @@ Relax 的 [Selective CPU Offload PR #85](https://github.com/redai-studio/Relax/p
 <tbody>
 <tr>
 <td>Param Flat Buffer</td>
-<td>复制到 CPU，释放/缩小对应 GPU Storage</td>
-<td>重建 GPU Storage 并拷回</td>
+<td>同步拷到 CPU 后把对应 GPU Storage 缩为零</td>
+<td>恢复 Storage 的长度并拷回旧值</td>
 </tr>
 <tr>
 <td>FP32 Master Parameters</td>
@@ -132,7 +132,7 @@ Megatron 的多个 Parameter 可能通过 View 共享一个连续 Param Buffer �
 ```python
 # 结构性伪代码：不代表可直接用于通用 Tensor
 cpu_backup.copy_(flat_param_buffer)
-saved_size = flat_param_buffer.untyped_storage().nbytes()
+saved_elements = flat_param_buffer.storage().size()  # 这里用 TypedStorage 的元素数
 # 在满足所有权和同步条件后释放/调整设备存储
 ```
 
@@ -154,22 +154,23 @@ Pinned Host Memory 可在适用的设备和数据路径上改善 H2D/D2H 传输�
 回到刚才的更新：Actor 已把新参数备份到 CPU，GPU 上的参数 Storage 已缩为零，但 Rollout 还要接收新权重。权重同步不能读空的 GPU Storage，也不必为此先把 Actor 的整套训练状态搬回 GPU。这个 Relax 路径改为读取 CPU 备份的 View；下面的 `storage().size() == 0` 只是该实现的分支条件，不适用于任意 Tensor。
 
 ```python
-param._relax_cpu_offload_data = cpu_data[start:end].view(param.shape)
- 
+if end - start == param.numel():
+    param._relax_cpu_offload_data = cpu_data[start:end].view(param.shape)
+
 # weight_update/common.py
 if (getattr(x, "_relax_cpu_offload_data", None) is not None
         and x.storage().size() == 0):
     return x._relax_cpu_offload_data
 ```
 
-参数对象可能仍被权重同步代码使用，但其 GPU Storage 已缩为零。额外的 CPU View 让同步逻辑能够在 Sleep 期间从备份读取有效参数。View 与 cpu_data 共享内存，下一轮 Offload 会覆盖这块 CPU 缓冲区，因此 Reload 时必须及时删除旧 View，避免跨周期读到过期数据。
+参数对象可能仍被权重同步代码使用，但其 GPU Storage 已缩为零。对切片长度与参数元素数一致的参数，CPU View 让同步逻辑能在 Sleep 期间从备份读取有效参数。它不是任意分片视图的自动还原。View 与 cpu_data 共享内存，下一轮 Offload 会覆盖这块 CPU 缓冲区，因此 Reload 时必须及时删除旧 View，避免跨周期读到过期数据。
 
 ### Reload 的参数与梯度恢复
 
 ```python
 buffer.grad_data.storage().resize_(buffer.grad_data_size)
 buffer.grad_data.zero_()
- 
+
 buffer.param_data.storage().resize_(buffer.param_data_size)
 buffer.param_data.copy_(buffer.param_data.cpu_data,
                        non_blocking=_NON_BLOCKING)
@@ -180,7 +181,7 @@ buffer.param_data.copy_(buffer.param_data.cpu_data,
 
 ### Dispatcher 引用与显存回收
 
-DeepEP/HybridEP Dispatcher 缓存中的 token_probs、dispatched_probs 等 Tensor 可能携带 grad_fn，进而引用 Autograd Graph 和 Activation。若只是释放 Gradient Buffer，这些 Python 引用仍可能阻止显存回收。PR 遍历当前、保存的训练和推理 dispatcher，以及关联通信管理器，清理已知缓存字段。
+DeepEP/HybridEP Dispatcher 缓存中的 token_probs、dispatched_probs 等 Tensor 可能携带 grad_fn，进而引用 Autograd Graph 和 Activation。若只是释放 Gradient Buffer，这些 Python 引用仍可能阻止显存回收。这条路径清理当前 Dispatcher、保存的训练/推理 Dispatcher 及其通信管理器中的指定字段，不会自动清理其他对象手里的引用。
 
 ### 优化器已有 CPU Offload 时，避免重复管理
 
@@ -196,7 +197,7 @@ DeepEP/HybridEP Dispatcher 缓存中的 token_probs、dispatched_probs 等 Tenso
 self._train_state_offloader = MegatronTrainStateOffloader(
     self.model, self.optimizer, args
 )
- 
+
 # sleep()
 self._train_state_offloader.offload()
 # wake_up()
@@ -206,7 +207,7 @@ with self._train_state_offloader.disable_during_update():
     self.weight_updater.update_weights()
 ```
 
-Facade 根据 --offload-train、--selective-offload 和 TMS 的 LD_PRELOAD 状态选择策略。TMS 策略委托 pause/resume，并在权重更新期间临时 disable Hook；Selective 策略直接控制状态搬移，更新期间使用 nullcontext。
+启用 `--offload-train` 后，Actor 通过同一个入口调用两种策略。默认尝试已预加载且能初始化的 TMS；显式指定 `--selective-offload` 或 TMS 不可用时，才走 Selective。TMS 策略委托 pause/resume，并在权重更新期间临时 disable Hook；Selective 策略直接控制状态搬移，更新期间使用 nullcontext。
 
 以下伪代码只展示启用训练卸载后的策略选择。
 
@@ -217,17 +218,17 @@ else:
     strategy = Selective()
 ```
 
-实际代码还有 TMS 初始化失败时的 warning/fallback，以及 offload_train=False 时的 no-op。启动器在 --selective-offload 下不再为训练 Actor 配置 TMS 的 LD_PRELOAD。
+关闭训练卸载时，这个入口不做搬移。这里讨论的是训推共卡；同一个版本的非共卡 PPO 路径在需要重连 Rollout 通信组时会先完整唤醒 Actor，不走上面“训练仍处于 Sleep 时读取 CPU View”的调用顺序。
 
 ## 五、TMS 与 Selective Offload 各有什么限制？
 
 恢复顺序做对了，还要看上游和下游各依赖什么。**TMS 保得住受管地址，但没有备份就保不住旧值**；分配没经过它的 Hook，也不会自动纳入暂停。**Selective 可以把状态的值拷回，但不承诺设备地址没变**；若 CUDA Graph 或通信注册仍拿着旧地址，就得单独核验。另一方面，按共享 Flat Buffer 恢复需要核对各参数的 View；长期留着 CPU 备份也要为 RAM 峰值留余量。
 
-特别需要注意 `expandable_segments`：它可能使用 CUDA 虚拟内存相关机制缓解动态形状下的碎片问题；某些 TMS 预加载 Hook 与这种分配路径的组合存在兼容限制。<strong>这不是“VMM 与 expandable_segments 在原理上不兼容”</strong>，而是特定实现对分配路径追踪与资源所有权的支持问题。
+`expandable_segments` 是 PyTorch 分配器缓解碎片的一种配置，不是 Selective 或 VMM 的开关。这个 Selective 路径不会替用户改变分配器设置；TMS hook 能否跟踪具体分配，要看实际后端和分配器组合。Storage 缩为零后，空闲块也可能还在缓存分配器里；`empty_cache()` 只能尝试把未使用、可归还的显存交还驱动，不能释放仍有引用的 Tensor。
 
 ## 六、沿调用链验证正确性与性能
 
-源码阅读顺序可以从 Actor 的 `sleep()` / `wake_up()` 开始，进入 TrainStateOffloader 的 `offload()` / `reload()`，再追到 Param/Grad Buffer、优化器状态和权重同步的 CPU Backup 分支。这样先看阶段边界，再看具体字节如何搬移。
+一次 reload 后参数相等，只说明拷回了值。要判断下一轮还能否正确更新，还得检查参数的 View、优化器状态，以及 Sleep 期间推理读到的权重。
 
 ### 正确性：单轮恢复不够，还要连续训练
 

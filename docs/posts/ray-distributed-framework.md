@@ -20,7 +20,9 @@ tags: [inference, training]
 
 ## 一、Ray Core：Task、Actor 与 ObjectRef
 
-### Task：无状态远程任务
+<div id="task-无状态远程任务" aria-hidden="true"></div>
+
+### Task：一次远程函数调用
 
 ```python
 import ray
@@ -35,7 +37,7 @@ refs = [square.remote(i) for i in range(4)]
 print(ray.get(refs))  # [0, 1, 4, 9]
 ```
 
-`square.remote(i)` 返回的是一个 <strong>ObjectRef</strong>，而不是函数执行结果，也不是普通任务 ID。Driver 可以先提交多个独立的 Task，再用 `ray.get` 等待结果。这类任务适合数据预处理、独立评估或仿真。远程执行不保证一定与串行运行相比更快；细粒度任务还要考虑调度、序列化和对象传输成本。
+`square.remote(i)` 返回的是一个 <strong>ObjectRef</strong>，而不是函数执行结果，也不是普通任务 ID。Driver 可以先提交多个独立的 Task，再用 `ray.get` 等待结果。这类任务适合数据预处理、独立评估或仿真。不要依赖两次 Task 碰巧落在同一 Worker、通过该进程的全局变量接续业务状态；需要跨调用保留状态时用 Actor。远程执行不保证一定与串行运行相比更快；细粒度任务还要考虑调度、序列化和对象传输成本。
 
 ### Actor：有状态的远程执行单元
 
@@ -221,7 +223,7 @@ vllm serve "<MODEL_PATH>" \
   --distributed-executor-backend ray
 ```
 
-该示例用于说明资源与执行后端的配置关系，不包含完整的集群部署准备步骤。分布式部署还要保证版本兼容、模型文件访问、GPU/NIC 设备可见性、网络与通信库配置。
+这里只用跨节点 TP 演示配置，不把它作为性能推荐。TP 需要频繁通信；多卡节点常把 TP 放在节点内、再用 PP 跨节点。部署前检查两台机器的软件、模型路径和 GPU/NIC 配置，并让 Ray 和 GPU 后端使用可信的私有网络，不把集群端口暴露到公网。
 
 启动流程可以拆成三段：
 
@@ -324,12 +326,12 @@ Reward 完成后，Trainer 是否能用它，取决于组内其他回答、所�
 </figure>
 </div>
 
-下面以 a 在 N1、b 在 N2 为例，展示远程加法涉及的任务放置、依赖对象定位、跨节点传输和结果返回。图中的全局调度及 GCS 对象表细节同样属于早期模型；现代实现应按 Raylet 调度、对象所有权与当前对象传输协议阅读。
+下面以 a 在 N1、b 在 N2 为例，展示远程加法涉及的任务放置、依赖对象定位、跨节点传输和结果返回。图中的全局调度及 GCS 对象表细节同样属于早期模型；现代实现应按 [Raylet 调度](https://docs.ray.io/en/latest/ray-core/scheduling/index.html)、对象所有权与当前对象传输协议阅读。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 710px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：早期 Ray 跨节点 add remote 和 ray get 示例"><img width="710" height="330" src="../public/images/figures/ray-distributed-framework-05.png" alt="早期 Ray 跨节点 add remote 和 ray get 示例" loading="lazy" /></button></div>
-  <figcaption><div align="center">远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10；当前调度机制参见 <a href="https://docs.ray.io/en/latest/ray-core/scheduling/index.html">Ray Scheduling</a>。</div></figcaption>
+  <figcaption><div align="center">远程计算还涉及数据依赖与对象传输。图中署名：CSDN @zhaojiew10。</div></figcaption>
 </figure>
 </div>
 
@@ -337,9 +339,8 @@ Reward 完成后，Trainer 是否能用它，取决于组内其他回答、所�
 
 ## 参考资料与延伸阅读
 
-[Ray Core 官方入门](https://docs.ray.io/en/latest/ray-core/walkthrough.html) · [Ray Tasks](https://docs.ray.io/en/latest/ray-core/tasks.html) · [Ray Actors](https://docs.ray.io/en/latest/ray-core/actors.html) · [Ray Objects](https://docs.ray.io/en/latest/ray-core/objects.html)
-
-[Ray Fault Tolerance](https://docs.ray.io/en/latest/ray-core/fault-tolerance/index.html) · [Ray Dashboard](https://docs.ray.io/en/latest/ray-observability/getting-started.html)
-
-[vLLM Distributed Serving](https://docs.vllm.ai/en/latest/serving/distributed_serving/) · [Ray GitHub](https://github.com/ray-project/ray) · [vLLM GitHub](https://github.com/vllm-project/vllm)
+- [Ray Core 官方入门](https://docs.ray.io/en/latest/ray-core/walkthrough.html)
+- [ObjectRef 与对象传递](https://docs.ray.io/en/latest/ray-core/objects.html)
+- [Ray Dashboard](https://docs.ray.io/en/latest/ray-observability/getting-started.html)
+- [vLLM 多节点部署与并行配置](https://docs.vllm.ai/en/stable/serving/parallelism_scaling/)
 

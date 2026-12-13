@@ -307,6 +307,13 @@
       "bytes": 84824,
       "width": 1880,
       "height": 372
+    },
+    {
+      "path": "/diagrams/attention-mechanisms-guide/gqa-head-sharing.png",
+      "sha256": "8999c560eebada48bd7cf6638ab6efb9602ddef7ad5bbb75b545807bc5227514",
+      "bytes": 36056,
+      "width": 1848,
+      "height": 608
     }
   ]
 }

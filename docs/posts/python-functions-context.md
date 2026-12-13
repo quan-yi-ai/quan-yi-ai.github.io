@@ -55,6 +55,8 @@ print(work(5))  # 先打印耗时，再打印 25
 
 定义 `work` 时，`@timer` 会把原函数传给 `timer`，再把得到的 `wrapper` 绑定到 `work`。之后每次调用 `work(5)` 都进入包装函数，包装函数再通过闭包调用原函数。`functools.wraps` 保留原函数的名称和文档字符串等元数据。
 
+这里的 `timer` 只给普通同步函数计时。拿它包装协程函数，计到的是创建协程对象的时间，不是异步工作的耗时；要量后者，包装函数也要用 `async def`，并在计时区间里 `await` 原函数。
+
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 620px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：装饰器定义时包装与闭包持有原函数"><img width="620" height="378" src="../public/diagrams/python-decorator-closure.svg" alt="装饰器定义时包装与闭包持有原函数" loading="lazy" /></button></div>
@@ -192,9 +194,9 @@ for suppress in (False, True):
 
 两轮都会打印 `enter`、`exit`：清理照常执行。第一轮 `__exit__()` 返回 `False`，异常传给外层，打印 `caught outside`；第二轮返回 `True`，只抑制这个例子里的 `ValueError`，程序从 `with` 后继续，打印 `continued`。
 
-如果 `__enter__()` 自身抛出异常，代码块不会执行，`__exit__()` 也不会被自动调用；获取了一部分资源后的回滚，需要由进入逻辑自己负责。
+如果 `__enter__()` 自身抛出异常，代码块不会执行，`__exit__()` 也不会被自动调用；获取了一部分资源后的回滚，需要由进入逻辑自己负责。反过来，只要 `__enter__()` 成功返回，即使随后把返回值赋给 `as` 后面的目标时报错，也会执行 `__exit__()`。
 
-这里的“退出”不意味着一定在函数调用之后立即释放所有对象，真正发生的操作由上下文管理器的实现决定；例如文件关闭与数据库事务提交/回滚是不同语义。
+退出 `with` 也不等于销毁对象。文件对象可能还在，但文件已经关闭；事务退出时可能提交或回滚，取决于上下文管理器的实现。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 620px">
@@ -247,4 +249,6 @@ asyncio.run(main())
 
 ## 参考资料
 
-[Python Functions](https://docs.python.org/3/tutorial/controlflow.html#defining-functions) · [functools.wraps](https://docs.python.org/3/library/functools.html#functools.wraps) · [Python Data Model](https://docs.python.org/3/reference/datamodel.html) · [Iterator / Generator](https://docs.python.org/3/howto/functional.html#generators) · [contextlib](https://docs.python.org/3/library/contextlib.html)
+- [函数定义和 with 语句](https://docs.python.org/3/reference/compound_stmts.html)
+- [functools.wraps](https://docs.python.org/3/library/functools.html#functools.wraps)
+- [yield 表达式与生成器方法](https://docs.python.org/3/reference/expressions.html#yield-expressions)

@@ -33,7 +33,7 @@ GLM-5.4 发布时，智谱把 Loop Transformer 用到了旗舰模型上。最直
 
 把前 26 层的输出记作 $x_0$，中间 28 层记作 $F_\theta$。第一遍用 $x_0$ 算出候选状态 $h_1$，门控写回一部分更新得到 $x_1$；第二遍再用同一个 $F_\theta$ 处理 $x_1$。权重不变，输入变了，所以得到的新隐藏状态、Query 和本轮 KV 也可以不同。
 
-每轮门控的作用是控制写入幅度。以第 $i$ 轮为例，$h_i$ 是本轮候选状态，门值 $\beta_i$ 决定往候选状态靠近多少：
+门控控制的是每个 token 写回多少更新。用插值写法说明这个过程：第 $i$ 轮的候选状态是 $h_i$，这个 token 的门值 $\beta_i$ 决定往候选状态靠近多少。
 
 $$
 x_i = x_{i-1} + \beta_i(h_i-x_{i-1}).
@@ -58,7 +58,7 @@ $$
 <div id="glm54-official-architecture" class="asb-figure-wrap" align="center">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 820px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：智谱 GLM-5.4 Loop Transformer 官方完整架构图"><img width="1280" height="960" src="../public/images/figures/glm-5-4-official-architecture.png" alt="GLM-5.4 完整架构：前 26 层、中间 28 层共享权重运行两轮、后 24 层，以及分轮门控、稀疏索引和双路缓存" loading="lazy" /></button></div>
-  <figcaption><div align="center">GLM-5.4 官方架构总图。黑线传隐藏状态，绿线传可复用的缓存和索引。图源：<a href="https://docs.z.ai/guides/llm/glm-5.4#the-loop-architecture">智谱官方开发文档</a>。</div></figcaption>
+  <figcaption><div align="center">GLM-5.4 官方架构总图。黑线传隐藏状态，绿线传可复用的缓存和索引。<a href="https://docs.z.ai/guides/llm/glm-5.4#the-loop-architecture">智谱架构说明</a></div></figcaption>
 </figure>
 </div>
 
@@ -95,13 +95,14 @@ $$
 <div id="_8-4-n-2-与浅层-draft-分别在学什么" aria-hidden="true"></div>
 <div id="九、从模型结构到系统实现" aria-hidden="true"></div>
 
-## 四、训练、推理、算子可能要改哪里？
+## 四、共享权重和分轮状态如何影响系统
 
-这不是训练框架里加一个循环就完了。把这套模型接到现有系统时，三个地方各有一个具体问题：
+同一组权重跑两遍，意味着参数可以共享，但隐藏状态和缓存不能一概共享。这一区分也带来了几项实现约束：
 
-- **训练**：参数只能有一份；反向传播时，两轮对同一参数的梯度要累加。模型切分、保存和恢复也要保住这个共享关系。
+- **训练**：逻辑上是同一份参数；反向传播时，两轮对它的梯度要累加。模型切分、保存和恢复也要保住这个共享关系。
 - **推理**：KV Cache 要区分第一轮的长程表示和第二轮的局部窗口。若把 Prompt 分块调度，还要跟踪每个块走到第几轮、需要的历史是否已经就绪。
 - **算子**：Attention 要能读两路 KV。两路可分别分块算，但最终要合并 Softmax 统计量，不能各做一遍归一化再平均。
+- **RL 后训练**：Rollout 与 Trainer 要对齐有效轮数、两轮的缓存和注意力语义。否则即使两边加载的是同一份权重，同一段 token 的 log probability 也可能算不一致。这是接入时要验证的条件，不是对 GLM-5.4 后训练实现的描述。
 
 <div id="五、推理框架-从完整-forward-到可管理的循环进度" aria-hidden="true"></div>
 <div id="_5-1-让循环边界进入调度器" aria-hidden="true"></div>
@@ -112,6 +113,6 @@ $$
 
 ## 五、推理框架：vLLM-RLT 如何调度循环计算
 
-模型决定一轮怎么算，推理框架决定哪些请求能一起跑。vLLM-RLT 把一次前向拆成前段、可重复运行的中间层和后段。调度器不用把整个前向一次发给 GPU，可以在中间层跑完一轮时重新组批。比如请求 A 等着跑第二轮，请求 B 刚准备跑第一轮：只要两者接下来都要执行同一组共享层，且执行条件兼容，GPU 就能把它们放在同一批算。这叫**按循环深度做连续批处理（Continuous Depth Batching，CDB）**。
+这里用 [vLLM-RLT](https://github.com/InferMatrixLab/vllm-rlt) 支持的 Ouro 等模型说明调度方法，不把它当成 GLM-5.4 的部署实现。模型决定一轮怎么算，推理框架决定哪些请求能一起跑。vLLM-RLT 把一次前向拆成前段、可重复运行的中间层和后段。调度器不用把整个前向一次发给 GPU，可以在中间层跑完一轮时重新组批。比如请求 A 等着跑第二轮，请求 B 刚准备跑第一轮：只要两者接下来都要执行同一组共享层，且执行条件兼容，GPU 就能把它们放在同一批算。这叫**按循环深度做连续批处理（Continuous Depth Batching，CDB）**。
 
-能拆开调度，前提是能接着算。引擎需要为每个请求保存当前轮次和隐藏状态，也要按模型约定处理 KV。比如 Ouro 的一些 token 可以提前退出；后面的 token 如果还要跑更深，框架可用前面 token 最后实际算出的 KV，填补它未执行的轮次。另一些模型固定跑几轮，就不需要这一步。
+能拆开调度，前提是能接着算。引擎需要为每个请求保存当前轮次和隐藏状态，也要按模型约定处理 KV。比如 Ouro 的一些 token 可以提前退出；后面的 token 如果还要跑更深，在 last-exited KV 策略下，较深轮次可读取前面 token 最后一次实际算出的 KV，不需要把那些 token 再跑一轮。另一些模型固定跑几轮，就不需要这一步。

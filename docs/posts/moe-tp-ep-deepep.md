@@ -19,7 +19,7 @@ lastUpdated: false
 
 ## 1. Transformer Block 里，MoE 替换的是 FFN
 
-以 DeepSeek-V3 为例，注意力输出进入前馈网络（FFN），这里的 FFN 由混合专家（MoE）实现。同一个 token 走两条支路：
+以 DeepSeek-V3 为例，前三层保留稠密 FFN；其后的 Transformer 层在 FFN 位置使用混合专家（MoE）。同一个 token 走两条支路：
 
 - **路由专家**：Router 算出各专家的分数，从路由专家中选 Top-K，再给选中的专家输出配上组合权重。选谁和输出乘多大是两件事；在 DeepSeek-V3，负载均衡 bias 用于选择，组合权重来自不加该 bias 的原始亲和分数，再归一化。
 - **共享专家**：每个 token 都经过，不参加路由专家的 Top-K 竞争。共享专家的输出加到路由专家的加权输出上，随后接回残差。
@@ -27,7 +27,7 @@ lastUpdated: false
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 690px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek-V3 论文架构图：左侧 Transformer Block，右上是含共享和路由专家的 DeepSeekMoE，右下是 MLA"><img width="1687" height="1357" src="../public/images/figures/moe-original/deepseek-v3-basic-architecture.png" alt="DeepSeek-V3 论文架构图：左侧 Transformer Block，右上是含共享和路由专家的 DeepSeekMoE，右下是 MLA" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 1：看右上角的 DeepSeekMoE。绿色共享专家绕过 Top-K，蓝色路由专家按 Router 选择后加权。图源：<a href="https://arxiv.org/html/2412.19437v2#S2.F2">DeepSeek-V3 技术报告图 2</a>。</div></figcaption>
+  <figcaption><div align="center">图 1：右上角绿色共享专家绕过 Top-K，蓝色路由专家按 Router 的选择计算并加权。<a href="https://arxiv.org/html/2412.19437v2#S2.F2">DeepSeek-V3 架构原图</a></div></figcaption>
 </figure>
 </div>
 
@@ -67,7 +67,7 @@ EP 保留更完整的专家 GEMM，适合把大量专家分散到多卡。代价
 </figure>
 </div>
 
-GPU 0 的 token 先在本地做 Attention 和 Router；E1 本地算，E5 所需激活发到节点 B 的 GPU 2。E5 算完把输出送回 GPU 0，再按路由权重合并。图中的 EP 交换按目的地派发，不是把 Attention 的 KV Cache 复制到专家卡。真实规模下，[DeepSeek 发布的推理配置](https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md#large-scale-cross-node-expert-parallelism-ep)给出了 Decode 的 MLA DP144 与路由专家 EP144，对应 18 台 × 8 GPU；那份运行配置与技术报告中的早期部署方案不是同一配置。
+GPU 0 的 token 先在本地做 Attention 和 Router；E1 本地算，E5 所需激活发到节点 B 的 GPU 2。E5 算完把输出送回 GPU 0，再按路由权重合并。图中的 EP 交换按目的地派发，不是把 Attention 的 KV Cache 复制到专家卡。真实规模下，[DeepSeek 发布的推理配置](https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md#large-scale-cross-node-expert-parallelism-ep)给出了 18 台 × 8 GPU 的 Decode 部署单元：MLA 和共享专家采用 DP144，路由专家采用 EP144。该配置中每卡有两个路由专家（含冗余副本）和一个共享专家；别与下节技术报告的 320 卡部署混用。
 
 DP+EP 也不保证更快。跨机、小 batch 时，EP 的通信启动和稀疏小 GEMM 可能更贵；固定同一负载，分别看 [TTFT、TPOT](./llm-performance-metrics.md)、吞吐和通信耗时。
 
@@ -81,7 +81,7 @@ DP+EP 也不保证更快。跨机、小 batch 时，EP 的通信启动和稀疏�
 | 在计算组内按 TP 切片 | 组内 rank 协同执行共享 FFN，再归约部分结果，切片不等于复制整份。 |
 | 当作总被选中的逻辑专家，单独部署或放多个副本 | token 随路由数据发到承载 rank，必要时把总是热门的共享专家分摊到多个物理副本。 |
 
-两个真实例子：DeepSeek-V3 的参考推理代码给路由专家按 rank 分组，共享 MLP 则用列并行和行并行切片，独立归约，再把共享结果和路由结果相加；技术报告里的生产 **Decode** 则把共享专家当作每次都选中的第 9 个专家，与冗余专家一起部署到专门的一部分 GPU 上。报告说 320 卡里有 64 卡承载**共享和冗余专家合计**，不能把这 64 张都算成共享专家。普通路由专家的热点副本和重放置见 [EPLB](./eplb-expert-parallel-load-balancing.md)。
+[DeepSeek-V3 的参考推理代码](https://github.com/deepseek-ai/DeepSeek-V3/blob/main/inference/model.py)给路由专家按 rank 分组，共享 MLP 则用列并行和行并行切片，独立归约，再把共享结果和路由结果相加。[技术报告中的部署](https://arxiv.org/html/2412.19437v2#S3.SS4.SSS2)则把共享专家当作 Decode 每次都选中的第 9 个专家，与冗余专家一起部署到一部分 GPU 上。报告说 320 卡里有 64 卡承载**共享和冗余专家合计**，不能把这 64 张都算成共享专家。普通路由专家的热点副本和重放置见 [EPLB](./eplb-expert-parallel-load-balancing.md)。
 
 ## 4. DeepEP V1：Normal 和 Low Latency 针对两类工作
 
@@ -95,7 +95,7 @@ DP+EP 也不保证更快。跨机、小 batch 时，EP 的通信启动和稀疏�
 </div>
 
 - **Normal（常用于训练或 Prefill）**：跨节点时，按目标节点归并，再经高速网卡 RDMA 发给目标节点上的中转 rank，接着通过节点内 NVLink 分发给真正承载专家的 GPU。在刚才的摆法里，跨机链路可以只送一份 token 数据，到节点 B 后再分给 B0、B1。同一目标 rank 上命中两个专家，也不必为跨 rank 传输复制两份激活，但本地仍要计算这两个专家。
-- **Low Latency（常用于 Decode）**：如果这一轮只发少量 token，等中转也可能影响延迟。早期 V1 跨机例子用 RDMA 直接发给目标 rank，在这个摆法里就是直接送给 B0、B1，少一层中转。后来 V1 也补了可用时的节点内 NVLink P2P 路径。节点内 GPU 互连和 GPU 到本地网卡的 PCIe、跨节点 RDMA 是不同层，不能把三者当成同一段链路，也不能把任意 PCIe 拓扑当成这套 kernel 的通用替代。文档里 **128 tokens** 是一组 benchmark 的配置，不是所有版本的切换阈值。
+- **Low Latency（常用于 Decode）**：如果这一轮只发少量 token，等中转也可能影响延迟。早期 V1 跨机例子用 RDMA 直接发给目标 rank，在这个摆法里就是直接送给 B0、B1，少一层中转。后来 V1 也补了可用时的节点内 NVLink P2P 路径。不要把节点内 GPU 互连、本地 GPU 到网卡的路径、跨节点 RDMA 当成同一段链路。V1 文档里的 **128 tokens** 是低延迟基准的批大小，不是自动切换 Normal 与 Low Latency 的阈值。
 
 ### Router、GEMM 和通信不一定用同一种精度
 
@@ -110,7 +110,7 @@ DP+EP 也不保证更快。跨机、小 batch 时，EP 的通信启动和稀疏�
 
 ## 5. Rank-major 和 Expert-major：描述的是缓冲怎么排
 
-刚才那份激活到了 B0，仍然要交给专家 1。B0 同时还会收到别的 rank 为它的其他专家发来的 token：通信可以按来源 rank 放，Grouped GEMM 却要让同一个专家的输入放在一起。下面另取接收卡上的两个本地专家 E0、E1，具体看同一批记录怎样换顺序。来自 R0 的 T0、T2 发给 E0，T1 发给 E1；来自 R1 的 T4 发给 E0，T5 发给 E1。若每个分组固定三个槽，同样的记录可以这样组织：
+刚才那份激活到达节点 B 后，要送到实际执行的本地专家。接收缓冲可以按来源 rank 存放，但 Grouped GEMM 需要拿到每个本地专家的一组输入。下面另取接收卡上的两个本地专家 E0、E1，具体看同一批记录怎样换顺序。来自 R0 的 T0、T2 发给 E0，T1 发给 E1；来自 R1 的 T4 发给 E0，T5 发给 E1。若每个分组固定三个槽，同样的记录可以这样组织：
 
 | 布局 | 槽位示意 | 下游为什么关心 |
 | --- | --- | --- |
@@ -124,5 +124,4 @@ DP+EP 也不保证更快。跨机、小 batch 时，EP 的通信启动和稀疏�
 ## 参考资料
 
 - [DeepSeek-V3 技术报告 §3：跨节点通信、混合精度与推理部署](https://arxiv.org/html/2412.19437v2#S3)
-- [DeepSeek-V3 参考推理代码](https://github.com/deepseek-ai/DeepSeek-V3/blob/main/inference/model.py)
 - [DeepEP V1 Low Latency 的 NVLink 支持](https://github.com/deepseek-ai/DeepEP/pull/173) · [DeepEP 当前接口](https://github.com/deepseek-ai/DeepEP)

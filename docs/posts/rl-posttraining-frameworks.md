@@ -39,7 +39,7 @@ Rollout 侧的目标是生成轨迹；Trainer 侧的目标是根据选定的目�
 
 ### PPO：Actor / Critic 的典型分工
 
-常见的 PPO 实现里，Actor 是要更新的策略，Critic 估计当前状态还能拿到多少回报。训练用奖励和这些估值构造优势（Advantage），用来判断采到的动作比基线好还是差；多步轨迹常用广义优势估计（GAE）。PPO 再用裁剪目标限制把动作概率继续推离旧策略能带来的收益，但这不给参数变化幅度设硬上限。Reference Policy 和 Reward Model 则只在所选训练配方需要时加入。
+常见的 PPO 实现里，Actor 是要更新的策略，Critic 估计当前状态还能拿到多少回报。训练用奖励和这些估值构造优势（Advantage），用来判断采到的动作比基线好还是差；多步轨迹常用广义优势估计（GAE）。PPO-Clip 在代理目标里限制把某些动作的概率比继续推远所能带来的收益，不是把实际概率比、KL 或参数变化强行截在界内。Reference Policy 和 Reward Model 则只在所选训练配方需要时加入。
 
 对一个采样轨迹，关键字段可包括：
 
@@ -85,7 +85,7 @@ Rollout 侧的目标是生成轨迹；Trainer 侧的目标是根据选定的目�
 </tbody>
 </table>
 
-例如 PPO 的重要性采样比例可以写作
+例如 PPO 的策略概率比可以写作
 
 $$
 r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}
@@ -109,7 +109,7 @@ $$
 
 式中，$G$ 是同一 Prompt 的回答数，$R_i$ 是第 $i$ 条回答的奖励，$\epsilon$ 用于避免分母为零。
 
-回到 A、B、C、D：四个奖励的均值是 0.5。A、C 比本组均值高，优势为正；B、D 比均值低，优势为负。同题的平均表现已经是基线，不必另训一个 Critic 来预测价值。上式只是常见归一化形式，标准差、Clip、KL、token 或 sequence 层的归一化要看训练配方。
+回到 A、B、C、D：四个奖励的均值是 0.5。A、C 比本组均值高，优势为正；B、D 比均值低，优势为负。如果用总体标准差 0.5、忽略很小的 epsilon，本例就是两个 +1、两个 −1。同题的平均表现已经是基线，不必另训一个 Critic 来预测价值。上式只是常见归一化形式，标准差、Clip、KL、token 或 sequence 层的归一化要看训练配方。
 
 对数据系统来说，可以改变这四条回答的存放顺序，但不能把 A、B 拿去和另一道题的回答一起算组内均值。
 
@@ -198,7 +198,7 @@ $$
 
 <strong>外层数据循环</strong>：获取 Prompt、生成新轨迹、计算 Reward、完成训练并推进下一轮采样。是否每次必须立刻同步最新 Actor 权重取决于同步/异步策略。
 
-<strong>内层更新循环</strong>：基于当前已经采集的 Experience，按 Mini-batch 和 Epoch 执行一次或多次参数更新。PPO 的多次 Epoch、重要性采样比例和允许的 Policy Drift 会约束这一层。
+<strong>内层更新循环</strong>：用这批已采集的轨迹按 mini-batch 更新，一轮可遍历这批数据多次。PPO 的分母仍对应该批数据的旧策略，不会随每个 mini-batch 的参数更新一起刷新。
 
 如果使用异步 Rollout，则可能在 Trainer 更新时继续生成轨迹，外层循环不再具有完全串行的同步边界。这时需要明确 <strong>Staleness、生成策略版本、参数刷新时机和旧数据回收</strong>。
 
@@ -270,7 +270,7 @@ $$
 - **Online RL**：训练期间持续与环境交互，收集新数据来更新策略。
 - **Offline RL**：在事先收集的固定数据上学习，训练期间不再与环境交互补充数据。
 
-离线 DPO 接收事先收集的优劣回答对，用参考策略构造偏好目标。PPO 和 GRPO 的在线路径则先让策略生成新样本，再根据奖励构造更新信号。
+[离线 DPO](https://arxiv.org/abs/2305.18290)用事先收集的优劣回答对。它比较的是模型对优劣回答的相对对数概率如何偏离参考，不需要先训练单独的奖励模型再跑 PPO。PPO 和 GRPO 的在线路径则先让策略生成新样本，再根据奖励构造更新信号。
 
 Agentic RL 描述的是策略怎样与环境交互，与在线或离线是不同维度。以在线多轮采样为例，工具调用、环境状态和可变轮数会带来更明显的长尾。数据系统不能只传一个最终回答，还要保留轨迹与状态边界，供损失计算和采样策略使用。
 
@@ -301,13 +301,13 @@ Online 和 on-policy 不是同一条轴。Online 问训练期间是否继续采�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照"><img width="820" height="462" src="../public/images/figures/rl-posttraining-frameworks-04.png" alt="FlowGRPO Flow-DPO DiffusionNFT 与 Diffusion-DPO 流程对照" loading="lazy" /></button></div>
-  <figcaption><div align="center">扩散模型后训练的概念对照：在线采样、奖励、比值或重构目标与离线偏好优化。图中名称 Flow-DPO 指该图的在线方法，不能与离线 Diffusion-DPO 混同。</div></figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：FlowGRPO Flow-DPPO DiffusionNFT 与 Diffusion-DPO 流程对照"><img width="820" height="462" src="../public/images/figures/rl-posttraining-frameworks-04.png" alt="FlowGRPO Flow-DPPO DiffusionNFT 与 Diffusion-DPO 流程对照" loading="lazy" /></button></div>
+  <figcaption><div align="center">扩散模型后训练的概念对照：在线采样、奖励、比值或重构目标与离线偏好优化。第二列是在线的 Flow-DPPO，用散度约束取代比例裁剪；最右是离线的 Diffusion-DPO。</div></figcaption>
 </figure>
 </div>
 
 前面用离散 token 解释了概率比和训练信号。换成图像或视频后，一条生成轨迹的每一步会更新连续状态，不能再直接套用 token 的概率比。对扩散模型，一条轨迹可以由逐步去噪得到；对 Flow 模型，则可沿学习到的速度场逐步积分。使用策略比值的方法需要明确随机采样过程及其转移概率；采用 ratio-free 重构目标的方法则改变损失与旧模型/EMA 的用途。离线偏好优化消费已收集的优劣样本对，不执行同样的在线奖励采集循环。
 
-这些方法可以复用 Prompt 分发、样本交付和参数更新的系统能力，但训练端的时间步抽样、噪声构造、Logprob 或重构损失不同。图中的固定归一化、KL 和 Loss 写法是特定配方的概念表示，算法与具体定义参见 [Flow-GRPO](https://arxiv.org/abs/2505.05470)、[DiffusionNFT](https://arxiv.org/abs/2509.16117) 与 [Diffusion-DPO](https://arxiv.org/abs/2311.12908)。
+这些方法可以复用 Prompt 分发、样本交付和参数更新的系统能力，但训练端的时间步抽样、噪声构造、Logprob 或重构损失不同。图中的固定归一化、KL 和 Loss 写法是特定配方的概念表示，算法与具体定义参见 [Flow-GRPO](https://arxiv.org/abs/2505.05470)、[Flow-DPPO](https://arxiv.org/abs/2606.11025)、[DiffusionNFT](https://arxiv.org/abs/2509.16117) 与 [Diffusion-DPO](https://arxiv.org/abs/2311.12908)。
 
 <div id="七、总结-先画数据流-再选择训练框架" aria-hidden="true"></div>

@@ -41,7 +41,7 @@ P0 有条轨迹要核对一个默认参数：模型写出查询，工具返回�
 
 沿用查资料的例子。**Harness** 接收请求，管理会话状态、可用工具、权限和执行预算，最后汇总结果。如果系统设了独立的 **Router**，它可以把两个互不依赖的检索交给不同的 **Worker** 并行做，也可以等检索完成再安排核验。Router 决定任务交给谁；拆解任务不一定由它承担，也不是每套系统都需要独立 Router。
 
-固定查询可以直接调用 API；如果下一步取决于检索结果，Worker 可以用 **ReAct**：根据已有信息选动作，调用工具，读回观察，再决定继续还是结束。上图的 Policy → Tool → Observation 就是这一循环；权限、重试预算和停止条件仍由运行时约束。这里的业务 Worker 不等于 [Ray 的执行 Worker](./ray-distributed-framework.md)，也不等于 [RL 中接受更新的 Actor](./rl-posttraining-frameworks.md#verl-batch-flow)。[ReAct 论文](https://arxiv.org/abs/2210.03629)
+固定查询可以直接调用 API；如果下一步取决于检索结果，Worker 可以用 **ReAct**：把推理步骤、工具动作和返回观察交替放进同一条轨迹，再决定下一步。上图的 Policy → Tool → Observation 就是这一循环；权限、重试预算和停止条件仍由运行时约束。这里的业务 Worker 不等于 [Ray 的执行 Worker](./ray-distributed-framework.md)，也不等于 [RL 中接受更新的 Actor](./rl-posttraining-frameworks.md#verl-batch-flow)。[ReAct 论文](https://arxiv.org/abs/2210.03629)
 
 </details>
 
@@ -115,14 +115,14 @@ P0 先完成的回答可以写入缓冲区，但在这个 GRPO 例子里，各�
 
 ### Windowed FIFO：允许窗口内先完成先消费
 
-严格 FIFO 会被队头的慢轨迹阻塞；完全贪心地取所有已完成轨迹，则容易让早期训练批次偏向较短、较快结束的任务；任务难度是否也偏移取决于实际数据。[MiniMax-M2 技术报告 §6.2.4](https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4)提出 Windowed FIFO：只在生成队列的一个滑动窗口内取已完成轨迹，窗口外的轨迹即使完成也暂不消费；最老的未消费轨迹推进后，窗口才能向右移动。
+严格 FIFO 会被队头的慢轨迹阻塞；完全贪心地取所有已完成轨迹，则容易让早期训练批次偏向较短、较快结束的任务；任务难度是否也偏移取决于实际数据。[MiniMax-M2 技术报告 §6.2.4](https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4)提出 Windowed FIFO：以生成队列的当前队首为窗口左端，只取窗口里已完成的轨迹。较早的槽被取走后，队首才继续前进；窗口外即使完成，也不能越过这个界限。
 
 这个例子的队列槽放的是单条轨迹，不是上一节按题划分的 Group。假设窗口只覆盖队首四条轨迹：第一条还在等搜索，第二、四条已完成，第五条也完成了。第二、四条可以先取，第五条仍在窗口外；等队首可以移除，窗口才向右移。若 Trainer 要求按题成组，窗口内单条可取并不等于整组可以更新。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 740px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比"><img width="740" height="418" src="../public/images/figures/agentic-rl-infrastructure-01.png" alt="严格 FIFO 贪心调度和 Windowed FIFO 的轨迹消费对比" loading="lazy" /></button></div>
-  <figcaption><div align="center">窗口内可乱序消费，窗口外仍受顺序边界约束。图解署名：青稞 AI；机制来源：<a href="https://arxiv.org/html/2605.26494v2#S6.SS2.SSS4">MiniMax-M2 / Forge</a>。</div></figcaption>
+  <figcaption><div align="center">窗口内可以先取先完成的轨迹，窗口外要等队首前进。图解：青稞 AI；机制见上文 MiniMax-M2 / Forge。</div></figcaption>
 </figure>
 </div>
 
@@ -144,7 +144,7 @@ P1 写齐后，数据层交付的是带组号、动作位置和策略版本的�
 
 ## 六、可验证的性能指标与工程权衡
 
-如果 P0 还是拖住训练开工，先记两个时间：工具等了多久、整条轨迹何时完成。把 Tool Wait 和轨迹耗时的 p50/p95/p99 放在一起看，就能分清少数工具回包特别慢，还是生成普遍变慢。遇到重试和超时，要先核对哪些轨迹真的成功结束。
+如果 P0 还是拖住训练开工，先记两个时间：工具等了多久、整条轨迹何时完成。记录同一条轨迹的工具等待、模型生成和排队时间，再去看总耗时 p95／p99 那批轨迹究竟卡在哪一段。各阶段分开算出的 p99 不能直接相加，也不能仅凭两张分布图确认慢的是同一批请求。遇到重试和超时，要先核对哪些轨迹真的成功结束。
 
 再跟到 Trainer：每秒收到多少**完整且通过准入的组**？等数据空闲了多久？如果成功轨迹变多，而组就绪没有变快，回查卡住各组的最后几条。如果开工更早却用了更多旧样本，再看策略版本差。最后把跨设备交付和权重同步造成的暂停加回对照，才能判断异步省下的等待有没有转移到别处。
 

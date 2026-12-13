@@ -32,11 +32,11 @@ tags: [inference, model-architecture]
 </figure>
 </div>
 
-### 需要强调的版本差异
+### 两阶段与三阶段部署 {#需要强调的版本差异}
 
 在一些较早的 vLLM-Omni 版本中，可以看到 <strong>Thinker → Talker+Token2Wav</strong> 的两阶段实现；而更新的公开 Pipeline 文档明确描述 <strong>Thinker → Talker → Code2Wav</strong> 三阶段拆分。阅读源码和做性能对比时，必须记录 Commit / Release 版本，不能将两个架构的结果直接混合比较。
 
-源码和公开 Recipe 可参见 [当前三阶段配置](https://github.com/vllm-project/vllm-omni/blob/main/recipes/OpenBMB/MiniCPM-o-4_5.md)。
+[vLLM-Omni 的 MiniCPM-o 4.5 部署说明](https://github.com/vllm-project/vllm-omni/blob/main/recipes/OpenBMB/MiniCPM-o-4_5.md)同时列了两种服务方式：普通 Chat Completions 是一问一答；Realtime 双工会话则能在输出音频时继续接收输入。只看到接口分段返回语音，不能据此判断它支持双工。
 
 <div id="一、三个代码库在解决不同问题" aria-hidden="true"></div>
 
@@ -52,7 +52,7 @@ MiniCPM-o 4.5 的模型设计以 Omni-Flow 将音视频输入、语言表示和�
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 680px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构"><img width="680" height="495" src="../public/images/figures/minicpmo-45-omni-inference-01.png" alt="MiniCPM-o 4.5 Omni-Flow 官方全模态流式架构" loading="lazy" /></button></div>
-  <figcaption><div align="center">Omni-Flow 的编码器、全双工语言主干、交错语音解码与流式波形恢复。来源：<a href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB / MiniCPM-o 4.5</a>。</div></figcaption>
+  <figcaption>对照同一个时间轴：底部是持续输入的音视频，顶部是同时输出的波形。<br><a style="display:inline" href="https://openbmb.cn/en/model/minicpm-o-4-5">OpenBMB · MiniCPM-o 4.5</a></figcaption>
 </figure>
 </div>
 
@@ -61,7 +61,7 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 680px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：MiniCPM-o TDM 输入主动发言判断和流式输出"><img width="680" height="425" src="../public/diagrams/minicpm-tdm.svg" alt="MiniCPM-o TDM 输入主动发言判断和流式输出" loading="lazy" /></button></div>
-  <figcaption><div align="center">共享时间轴允许模型一边说话一边继续接收输入。依据 <a href="https://openbmb.cn/en/model/minicpm-o-4-5">官方模型说明</a>。</div></figcaption>
+  <figcaption><div align="center">1 Hz 对应发言判断，和音频的切片、播放分片不是同一个频率。</div></figcaption>
 </figure>
 </div>
 
@@ -71,7 +71,7 @@ TDM（时分复用）把并行到达的音频、视频等输入按时间分组�
 
 ## 二、三个代码库在解决不同问题
 
-现在假设 Talker 已经生成了这条请求的第一段 Codec Chunk，下一步是把它交给 Code2Wav。跨阶段交接属于 vLLM-Omni；阶段内什么时候执行请求会用到 vLLM 的运行时抽象；真正落到 NPU 执行，又需要 vLLM-Ascend 提供设备适配。同一段数据经过三层，每层要解决的问题不同。
+现在假设 Talker 已经生成了这条请求的第一段 Codec Chunk，下一步是把它交给 Code2Wav。跨阶段交接属于 vLLM-Omni；阶段内什么时候执行请求会用到 vLLM 的运行时抽象；真正落到 NPU 执行，又需要 [vLLM-Ascend](https://github.com/vllm-project/vllm-ascend) 提供设备适配。同一段数据经过三层，每层要解决的问题不同。
 
 Chunk 已经生成却进不了 Code2Wav，先看 vLLM-Omni 的阶段交接。如果到了设备才报错或变慢，再顺着运行时查 vLLM-Ascend 的算子和图执行。先分到正确的一层，比先认熟三个仓库的目录有用。
 
@@ -163,20 +163,14 @@ Talker 如果以自回归方式产生 Codec Token，其生成步数、一次 For
 </tbody>
 </table>
 
-优化应先定位瓶颈：例如调小 Talker 的 Chunk Size 可能改善首音频延迟，却也可能增加调度/Connector 调用次数；Stage2 减少 Kernel Launch 开销可能改善波形生成，但无法解决 Stage0 很慢的请求。
+首块和后续块的大小要分开看。首块设得更小，Talker 通常更早凑齐足够的 Codec 帧；如果后续块也缩小，整段生成还可能多几次调度和 Connector 交接。更少的 Code2Wav Kernel Launch 只能减少波形阶段的开销，省不掉 Thinker 或 Talker 尚未产出条件的等待。
 
 ## 六、Ascend NPU 平台需要单独验证的边界
 
-把第一段 Chunk 送进 Code2Wav 时，哪些工作值得捕获成图？以 vLLM-Omni 的 [Code2Wav 图执行实现](https://docs.vllm.ai/projects/vllm-omni/en/latest/api/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/)为例，CFM DiT 估计器可按输入形状复用计算图。图能不能复用，不等于整条声码器链路都被捕获；随机相位生成和请求状态管理在这个例子中仍走 eager。看 trace 时，先确认慢的是图内的重复计算、图外的工作，还是等待上游交付，不能把它们都归成「NPUGraph 没生效」。
+把第一段 Chunk 送进 Code2Wav 时，哪些工作值得捕获成图？以 vLLM-Omni 的 [Ascend NPUGraph 实现 #5604](https://github.com/vllm-project/vllm-omni/pull/5604) 为例，Stage 2 的外层 Runner 仍是 eager，里面的 CFM DiT 估计器按输入签名捕获和回放。该实现没有捕获 HiFT 声码器，也不把请求状态管理放进图里。其他版本或后端可以分别捕获更多组件，不能用这条实现概括所有 Code2Wav 路径。看 trace 时，先确认慢的是图内的重复计算、图外的工作，还是等待上游交付，不能把它们都归成「NPUGraph 没生效」。
 
-换到 Ascend 部署，拿同一类 Chunk 验证 Capture / Replay 所需的地址和形状是否稳定；再换一个真实会遇到的 Chunk 长度，确认不匹配时能正确回退。跨 Stage 的同步、设备拷贝和后端算子要分别核对，不能把 CUDA 上的测量直接当成 NPU 的结论。
+换到 Ascend 部署，拿同一类 Chunk 验证 Capture / Replay 所需的地址和形状是否稳定；再换一个真实会遇到的 Chunk 长度，确认会命中另一份图、捕获新的签名，还是按图缓存上限退回 eager。签名未命中和捕获失败是两种情况，不能把进程恢复都当成普通回退。跨 Stage 的同步、设备拷贝和后端算子要分别核对，不能把 CUDA 上的测量直接当成 NPU 的结论。
 
 ## 七、总结：将模型结构与部署配置分离
 
 回到第一段声音：如果 Talker 还没凑够 Chunk，就查生成与分块；如果 Chunk 已交到 Code2Wav，先分清它在队列里，还是已经开始做波形合成。把这些时间点用同一个请求 ID 对齐，再分别报首包和整段吞吐。否则即使整体数字变好了，也说不出是哪段少等了。
-
-## 参考资料
-
-[vLLM-Ascend](https://github.com/vllm-project/vllm-ascend)
-
-本文中的阶段耗时模型是概念拆分，不包含原始硬件的实测数字，也不构成某个优化 PR 的性能承诺。具体 Stage 划分和配置请与使用的 Release / Commit 核对。

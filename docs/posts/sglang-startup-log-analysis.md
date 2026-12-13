@@ -15,7 +15,7 @@ tags: [inference]
   <h1 id="sglang-startup-logs" tabindex="-1">SGLang 服务启动日志详解：从权重加载到 CUDA Graph 与 KV Cache</h1>
 </div>
 
-一张 RTX 5090 上跑 Qwen3-0.6B，加载权重只用了 0.34 秒，接下来 K、V 的缓存池却一共划了约 25.65 GiB；仅 Prefill 和 Decode 的 CUDA Graph 捕获就分别用了 3.81 秒和 0.82 秒。为什么权重这么小、缓存这么大，又为什么端口监听还不能当成模型已经可用？下面用 2026 年 9 月 8 日这次单卡启动的日志来对账。
+一张 RTX 5090 上跑 Qwen3-0.6B，加载权重只用了 0.34 秒，接下来 K、V 的缓存池却一共划了约 25.65 GiB；仅 Prefill 和 Decode 的 CUDA Graph 捕获就分别用了 3.81 秒和 0.82 秒。为什么权重这么小、缓存这么大，又为什么端口监听还不能当成模型已经可用？下面用 2026 年 9 月 8 日这次单卡启动的日志来对账；记录没有注明 SGLang 的版本号，不能用它推断当前的默认配置。
 
 ```bash
 sglang serve --model-path Qwen/Qwen3-0.6B \
@@ -47,7 +47,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 [20:51:25] server_args={'model_path': 'Qwen/Qwen3-0.6B', ...}
 ```
 
-这里有两个重要信息。首先，未指定 Attention Backend 时，当时版本和环境选择了 FlashInfer；<strong>这不是所有 GPU、模型或新版 SGLang 都必然选择 FlashInfer 的保证</strong>。其次，`server_args` 记录最终生效的配置，应该比“我以为命令行参数是什么”更值得信任。
+这里有两个重要信息。首先，未指定 Attention Backend 时，当时版本和环境选择了 FlashInfer；<strong>这不是所有 GPU、模型或新版 SGLang 都必然选择 FlashInfer 的保证</strong>。其次，`server_args` 记录解析后的参数，也包含命令行没有写出的值；实际计算出的缓存池容量和 Graph 捕获形状，要看后面的日志。
 
 本次日志中有以下参数：
 
@@ -63,8 +63,6 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 <tr><th scope="row"><code>schedule_policy</code></th><td><code>fcfs</code><br />FCFS（First Come, First Served，先到先服务）是一种请求调度策略。</td></tr>
 </tbody>
 </table>
-
-启动时还检测到了模型对应的 Reasoning / Tool Parser 配置，使后续服务能够处理适当的生成与解析语义。
 
 ## 三、Distributed 初始化和权重加载
 
@@ -90,7 +88,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 在该次运行中，权重加载阶段约 <strong>0.34 秒</strong>，记录的显存变化与 0.6B 参数规模和 BF16 存储量级相符。但不能把它直接解释成“任意 0.6B 模型都能在 0.34 秒内加载”：本地 Snapshot、文件格式、权重切片、磁盘缓存和初始化逻辑都会影响耗时。
 
-本次还有 `Parameter lm_head.weight not found in params_dict` 相关日志，服务仍继续运行。在共享输出层/Embedding 权重的模型上，这可能是预期行为；<strong>遇到相同文本应当结合模型结构和后续权重校验判断</strong>，不能把这一告警一概视为永远可忽略。
+本次还有 `Parameter lm_head.weight not found in params_dict` 相关日志，服务仍继续运行。这份 [Qwen3-0.6B 配置](https://huggingface.co/Qwen/Qwen3-0.6B/blob/167b8104f88905a951069f5f95f9776908da5f68/config.json)确实设为 `tie_word_embeddings: true`，输入 Embedding 和输出投影共享权重，因此不一定有单独的 `lm_head.weight`。对不共享权重的模型，不能用同一个理由解释这个提示。
 
 ## 四、KV Cache 分配：为什么它比模型权重更占显存？
 
@@ -103,7 +101,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 [20:51:35] Memory pool end. avail mem=3.36 GB
 ```
 
-日志把 K 与 V 各记作 `12.82 GB`，权重一栏记作 `1.18 GB`。用[模型配置](https://huggingface.co/Qwen/Qwen3-0.6B/blob/167b8104f88905a951069f5f95f9776908da5f68/config.json)核对 KV 的单位：28 层、每层 8 个 KV 头、每头 128 个元素、BF16 每元素 2 字节，算下来每个 token 的 K 或 V 占 56 KiB。乘上 240,120 个槽位，K、V 各约 **12.82 GiB**，合计约 **25.65 GiB**。这里 KV 日志虽然写 `GB`，数值用的是二进制口径。这个计算只覆盖 KV 数据，不含显存池外的临时缓冲。
+日志把 K 与 V 各记作 `12.82 GB`，权重一栏记作 `1.18 GB`。把模型配置代进去就能核对这里的单位：28 层、每层 8 个 KV 头、每头 128 个元素、BF16 每元素 2 字节，算下来每个 token 的 K 或 V 占 56 KiB。乘上 240,120 个槽位，K、V 各约 **12.82 GiB**，合计约 **25.65 GiB**。这里 KV 日志虽然写 `GB`，数值用的是二进制口径。这个计算只覆盖 KV 数据，不含显存池外的临时缓冲。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 630px">
@@ -116,7 +114,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 `#tokens: 240120` 记录的是 KV Cache 可容纳的 token 数。比如请求的历史有上千个 token，就会占用相应的缓存位置；共享前缀时，一部分位置又可以被多个请求复用。实际并发还要看请求长度、调度上限和运行所需的显存。
 
-同理，`max_running_requests=3001` 是调度配置上限，不等于 3001 条请求都能在内存和算力条件下同时执行。
+以历史长度为 2,048 token 为例，不共享前缀、也不考虑池内其他占用时，240,120 个槽位最多放下 117 条这样的历史。这是容量算例，不是实测并发。
 
 `mem_fraction_static` 也不是一个能把静态显存精确拆成全部项目的万能公式。想核算真实显存预算，需要同时测量权重、KV Pool、CUDA Graph Workspace、运行时其他 Buffer 与剩余显存。
 
@@ -139,7 +137,7 @@ sglang serve --model-path Qwen/Qwen3-0.6B \
 
 CUDA Graph 允许将适用的 GPU 调用序列捕获后重复 Replay，从而减少重复启动大量 Kernel 的 CPU 提交开销。特别是在短序列 Decode 或小 Batch 下，这类开销有可能占据较大比例。
 
-本次配置对 Prefill 捕获了多档 Token Shape，对 Decode 捕获了多档 Batch Size。<strong>具体形状列表是该运行的配置结果</strong>；不同版本、模型、显存预算与执行模式可能采用不同的 Graph 策略。
+这次 Prefill 的 shape 按一轮处理的 token 数分档，使用 breakable 模式：可捕获的部分分段记录，不能捕获的部分留在段间执行。Decode 使用 full 模式，这里每条请求只有 1 个输入 token，所以日志按 batch size 分档。<strong>具体形状列表是该运行的配置结果</strong>；不同版本、模型、显存预算与执行模式可能采用不同的 Graph 策略。
 
 CUDA Graph 的重要限制包括设备地址稳定、可捕获操作集合、Buffer 生命周期和某些动态形状问题。Graph Capture 成功也不能直接推出推理吞吐提升了固定倍数，需要在相同真实负载上比较 Graph On/Off。
 
@@ -166,13 +164,13 @@ HTTP 服务随后开始监听并完成启动检查：
 [20:51:42] The server is fired up and ready to roll!
 ```
 
-这里最有价值的是把<strong>端口已经监听</strong>与<strong>模型请求真的能够被服务处理</strong>区分开。前者只说明 Web Server 启动，后者还需要模型执行和必要的调度初始化成功。部分启动脚本会进行内部预热或探活请求，具体做法依赖版本。
+这里最有价值的是把<strong>端口已经监听</strong>与<strong>模型请求真的能够被服务处理</strong>区分开。前者只说明 Web Server 启动，后者还需要模型执行和必要的调度初始化成功。这次日志中的 `/generate` 返回 200，是单次启动生成检查；`/model_info` 返回 200 只说明元信息接口能响应。两者都不是并发或生成质量验证。
 
 ## 七、Hugging Face 网络错误为何会拖慢冷启动？
 
 上面是一条成功启动的路径。若服务卡在加载权重之前，先确认它是在等网络响应，还是在等本地模型文件。
 
-这份材料记录了一个典型的环境问题：模型权重已经位于本地缓存，但 Model ID 仍触发远端配置探测或缓存元数据请求。在网络不可达时，某些可选请求失败可以被跳过，某些带重试的 HEAD 请求则可能明显延长启动时间。
+这次排查遇到的是：模型权重已经位于本地缓存，但 Model ID 仍触发远端配置探测或缓存元数据请求。在网络不可达时，某些可选请求失败可以被跳过，某些带重试的 HEAD 请求则可能明显延长启动时间。
 
 本次排查采用了：
 
@@ -204,6 +202,6 @@ export HF_HUB_OFFLINE=1
 
 ## 参考资料
 
-[SGLang 官方项目](https://github.com/sgl-project/sglang) · [SGLang 文档](https://docs.sglang.ai/) · [Hugging Face Hub 环境变量](https://huggingface.co/docs/huggingface_hub/en/package_reference/environment_variables) · [CUDA Graph](https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#cuda-graphs)
+[SGLang 显存与调度参数](https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/hyperparameter_tuning.mdx#tune---mem-fraction-static-to-increase-kv-cache-pool-capacity) · [Breakable CUDA Graph](https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/breakable_cuda_graph.mdx) · [Hugging Face Hub 环境变量](https://huggingface.co/docs/huggingface_hub/en/package_reference/environment_variables) · [CUDA Graph](https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#cuda-graphs)
 
 日志数值与启动耗时来自一次指定环境的实际记录，属于示例而非跨硬件的性能承诺。不同 SGLang 版本的模块名、CUDA Graph 策略和启动阶段顺序可能发生变化。

@@ -15,7 +15,7 @@ lastUpdated: false
   <h1 id="eplb-expert-parallel-load-balancing" tabindex="-1">EPLB：MoE 推理怎样把热门专家的负载摊到多张卡？</h1>
 </div>
 
-两张 GPU 各有两个专家槽位，最忙那张卡却要处理 90 个 token，另一张只有 10 个。只把热门专家挪过去，还是有一张卡要单独消化 80 个 token。 **EPLB（Expert Parallelism Load Balancer，专家并行负载均衡）** 重排专家权重，必要时为热门专家放多个副本，再把路由流量分给副本；它不需要重新训练 Router。
+两张 GPU 各有两个专家槽位，最忙那张卡却要处理 90 个 token，另一张只有 10 个。只把热门专家挪过去，还是有一张卡要单独消化 80 个 token。**EPLB（Expert Parallelism Load Balancer，专家并行负载均衡）** 重排专家权重，必要时为热门专家放多个副本，再把路由流量分给副本；它不需要重新训练 Router，也不把一个 token 改派给权重不同的逻辑专家。
 
 ## 1. 两张卡：为什么复制的是 A？
 
@@ -34,14 +34,14 @@ lastUpdated: false
 
 ## 2. 先算放置，再让前向消费这份映射
 
-[DeepSeek 开源的 EPLB](https://github.com/deepseek-ai/EPLB)是一个**放置算法**。它吃进去的是每个逻辑专家的预计负载和可用的物理槽位，给出每个专家的副本数和位置。一个直观的理解是：如果某专家预计有 80 个 token，有两份副本，规划时可先按每份预计 40 个来算。DeepSeek 的实现反复给「预计负载 ÷ 当前副本数」最大的专家增加副本，再把副本按负载分配到设备。它还有分层策略，把专家组和节点约束纳入计算，不是单看哪张卡最闲。
+[DeepSeek 开源的 EPLB](https://github.com/deepseek-ai/EPLB)是一个**放置算法**。它吃进去的是每个逻辑专家的预计负载和可用的物理槽位，给出每个专家的副本数和位置。一个直观的理解是：如果某专家预计有 80 个 token，有两份副本，规划时可先按每份预计 40 个来算。DeepSeek 的实现反复给「预计负载 ÷ 当前副本数」最大的专家增加副本，再把副本按负载分配到设备。专家组数能被节点数整除时，这份实现先放置专家组，再在节点内复制和分配到 GPU；不能均分时走全局放置。这是在规划权重去哪里，不是在每步查哪张卡最闲。
 
 DeepSeek 的官方算例里，每层有 12 个逻辑专家，加 4 个副本槽位。以第一层为例，图中专家 5 同时出现在 Node 0 的 GPU 0 和 GPU 1 上：两个槽位各自装着一份相同的专家权重，但各自处理分到的 token。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 760px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek EPLB 专家副本放置原图"><img width="1534" height="234" src="../public/images/figures/moe-original/deepseek-eplb-example.png" alt="DeepSeek EPLB 分层放置：两台机器各有四张 GPU，每张 GPU 有两个专家槽位，重复的编号表示同一逻辑专家的副本" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 2：每行对应一层 MoE；左右各是一个节点，每个蓝色竖栏是一张 GPU。图源：<a href="https://github.com/deepseek-ai/EPLB#interface-and-example">DeepSeek EPLB 官方仓库</a>。</div></figcaption>
+  <figcaption><div align="center">图 2：每行是一层 MoE；左右各是一个节点，每个蓝色竖栏是一张 GPU。重复编号表示副本。<a href="https://github.com/deepseek-ai/EPLB#interface-and-example">DeepSeek EPLB 原图</a></div></figcaption>
 </figure>
 </div>
 
@@ -58,7 +58,7 @@ DeepSeek 的官方算例里，每层有 12 个逻辑专家，加 4 个副本槽�
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 680px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NVIDIA Wide-EP 原图：EPLB 在三张 GPU 间重排不同热度的专家，缓解最忙卡的负载"><img width="1280" height="720" src="../public/images/figures/moe-original/nvidia-wide-ep-figure-4.gif" alt="NVIDIA Wide-EP 原图：EPLB 在三张 GPU 间重排不同热度的专家，缓解最忙卡的负载" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 3：三张卡的专家槽位没有增加；变化的是专家的摆放。图源：<a href="https://developer.nvidia.com/blog/scaling-large-moe-models-with-wide-expert-parallelism-on-nvl72-rack-scale-systems/">NVIDIA Wide-EP 技术博客图 4</a>。</div></figcaption>
+  <figcaption><div align="center">图 3：GPU 2 的 C 槽和 GPU 3 的 E 槽交换所装的专家，槽位总数不变。<a href="https://developer.nvidia.com/blog/scaling-large-moe-models-with-wide-expert-parallelism-on-nvl72-rack-scale-systems/">NVIDIA Wide-EP 动图</a></div></figcaption>
 </figure>
 </div>
 
@@ -72,15 +72,15 @@ DeepSeek 的官方算例里，每层有 12 个逻辑专家，加 4 个副本槽�
 
 在普通 BaseRouter 路径，Router 照常计算逻辑 Top-K 专家及权重，然后用当前专家表把逻辑 ID 映射到物理槽。参考 Triton 实现是在该专家的副本里按 token 行号做哈希选择，并在允许记录的窗口里统计实际命中的槽位，不是每次都去查「哪张 GPU 现在最空」。
 
-引擎的 EPLB step 会维护统计窗口，并在重平衡周期到达时，把物理槽的计数归回逻辑专家，再跨 rank 汇总，用来计算下一版放置。同步路径搬完权重再更新映射；支持的异步路径可以分层准备权重，在相应 rank 就绪时逐层提交。这里的间隔按**引擎 step**计，不是每多少个 token 调一次重排。
+引擎的 EPLB step 会维护统计窗口，并在重平衡周期到达时，把物理槽的计数归回逻辑专家，再跨 rank 汇总，用来计算下一版放置。同步路径搬完权重再更新映射；支持的异步路径可以分层准备权重，等 EP 组内参与 rank 都就绪后，才把这一层的权重与映射一起切换。这里的间隔按**引擎 step**计，不是每多少个 token 调一次重排。
 
 ### SGLang：支持带初始布局启动，再用服务期间的统计调整
 
 非草稿模型的 ModelRunner 初始化时会准备专家位置元数据和统计记录器，启用 EPLB 时还会创建 EPLBManager。初始布局可以用默认分布，也可以导入已知的物理到逻辑映射；如果提供过去统计的专家负载，还可以在启动时据此计算一版布局。这不是说每次冷启动都得先跑一轮线上 profiling。
 
-在普通 Top-K 路径里，Router 输出逻辑 ID 后，分发前按当前层的位置元数据转换物理 ID，并记录专家统计。在线 EPLBManager 在符合条件的前向结束后推进计数；到重平衡间隔才读累计分布、判断是否值得重排。若要调整，更新的是专家权重以及对应的位置表，不只是改一张映射表。层比较多时，更新也可以分成几批。它不是每来一个请求就全模型重排一次。
+在普通 Top-K 路径里，Router 输出逻辑 ID 后，分发前按当前层的位置元数据转换物理 ID，并记录专家统计。在线 EPLBManager 在符合条件的前向结束后推进计数；到重平衡间隔才读累计分布；例如记录出的负载均衡度已经高于阈值时，可以跳过这次重排。若要调整，更新的是专家权重以及对应的位置表，不只是改一张映射表。层比较多时，更新也可以分成几批。它不是每来一个请求就全模型重排一次。
 
-如果你在代码里找不到一条单独的「映射」算子，也不用奇怪：例如 SGLang 的 MegaGate 融合路径可把副本映射直接交给路由内核，输出物理 ID 与组合权重；仍然使用已有的布局。
+SGLang 的 MegaGate 路径也可以把副本映射合进路由内核，输出物理 ID 与组合权重；仍然使用已有的布局。
 
 ## 4. 怎么判断有没有赚到？
 

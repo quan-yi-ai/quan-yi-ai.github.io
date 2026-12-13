@@ -46,7 +46,7 @@ $$
 \end{aligned}
 $$
 
-单项的对数比可以为负，但**整体 KL 非负**；等于零当且仅当两个分布相同（连续时几乎处处相同）。若左边给某些事件正概率，右边却完全不给概率，KL 可以是无穷。KL 通常不对称，也不是几何距离。
+单项的对数比可以为负，但**整体 KL 非负**；等于零当且仅当两个分布相同（连续时几乎处处相同）。如果左边有一部分概率落在右边完全不给概率的区域，这个方向的 KL 就是正无穷。KL 通常不对称，也不是几何距离。
 
 ## 2. Forward 和 Reverse：一个更怕漏，一个更怕乱放
 
@@ -161,7 +161,7 @@ $$
 
 ### 4.1 TRPO 和 PPO 的更新控制：旧策略对当前策略
 
-TRPO 的实用约束是：在旧策略访问的状态分布 $\rho_{\mathrm{old}}$ 下，平均 KL 不能超过阈值 $\delta$：
+TRPO 实际求解时用平均 KL 近似理论分析里的最大状态 KL。在旧策略访问的状态分布 $\rho_{\mathrm{old}}$ 下，平均 KL 不能超过阈值 $\delta$：
 
 $$
 \begin{aligned}
@@ -174,7 +174,7 @@ $$
 
 外层的状态由旧策略访问到的状态分布加权，内层的动作也由旧策略加权。这回答的是：「**相对采样时的策略，这一步走了多远？**」把旧策略作为这次更新的参照，它是 Forward 方向。原始 PPO 的 KL-penalty 版本用相同方向做软惩罚；PPO-Clip 则在代理目标中裁剪比率 $r_t=\pi_\theta(a_t\mid s_t)/\pi_{\mathrm{old}}(a_t\mid s_t)$，不是把 KL 硬约束写进 loss，也不保证 KL 低于某个阈值。
 
-也可以定义 $\mathbb{E}_{s\sim\rho_{\mathrm{old}}}[D_{\mathrm{KL}}(\pi_\theta(\cdot\mid s)\Vert \pi_{\mathrm{old}}(\cdot\mid s))]$。这确实是**相对于旧策略的 Reverse KL**，但不是 TRPO 论文上面那条公式。这里换的是内层的动作权重，外层仍可使用同一批旧状态。只用旧策略采到的动作、直接平均 $\log(\pi_\theta/\pi_{\mathrm{old}})$，得到的是负的旧对新 KL 的估计，不是新的对旧 KL。要估后者，需按新策略对动作加权，例如枚举动作分布，或在支撑集有覆盖时做重要性加权。[TRPO 原论文，第 4 节](https://arxiv.org/pdf/1502.05477#page=4) · [PPO 原论文，第 3–4 节](https://arxiv.org/pdf/1707.06347#page=3)
+也可以定义 $\mathbb{E}_{s\sim\rho_{\mathrm{old}}}[D_{\mathrm{KL}}(\pi_\theta(\cdot\mid s)\Vert \pi_{\mathrm{old}}(\cdot\mid s))]$。这确实是**相对于旧策略的 Reverse KL**，但不是 TRPO 论文上面那条公式。这里换的是内层的动作权重，外层仍可使用同一批旧状态。只用旧策略采到的动作、直接平均 $\log(\pi_\theta/\pi_{\mathrm{old}})$，得到的是负的旧对新 KL 的估计，不是新的对旧 KL。要估后者，需按新策略对动作加权。可以枚举动作；也可以在旧策略覆盖新策略支撑集时，用新旧概率比给旧样本加权。如果旧策略对某个新策略会选的动作赋零概率，枚举可看到该方向的 KL 为无穷，光靠旧样本则看不到这个动作。[TRPO 原论文，第 4 节](https://arxiv.org/pdf/1502.05477#page=4) · [PPO 原论文，第 3–4 节](https://arxiv.org/pdf/1707.06347#page=3)
 
 ### 4.2 RLHF 的参考约束：当前策略对固定参考
 
@@ -184,7 +184,7 @@ $$
 \beta\log\frac{\pi_\theta(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}.
 $$
 
-这个对数比对当前策略生成的回答取期望，就是 $\beta D_{\mathrm{KL}}(\pi_\theta(\cdot\mid x)\Vert \pi_{\mathrm{ref}}(\cdot\mid x))$。对自回归模型，回答级对数比是各 token 对数比之和；各步的前缀来自当前策略生成的轨迹。它回答的是：「**为了拿更高奖励，模型已经偏离固定参考多远？**」把参考作为目标，就是 Reverse 方向。
+单个回答的这项对数比可以为负。用生成这些回答的策略概率计算分子，并对这个策略的回答取期望，才得到 $\beta D_{\mathrm{KL}}(\pi_\theta(\cdot\mid x)\Vert \pi_{\mathrm{ref}}(\cdot\mid x))$。对自回归模型，回答级对数比是各 token 对数比之和；各步的前缀来自生成回答的 Rollout 策略。若拿旧 Rollout 的动作、直接换成 Trainer 最新概率来算，简单平均就不再是上式 KL 的同分布估计。它回答的是：「**为了拿更高奖励，模型已经偏离固定参考多远？**」把参考作为目标，就是 Reverse 方向。
 
 旧策略和参考策略不必相同。同一轮训练可以用旧策略做 PPO 比率，同时用冻结参考做 KL 奖励惩罚。第一轮它们可能由同一个模型初始化，几轮之后通常就不是同一份权重了。参考项的方向也不是所有 RL 算法必须遵守的规则，这里说的是这个 RLHF 目标。[InstructGPT 原论文，第 3.5 节](https://arxiv.org/pdf/2203.02155#page=9)
 

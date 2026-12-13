@@ -15,7 +15,7 @@ tags: [inference]
   <h1 id="multimodal-generation-benchmark" tabindex="-1">多模态文生图性能基准：如何测量 AR、DiT 与 VAE？</h1>
 </div>
 
-MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，把去噪从 50 步减到 25 步，客户端平均请求时间只从 **96.3 秒降到 85.2 秒**。步数减半，用户只少等 11.1 秒。要找剩下的时间去哪了，得把这一张图从请求入队一直跟到编码回包。
+MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，把去噪从 50 步减到 25 步，客户端平均请求时间只从 **96.3 秒降到 85.2 秒**。步数减半，客户端均值只少了 11.1 秒，约 11.5%。要找剩下的时间去哪了，得把这一张图从请求入队一直跟到编码回包。
 
 ## 一、为什么文生图 Benchmark 需要拆分阶段？
 
@@ -28,12 +28,12 @@ MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，�
 </figure>
 </div>
 
-先看这份历史报告的两组记录。去噪步数减半，AR 的工作却还在。另一组分段计时也指向 AR 是优先要查的阶段，但这两份记录不是同一条 trace，不能拼成一个请求的耗时明细。
+先看这份历史报告的两组记录。在这条历史实现里，1024×1024 对应 4,161 个 AR 视觉 token；把去噪从 50 步改到 25 步，并不改变这个数量。另一组分段计时也指向 AR 是优先要查的阶段，但这两份记录不是同一条 trace，不能拼成一个请求的耗时明细。
 
 | 原报告测了什么 | 结果 | 能说明什么 |
 | --- | --- | --- |
 | 客户端：单张 A800-SXM4 80 GB，1024×1024，50 步去噪，并发 1 | 平均端到端延迟 96.3 秒 | 从客户端发起这次测量，到收完并解析 HTTP 回包。不是单独的 GPU 时间，也不包括客户端把 base64 解码成图像。 |
-| 服务端：另一组覆盖多个测试配置的分阶段统计，取同样分辨率与并发条件的记录 | AR 约 78.9 秒，DiT 阶段约 17.2 秒，AR 约占这组阶段合计的 82% | 这组记录的主要耗时在 AR；DiT 阶段计时不等于 50 步去噪算子的纯计算。不能拿 96.3 减 96.1 推出 HTTP 或调度开销。 |
+| 服务端：另一组覆盖多个测试配置的分阶段统计，取同样分辨率与并发条件的记录 | AR 约 78.9 秒，DiT 阶段约 17.2 秒，AR 约占这组阶段合计的 82% | 这组记录的主要耗时在 AR；DiT 阶段的 17.2 秒不是去噪算子的纯 GPU 时间。不能拿 96.3 减 96.1 推出 HTTP 或调度开销。 |
 
 知道哪段是主要候选瓶颈后，再看该阶段有哪些变量值得量：
 
@@ -69,7 +69,7 @@ MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，�
 </tbody>
 </table>
 
-不能把各阶段的 GPU 算子耗时之和直接当成端到端延迟。排队和数据搬运会增加等待；多个阶段重叠时，其耗时也不能直接相加。要找的是一条请求从进入服务到返回结果必须经过的关键路径。
+不能把各阶段的 GPU 算子耗时之和直接当成端到端延迟。排队和数据搬运会增加等待；多个阶段重叠时，其耗时也不能直接相加。要找的是一条请求从进入服务到返回结果必须经过的关键路径。汇总表里某个阶段没有数也不等于它没运行。[后续一次 vLLM-Omni 修复](https://github.com/vllm-project/vllm-omni/pull/8804)里，原始 trace 有 `gen_vae.decode`，聚合器却只认以 `.vae.decode` 结尾的名称，导致 VAE 样本没进汇总。这是另一版本的采集问题，不用来改写上面的历史测量。
 
 ## 二、怎样正确测量 Stage Latency？
 
@@ -77,7 +77,7 @@ MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，�
 
 如果要解释上面的 11.1 秒，客户端计时用来确认用户实际少等了多久；服务端和设备计时才用来判断少等的是去噪、排队，还是阶段间交接。设备、服务端和客户端的计时起点不同，跨设备交接还要单独对时：
 
-<strong>GPU Kernel / Stage 计算时间</strong>：选择设备 Event 或适当的 Profiler，明确同步边界，避免在每个微小 Kernel 后随意全设备同步改变负载。
+<strong>GPU Kernel / Stage 计算时间</strong>：选择[设备 Event](https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__EVENT.html)或适当的 Profiler，明确同步边界，避免在每个微小 Kernel 后随意全设备同步改变负载。
 
 <strong>服务端请求耗时</strong>：在同一服务端用单调时钟记录收到请求到交付最终响应的时间，覆盖服务端排队、计算、跨 Stage 搬运和编码。报告中注明「交付」是写入响应还是刷新最后一个字节。
 
@@ -173,7 +173,7 @@ MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，�
 
 ## 六、Profiling 的正确性与成本
 
-上述对比需要先确认观测手段没有改变被测对象。Profiler 本身可能改变调度、同步和缓存行为。应该将短期高精度 Profiling 与长期低开销生产指标区分开，比较 Profiling 开启和关闭时的性能差异，并记录具体工具版本。
+上述对比需要先确认观测手段没有改变被测对象。[Profiler](https://docs.pytorch.org/docs/stable/profiler.html) 本身可能改变调度、同步和缓存行为。应该将短期高精度 Profiling 与长期低开销生产指标区分开，比较 Profiling 开启和关闭时的性能差异，并记录具体工具版本。
 
 对于真实项目，报告中至少需要留下配置文件、Commit SHA、环境、模型版本、样本输入、测量脚本、Warmup 次数与原始数据。只有可复现的 Baseline，才能支撑后续优化的真实 A/B 对比。
 
@@ -187,8 +187,3 @@ MammothModa2 的一组历史测量里，单张 A800、1024×1024、并发 1，�
 这些数字是 PR #7293 报告里的历史部署记录，不等于适配本身的加速结果。后来 DiT 运行路径另有迁移，比较新旧部署时仍须按同一口径重测。
 
 [公开基准报告及测量条件](https://github.com/vllm-project/vllm-omni/blob/65f5a1d5b32e3d51b5dd2e758bcfb7e9dbfc2c24/benchmarks/diffusion/performance_dashboard/mammoth_moda2_serving_performance.md#L96-L154) · [客户端计时代码](https://github.com/vllm-project/vllm-omni/blob/65f5a1d5b32e3d51b5dd2e758bcfb7e9dbfc2c24/benchmarks/diffusion/backends.py#L265-L322)
-
-## 参考资料
-
-[vLLM-Omni](https://github.com/vllm-project/vllm-omni) · [PyTorch Profiler](https://docs.pytorch.org/docs/stable/profiler.html) · [CUDA Events](https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__EVENT.html)
-

@@ -31,11 +31,11 @@ Transformer Engine 是 Core 可调用的算子库；NeMo AutoModel 则是另一�
 
 ### Qwen3-32B 的一层 QKV 怎么加载
 
-1. **区分架构与并行配置。** Qwen3-32B 原本就有 64 层、隐藏宽度 5120、64 个 Q 头和 8 个 KV 头，头维为 128。把每层分给 8 张卡做张量并行（TP=8）、把全模型切成两个流水阶段（PP=2），则是这次训练选择的布局。
+1. **区分架构与并行配置。** [Qwen3-32B 的模型配置](https://huggingface.co/Qwen/Qwen3-32B/blob/main/config.json)有 64 层、隐藏宽度 5120、64 个 Q 头和 8 个 KV 头，头维为 128。把每层分给 8 张卡做张量并行（TP=8）、把全模型切成两个流水阶段（PP=2），则是这次训练选择的布局。
 
 2. **确定这层在哪些卡上。** 从 0 开始给层编号，64 层前后各分 32 层，编号为 40 的层落在第二个流水阶段。这一阶段的 8 张卡各自建立该层的本地权重分片。
 
-3. **把权重填进各卡分片。** Hugging Face 分开存 `q_proj`、`k_proj` 和 `v_proj`，Core 在这个例子中用一份融合的 QKV 权重。Bridge 按分组查询注意力（GQA）的关系重排：每卡分到 8 个 Q 头、1 个 K 头和 1 个 V 头，共 10 个头，因此权重分片是 `10 × 128 = 1280` 行、`5120` 列。不能先把三份权重直接拼在一起再均分，否则 Q 和对应的 KV 头不一定落在同一张卡。
+3. **把权重填进各卡分片。** Hugging Face 分开存 `q_proj`、`k_proj` 和 `v_proj`，Core 在这个例子中用一份融合的 QKV 权重。Bridge 按分组查询注意力（GQA）重排成 `Q 组 0、K₀、V₀，Q 组 1、K₁、V₁，…`：每卡分到 8 个 Q 头、1 个 K 头和 1 个 V 头，共 10 个头，因此权重分片是 `10 × 128 = 1280` 行、`5120` 列。不能先把三份权重直接拼在一起再均分，否则 Q 和对应的 KV 头不一定落在同一张卡。
 
 ### 接入新模型时改哪里
 
@@ -51,7 +51,7 @@ Transformer Engine 是 Core 可调用的算子库；NeMo AutoModel 则是另一�
 
 ## 2. Megatron 的并行方式
 
-把开头的分工写成配置：每层矩阵由同一台机器的 8 张卡分担，TP=8；两台机器各跑一段，PP=2。两段加起来才是一份模型，所以 DP=1；没有沿序列拆 token，所以这组配置的上下文并行（CP）也是 1。读图 1 时先找两件事：同一层各卡的输出是相加还是拼接？这一批激活何时从第一台交到第二台？
+把开头的分工写成配置：每层矩阵由同一台机器的 8 张卡分担，TP=8；两台机器各跑一段，PP=2。两段加起来才是一份模型，所以 DP=1；这份配方也没有启用跨组切上下文的 CP（CP=1），也没有启用 TP 组内的 SP。图 1 的三栏是独立示意；本例只组合了其中的 TP 和 PP，不存在第二份数据并行副本。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
@@ -108,7 +108,7 @@ Transformer Engine 是 Core 可调用的算子库；NeMo AutoModel 则是另一�
 
 **第二行 · TP 加 SP。** 卡数和权重切法都没变，但 LayerNorm、Dropout 等逐 token 操作用的激活不必再复制：G0 留 token 1–4，G1 留 5–8。列并行投影前沿 token 维 AllGather，让两张卡都能对 token 1–8 计算各自的权重分片；到行并行出口用 ReduceScatter 求和，再按 token 分回两张卡。被切开的那部分激活每卡约为原来的 1/TP，不是整个模型或整层都减半。对相同张量和同一 TP 组，一次 Ring AllReduce 的理论传输量与一对匹配的 ReduceScatter、AllGather 相当；实际耗时和重叠不一定一样。
 
-**第三行 · TP 加 CP，不开 SP。** G0/G1 是一套 TP 组，合算 token 1–4；G2/G3 是另一套，合算 token 5–8。两组都要有 W₀ 和 W₁，因此 G0/G2 的权重分片相同，G1/G3 的也相同。QKV 投影和 MLP 不用把两个序列片段先拼回去，各自算本组 token；原有的 TP 通信留在组内。只有算 Attention 时，才由 G0↔G2、G1↔G3 这两对对应的 rank 交换所需 K/V。同一参数在不同序列片段上产生的梯度还要归约。
+**第三行 · TP 加 CP，不开 SP。** G0/G1 是一套 TP 组，合算 token 1–4；G2/G3 是另一套，合算 token 5–8。两组都要有 W₀ 和 W₁，因此 G0/G2 的权重分片相同，G1/G3 的也相同。QKV 投影和 MLP 不用把两个序列片段先拼回去，各自算本组 token；原有的 TP 通信留在组内。只有算 Attention 时，才由 G0↔G2、G1↔G3 这两对对应的 rank 交换所需 K/V。反向也要处理从其他 CP 分片传来的 K/V 梯度，不能只交换权重梯度。同一参数在不同序列片段上产生的梯度还要归约。
 
 SP 可以和 CP 同时开启。那时 SP 的 AllGather 只在各自的 TP 组内收齐本组负责的 token，不会把另一组的 token 也拼回来。
 
@@ -127,7 +127,7 @@ SP 可以和 CP 同时开启。那时 SP 的 AllGather 只在各自的 TP 组内
 
 #### MoE Parallel Folding：两种 Attention 布局，同一个专家池
 
-看一个独立的 16 卡 MoE 例子：PP=1，每层 8 个专家。Attention 侧 TP 固定为 2，剩下的卡可以给更多 DP 副本，也可以用 CP 分摊长序列。到专家计算时，两种布局都可以按 `ETP2 × EP8 × EDP1 = 16` 重新分组。
+看一个独立的 16 卡 MoE 例子：PP=1，每层 8 个专家。Attention 侧 TP 固定为 2，剩下的卡可以给更多 DP 副本，也可以用 CP 分摊长序列。按 [Megatron Core 的 MoE Parallel Folding](https://docs.nvidia.com/megatron/moe) 到专家计算时，两种布局都可以按 `ETP2 × EP8 × EDP1 = 16` 重新分组。
 
 <div id="meg-table-1"><table align="center" style="max-width:572px;margin-inline:auto;table-layout:fixed;overflow-wrap:anywhere" class="table table-sm meg-table" aria-label="两种 Attention 布局"><colgroup><col style="width:34%"><col></colgroup><thead><tr><th class="text-center" scope="col">Attention 侧布局</th><th scope="col">同样 16 张卡，怎么处理输入</th></tr></thead><tbody><tr><th class="text-center" scope="row">TP2 × CP1 × DP8</th><td>8 路输入，每路用 2 张卡。</td></tr><tr><th class="text-center" scope="row">TP2 × CP2 × DP4</th><td>4 路输入，每路用 4 张卡；两组 TP 各算一段。</td></tr></tbody></table></div>
 
@@ -155,7 +155,7 @@ SP 可以和 CP 同时开启。那时 SP 的 AllGather 只在各自的 TP 组内
 
 首段用输入 token 计算 embedding，中间阶段接收上游的激活作为本段输入，末段用输出和标签计算 loss。反向时，每段计算本地参数的梯度，并把对输入激活的梯度传回上一段。模型执行本地计算；调度器安排相邻阶段之间的点对点收发，并决定多个微批的前后向如何交错。这里说的是 **PP 边界通信**，不包括层内的 TP 等通信。
 
-PP 通常使用 NCCL 点对点收发，TP 则在层内频繁做集合通信。因此让高频 TP 留在节点内，把 PP 放在节点间。NCCL 是通信库，点对点是收发方式；跨节点底层可以走 InfiniBand／RoCE 的 RDMA，也可以走 TCP，取决于配置。跨节点不代表 PP 流量一定小：单条边界消息的大小由实际送出的激活或梯度的形状和 dtype 决定，还要看序列长度、微批大小与张量是否分片。
+PP 通常使用 NCCL 点对点收发，TP 则在层内频繁做集合通信。本例让高频 TP 留在节点内、把 PP 放在节点间。NCCL 是通信库，点对点是收发方式；跨节点底层可以走 InfiniBand／RoCE 的 RDMA，也可以走 TCP，取决于配置。跨节点不代表 PP 流量一定小：单条边界消息的大小由实际送出的激活或梯度的形状和 dtype 决定，还要看序列长度、微批大小与张量是否分片。
 
 #### 1F1B：预热、稳态交替与排空
 
@@ -170,7 +170,7 @@ PP 通常使用 NCCL 点对点收发，TP 则在层内频繁做集合通信。�
 
 **25% 和 20% 都对，分母不同。** 理想、均衡的非交错流水线中，p 个阶段、m 个微批时，空泡除以有效计算是 `(p−1)/m`，空泡除以流水线总时间是 `(p−1)/(m+p−1)`。图中分别是 `2/8` 和 `2/10`。固定 m 时，多跑几个优化器步不会改变这个比例；真实训练中的通信、阶段负载不均和参数更新开销也不包含在图里的 10 拍中。
 
-在相同阶段数和微批数的理想条件下，普通 1F1B 不比先做完所有前向的 GPipe 少空泡。区别是它更早开始反向，因此不用把所有微批的待反向激活都攒起来。图里的 stage 0 同时最多有 2 个在途微批，而不是 4 个。
+在相同阶段数和微批数的理想条件下，普通 1F1B 不比先做完所有前向的 GPipe 少空泡。区别是它更早开始反向，因此不用把所有微批的待反向激活都攒起来。图里的 stage 0 同时最多有 2 个已完成本阶段前向、还没做本阶段反向的微批，不用为全部 4 个微批同时保留这部分激活。
 
 ## 3. 训练流程
 
@@ -203,7 +203,7 @@ PP 通常使用 NCCL 点对点收发，TP 则在层内频繁做集合通信。�
 </figure>
 </div>
 
-预训练配方从通用模板出发，指定 Qwen3 的模型配置和 tokenizer，再覆盖并行度、序列长度、激活重算与 DDP 等设置。默认学习率先预热 500 步到 `3e-4`，再余弦衰减到 `3e-5`。SFT 使用另一套默认配置，例如打包的 SQuAD 数据和较低的学习率；从底座开始还是从断点续训，要看 Checkpoint 配置。
+[Bridge v0.7.0 的 Qwen3-32B 配方](https://github.com/NVIDIA-NeMo/Megatron-Bridge/blob/04ce2b3efd6f2e387fc244e9f37afd0a1f7952fb/src/megatron/bridge/recipes/qwen/h100/qwen3.py#L513-L589)从通用模板出发，指定 Qwen3 的模型配置和 tokenizer，再覆盖并行度、序列长度、激活重算与 DDP 等设置。默认学习率先预热 500 步到 `3e-4`，再余弦衰减到 `3e-5`。SFT 使用另一套默认配置，例如打包的 SQuAD 数据和较低的学习率；从底座开始还是从断点续训，要看 Checkpoint 配置。
 
 这个配方里 GBS=32、MBS=2，配上 DP=1，每次更新有 16 个微批。第二章的 4 个微批只是为了把 1F1B 的每一拍画清楚。配方默认用 mock 数据；指定 `--dataset` 会切换数据集配置，之后的 `KEY=VALUE` 仍可覆盖相应字段。
 
@@ -244,7 +244,7 @@ PP 通常使用 NCCL 点对点收发，TP 则在层内频繁做集合通信。�
 </figure>
 </div>
 
-**预训练。** 用 `preprocess_data.py` 把语料转为索引数据，`dataset.data_path` 指向 `.bin` 和 `.idx` 共用的文件前缀。`GPTDataset` 从 token 流中取固定长度窗口；窗口不必在文档边界结束。
+**预训练。** 换成实际语料后，用 `preprocess_data.py` 把语料转为索引数据；数据路径指向 `.bin` 和 `.idx` 共用的前缀，而不是其中一个文件。`GPTDataset` 从 token 流中取固定长度窗口；窗口不必在文档边界结束。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
@@ -296,6 +296,6 @@ Bridge 清理梯度缓冲并准备数据，再调用 Core 的 `forward_backward_
 
 **从底座开新任务。** 把 HF 底座目录传给 `--pretrained_checkpoint`，并用 `checkpoint.load=null` 清掉 Recipe 继承的续训路径。这样从底座装入模型权重，训练进度从 step 0 开始，不接着底座的优化器或随机数状态跑。反过来，如果预训练既没有底座来源，也没有可恢复的训练 Checkpoint，就按配方随机初始化。
 
-**接着上次的运行续训。** 用 `--load_dir` 指向 Megatron 原生 Checkpoint 目录，而不是 HF 底座目录。恢复优化器、学习率调度进度和随机数状态，前提是 Checkpoint 写入了对应状态，且加载开关没有禁用它们。若要沿用保存时的学习率计划，设置 `scheduler.use_checkpoint_opt_param_scheduler=true`。从 step 500 恢复、总目标为 1,000 步时，下一步是 501。复用命令时必须删掉原来的 `checkpoint.load=null`，因为直接字段覆盖优先于 `--load_dir`。
+**接着上次的运行续训。** 用 `--load_dir` 指向 Megatron 原生 Checkpoint 目录，而不是 HF 底座目录。[Bridge 的加载逻辑](https://github.com/NVIDIA-NeMo/Megatron-Bridge/blob/04ce2b3efd6f2e387fc244e9f37afd0a1f7952fb/src/megatron/bridge/training/checkpointing.py#L2909-L2934)把 HF 目录限制在底座初始化。续训还要求原生 Checkpoint 已保存所需的优化器、调度进度和随机数状态，且加载开关没有禁用它们。若要沿用保存时的学习率计划，设置 `scheduler.use_checkpoint_opt_param_scheduler=true`。从 step 500 恢复、总目标为 1,000 步时，下一步是 501。复用命令时必须删掉原来的 `checkpoint.load=null`，因为`run_recipe.py` 先处理 `--load_dir`，再应用直接字段覆盖；后者会把续训路径清空。
 
 **保存是单独配置的。** `--save_dir` 只改写入位置，`--save_interval` 控制周期；换了保存目录不代表加载目录跟着变。只用 mock 数据检查启动时，可以把 `checkpoint.load` 和 `checkpoint.save` 都设为 `null`，并且不指定底座，就不会按这两条常规路径续训或写出 Checkpoint。

@@ -13,7 +13,6 @@ lastUpdated: false
 <div class="asb-story-header">
   <div class="asb-story-breadcrumb"><a href="./index.md">← 返回文章列表</a></div>
   <h1 id="transformer-pre-post-norm" tabindex="-1">Pre-Norm 与 Post-Norm：归一化放在哪里，为什么影响 Transformer 训练？</h1>
-  <p class="asb-story-subtitle"><strong>沿同一条残差路径，看归一化的位置如何改变梯度传播</strong></p>
 </div>
 
 为什么只挪一下 LayerNorm，就会影响 Transformer 训练刚开始时的稳定性？先看一个子层里的残差怎么走，再看论文里哪些层的梯度偏大。
@@ -35,7 +34,7 @@ $$
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 440px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Post-Norm 与 Pre-Norm 的完整 Transformer 层对照图"><img width="828" height="772" src="../public/images/figures/paper-originals/norm-fig1.png" alt="Post-Norm 与 Pre-Norm 的完整 Transformer 层对照图" loading="lazy" /></button></div>
-  <figcaption><div align="center">左图是 Post-Norm：每次残差相加后做 LayerNorm。右图是 Pre-Norm：LayerNorm 只在进入 Attention 或 FFN 的分支上。 图源：<a href="https://proceedings.mlr.press/v119/xiong20b.html">Xiong 等人的论文图 1</a>。</div></figcaption>
+  <figcaption><div align="center">左图是 Post-Norm：每次残差相加后做 LayerNorm。右图是 Pre-Norm：LayerNorm 只在进入 Attention 或 FFN 的分支上。<a href="https://proceedings.mlr.press/v119/xiong20b.html">Xiong 等，图 1</a></div></figcaption>
 </figure>
 </div>
 
@@ -54,13 +53,13 @@ J_{\text{Post}} &= J_{\mathrm{Norm}}(I+J_F).
 \end{aligned}
 $$
 
-这里的 $I$ 是恒等映射。Pre-Norm 的 $J_F$ 在归一化后的输入处求值；Post-Norm 的 $J_{\mathrm{Norm}}$ 则在残差相加后的结果处求值。Pre-Norm 多层堆叠时，层间反传仍有一条由这些恒等项连起的路径，不必每一层都乘过归一化的雅可比。它不保证梯度总量不变，因为计算分支的梯度也会参与相加。Post-Norm 也不是一定让梯度变小：不同层、不同方向上的梯度变化并不一样。
+这里的 $I$ 是恒等映射。Pre-Norm 的 $J_F$ 在归一化后的输入处求值；Post-Norm 的 $J_{\mathrm{Norm}}$ 则在残差相加后的结果处求值。Pre-Norm 多层堆叠时，层间反传仍有一条由这些恒等项连起的路径，不必每一层都乘过归一化的雅可比。这条路径只是在子层之间绕开 LayerNorm；如果堆栈末尾另有一次 Norm，从损失回来的梯度仍要先经过它。即使只看子层之间，计算分支的梯度也参与相加，所以恒等项不保证总梯度的范数不变。Post-Norm 也不是一定让梯度变小：不同层、不同方向上的梯度变化并不一样。
 
 ## 3. 稳定性体现在哪里，和 warmup 有什么关系？
 
 上面说的是梯度怎么传回**子层输入**，不能仅凭恒等项就判断各层的**参数梯度**有多大。后者要结合模型结构和初始化条件来分析。
 
-Xiong 等人在论文所分析的初始化条件下发现，原始 Post-LN 的参数梯度在**靠近输出的层**偏大，而 Pre-LN 的初始化梯度更平稳。训练刚开始就用较大的学习率，偏大的梯度容易引起过大的更新。学习率 warmup 是先用较小的学习率，再逐步升高，给训练初期的更新留出余量。论文在其部分实验设置中去掉了 Pre-LN 的 warmup，仍取得了可比的结果。
+Xiong 等人在论文所分析的初始化条件下发现，原始 Post-LN 的参数梯度在**靠近输出的层**偏大，而 Pre-LN 在相同分析口径下的梯度尺度更平稳。训练刚开始就用较大的学习率，偏大的梯度容易引起过大的更新。学习率 warmup 是先用较小的学习率，再逐步升高，给训练初期的更新留出余量。论文在其部分实验设置中去掉了 Pre-LN 的 warmup，仍取得了可比的结果。
 
 这不等于 **Pre-Norm 永远不用 warmup，或 Post-Norm 一定训不稳**。梯度尺度还受深度、初始化、残差缩放和学习率影响。比如 DeepNorm 保留了在残差相加之后做 LayerNorm 的布局，但调整了残差缩放与初始化，也能稳定训练很深的模型。
 

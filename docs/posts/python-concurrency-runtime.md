@@ -20,7 +20,9 @@ tags: []
 
 下面默认使用启用了全局解释器锁（GIL）的 CPython。Python 3.13 起也有可选的 free-threaded 构建，后面会单独说明哪些线程结论不能照搬。
 
-## 一、并发与并行首先是两种不同的概念
+<div id="一、并发与并行首先是两种不同的概念" aria-hidden="true"></div>
+
+## 一、任务是在等 I/O，还是在占用 CPU
 
 <strong>并发（Concurrency）</strong> 关注多个任务在重叠的时间里取得进展，可以交替执行，也可以同时执行；<strong>并行（Parallelism）</strong> 关注多个计算在同一时刻真正运行。一个事件循环可以在单线程中并发处理多个网络请求，但并不会因此让一段纯 Python CPU 密集型循环占用多个 CPU Core。
 
@@ -65,7 +67,9 @@ tags: []
 
 ## 二、asyncio：单线程如何处理多个等待中的任务？
 
-### Coroutine 不是立即执行的函数结果
+<div id="coroutine-不是立即执行的函数结果" aria-hidden="true"></div>
+
+### 调用协程函数只创建协程对象
 
 这里的 `async def` 不含 `yield`，定义的是协程函数。调用它会得到一个 Coroutine Object，只有被 `await`、包装成 Task 或以其他方式驱动时才会执行。
 
@@ -130,7 +134,7 @@ asyncio.run(main())
 继续用前面模拟 HTTP 请求的例子。两条都成功时，只需要把结果收齐；如果 A 超时而 B 还在下载，就要先决定 B 是继续拿结果、还是和 A 一起收尾。下面这些 API 的主要差别，就在于等待与取消分别作用到哪一层。
 
 - **`asyncio.gather()`**：并发等待多个可等待对象，并组织它们的结果。默认的 `return_exceptions=False` 会将首个异常传给等待者，但不会因此自动取消其他子任务；取消 `gather` 本身则会向尚未完成的子任务传播取消。
-- **`asyncio.wait_for(awaitable, timeout)`**：达到超时时间通常会请求取消目标任务并抛出 `TimeoutError`；实际结束可能还涉及任务的取消清理时间。
+- **`asyncio.wait_for(awaitable, timeout)`**：达到超时时间后会请求取消目标，并在目标响应取消后抛出 `TimeoutError`，所以总耗时可能超过设置的超时。若目标捕获取消并正常返回，调用方也可能拿到它的返回值。
 - **`asyncio.sleep()`**：暂停当前 Task，让事件循环有机会推进其他任务，并不阻塞线程。
 - **`asyncio.wait()`**：按就绪与未就绪集合组织任务，可以用来实现分批处理；与 `gather()` 的结果组织方式不同。
 
@@ -138,7 +142,7 @@ asyncio.run(main())
 
 ### TaskGroup：结构化并发的生命周期边界
 
-如果 A、B 是同一次操作不可分割的两部分，主任务退出时就不该把另一个子任务留在后台。Python 3.11 引入的 `asyncio.TaskGroup` 让相关子任务属于同一个代码范围。一个子任务出现非取消类异常时，其他尚在运行的子任务通常会被取消；退出 `async with` 时等待任务收尾，并将相关异常组织成 `ExceptionGroup` 等形式。进入和退出的协议见[《Python 函数对象与资源协议》](./python-functions-context.md)。
+如果 A、B 是同一次操作不可分割的两部分，主任务退出时就不该把另一个子任务留在后台。Python 3.11 引入的 `asyncio.TaskGroup` 让相关子任务属于同一个代码范围。一个子任务出现非取消类异常时，TaskGroup 会请求取消其他尚在运行的子任务；退出 `async with` 时等待任务收尾，并将相关异常组织成 `ExceptionGroup` 等形式。进入和退出的协议见[《Python 函数对象与资源协议》](./python-functions-context.md)。
 
 ```python
 async def main():
@@ -172,7 +176,7 @@ CPython 会先把 Python 源码编译成字节码，再由解释器执行。理�
 </figure>
 </div>
 
-<strong>版本边界：</strong> Python 3.13 起已有可选的 free-threaded CPython 构建，它与传统带 GIL 的构建在并行能力与兼容性方面不同。因此，“所有 Python 线程都不可能并行运行 Python 代码”不再是无需限定的普遍结论。
+<strong>版本边界：</strong> Python 3.13 起已有可选的 free-threaded CPython 构建，即使使用这种构建，导入尚未声明支持 free threading 的 C 扩展时，运行时也可能重新开启 GIL。因此，“所有 Python 线程都不可能并行运行 Python 代码”不再是无需限定的普遍结论。
 
 ### GIL 也不是对象与数据竞争的万能保护
 
@@ -262,14 +266,6 @@ if __name__ == "__main__":
 <div id="七、实践中的选择准则" aria-hidden="true"></div>
 
 ## 六、实践中的选择准则
-
-判断 Python 并发方案时，可以按以下顺序做决策：
-
-1. <strong>首先明确瓶颈。</strong> 是 CPU 运算、网络/磁盘等待，还是 GPU / 数据库 / 远端服务的吞吐限制？
-2. <strong>识别阻塞的位置。</strong> 异步函数内部是否使用同步 I/O 或长时间执行的 Python CPU 循环？
-3. <strong>确定状态共享需求。</strong> Task 可以运行在同一个线程、访问同一对象，但默认各自复制创建时的 `contextvars` 上下文。线程共享进程地址空间，多进程则需要明确 IPC 或共享内存边界。
-4. <strong>落实取消和异常处理。</strong> 长时间运行的服务应明确超时、资源释放和任务归属，而不是让“后台 Task”无限存活。
-5. <strong>最后才进行性能测量。</strong> 比较端到端吞吐和尾延迟，不能只看一个协程或一次进程启动耗时。
 
 回到开头的百请求服务：网络调用可以交给事件循环；只有同步 API 的客户端可移到线程池；纯 Python 计算如果成了瓶颈，再测清序列化和进程间通信的成本，判断是否值得拆到进程池。真实服务可以同时用这几种方法，而不是只选一种。
 

@@ -30,7 +30,7 @@ lastUpdated: false
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 780px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：Diffusion Policy 的观测输入、动作序列及两种去噪网络"><img width="1776" height="523" src="../public/images/figures/paper-originals/dp-fig2.png" alt="Diffusion Policy 的观测输入、动作序列及两种去噪网络" loading="lazy" /></button></div>
-  <figcaption><div align="center">先看左侧：机器人用最近的观测生成一段动作，再随新观测更新计划。右侧是两种去噪网络，分别用 CNN 和 Transformer。 图源：<a href="https://arxiv.org/html/2303.04137v5#S1.F2">Diffusion Policy 论文图 2</a>。</div></figcaption>
+  <figcaption><div align="center">先看左侧：机器人用最近的观测生成一段动作，再随新观测更新计划。右侧是两种去噪网络，分别用 CNN 和 Transformer。<a href="https://arxiv.org/html/2303.04137v5#S1.F2">Diffusion Policy 图 2</a></div></figcaption>
 </figure>
 </div>
 
@@ -40,7 +40,9 @@ lastUpdated: false
 
 **执行**：先执行生成序列的前几步，再用新观测预测下一段。这叫滚动时域控制，能让策略根据执行后实际发生的变化重新判断。
 
-在论文报告的真机基准中，训练使用 100 个扩散时间步，推理用 DDIM 把去噪迭代减到 16 步。它减少的是生成一段动作时模型要算几次，不是机械臂每秒执行多少个控制指令。[Diffusion Policy 期刊版](https://journals.sagepub.com/doi/10.1177/02783649241273668) [DPM-Solver](https://arxiv.org/abs/2206.00927)也是用于加速扩散采样的数值求解器，不是另一种机器人策略，也不是原版 Diffusion Policy 的必需组件。
+仿真基准用 iDDPM，训练的噪声日程有 100 个离散时刻，推理也做 100 次去噪。真机基准的表 7、表 8 列的是 100 个训练扩散时刻、16 次 DDIM 推理迭代。正文另报过 RTX 3080 上的 10 次 DDIM 延迟示例；10 和 16 不是同一项报告的配置。这里数的是生成一段动作要调用多少次去噪网络，不是机械臂的控制频率。[真机配置表](https://arxiv.org/html/2303.04137v5#A1.T7)
+
+[DPM-Solver](https://arxiv.org/abs/2206.00927)也是用于加速扩散采样的数值求解器，不是另一种机器人策略，也不是原版 Diffusion Policy 的必需组件。
 
 ## 换成 Flow Matching，哪一步变了？
 

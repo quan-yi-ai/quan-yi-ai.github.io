@@ -17,7 +17,7 @@ tags: [operators, training, inference]
 
 假设训练侧对同一个 token 给两个专家打了 0.5001 和 0.4999，推理侧恰好反过来。每个专家的分数最多只差 0.0002，Top-1 却选中了不同专家。Top-K 也一样：第 K 名和第 K+1 名一旦交换，选中的专家就会变。等到最后发现 logprob 不一致，再找是从哪个 token、哪一层开始分歧，就难了。
 
-所以这套验证先问最容易漏掉的问题：**到底选了谁？** 再分别对照分数和组合权重。下面从这个排序边界出发，看重跑、更换 batch 布局、做 CPU 对照和跨引擎比较，各能排除什么。[PR #481](https://github.com/RL-Align/RL-Kernel/pull/481) 合入的是验证框架和比较工具；PR 记录中的正式 L3b 证据仍待补，不能据此说生产训推已完整对拍通过。
+所以这套验证先问最容易漏掉的问题：**到底选了谁？** 再分别对照分数和组合权重。下面从这个排序边界出发，看重跑、更换 batch 布局、做 CPU 对照和跨引擎比较，各能排除什么。[PR #481](https://github.com/RL-Align/RL-Kernel/pull/481) 合入的是验证框架和比较工具，不是 Router 算子实现。它用合成样本覆盖比较逻辑；合并时正式 L3b 仍缺实际双引擎记录，不能说生产训推已完整对拍通过。
 
 ## 一、MoE Router 为什么是敏感节点？
 
@@ -101,7 +101,7 @@ $$
 
 ### L1：同配置重复执行
 
-固定权重、输入、随机种子和设备配置，多次执行相同 Router，记录 Expert IDs、Score、Top-K Order 等结果的摘要或逐元素比对。
+固定权重、输入、随机种子和设备配置，多次执行相同 Router。这里比较的是完整产物的哈希，连 padding 和记录元数据也纳入；它回答“同一条件能否重现整份记录”，不只看 Expert ID。
 
 L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果不同次运行都不一致，直接定位跨引擎差异会很困难。
 
@@ -109,17 +109,17 @@ L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果
 
 将同一组有效 Token 放入不同 Batch Size、Padding 或 Packing 方案中，比较有效 Token 的 Router 结果。在理论语义不依赖相邻 Token 的 Router 上，改变 Batch 组织不应改变有效 Token 的路由选择；如果模型显式依赖 Batch 统计、Token Group 或其他输入上下文，则需要重新定义测试约束。
 
-例如测试时应保留原始样本身份、Token 在样本内的位置与 Packed Position 的映射（词表 Token ID 本身不能唯一标识一次出现），避免把“比较错了位置”误判为数值漂移。
+这一步用绝对层号和全局 token 出现位置对齐语义哈希，排除 padding 和运行元数据；词表 Token ID 不能唯一标识一次出现。即使哈希一致，也要核对没有漏掉或多出有效的路由决策。
 
 ### L3a：GPU 实现与 CPU Oracle
 
-为 Router 的关键路径构造一个尽可能明确的参考实现（Oracle），确定 Dtype、累加精度、Tie-Breaking、Top-K Order 和输出格式。专家 ID 及契约要求的顺序按离散规则比较；分数和组合权重按各自的精度契约选择位级比较或容差比较，两者不能混用结论。
+为 Router 的关键路径构造一个尽可能明确的参考实现（Oracle），确定 Dtype、累加精度、Tie-Breaking、Top-K Order 和输出格式。这个 PR 的正式 L3a 以明确指定位级语义的 CPU Oracle 为准，对活跃行先检查非法的非有限值，再按字节对齐。普通 Torch 对照用于诊断偏差，不能覆盖正式判定；别的项目可以选择容差，但要先说明比较的数值契约。
 
 对于复杂 GPU Kernel，如果 Oracle 的浮点舍入语义不同，单纯拿默认 PyTorch CPU Softmax 与 GPU FP16 Kernel 要求 Bitwise Equality 可能并不合理。需要先建立真正对应的参考数值规范。
 
 ### L3b：训练与推理引擎对照
 
-在参数、输入、Router 配置与数据布局对齐后，再逐层比较训练与推理引擎的记录。比如一侧来自 Megatron，另一侧来自推理或 Rollout 后端；比较逻辑不替代对实际后端的接入和采集验证。应从首个发生分歧的层、Token、Expert 和算子阶段定位，而不只报告最终 Loss 的相对误差。
+在参数、输入、Router 配置与数据布局对齐后，再逐层比较训练与推理引擎的记录。这个 PR 的比较顺序是身份、离散选择、分数与组合权重、梯度。权重身份或路由配置对不上时先停，不把两种不同计算的差异报成舍入误差；正式比较也不能只给组合权重而漏掉路由分数。应从首个发生分歧的层、Token、Expert 和算子阶段定位，而不只报告最终 Loss 的相对误差。
 
 最终输出差异只能说明执行结果不同，不能定位差异最早出现的层或解释原因。<strong>首差分定位</strong>有助于确定最早在哪一层改变了路由选择。
 
@@ -140,7 +140,7 @@ L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果
 
 为了验证测试框架真的能发现问题，可以故意引入可控的错误：例如只交换两个 Top-K Expert ID 而不重排对应权重、违反约定的 Tie-Breaking、向特定 Expert Score 注入偏差、改变输入 Token Map 或禁用预期的 Mask。
 
-若 Expert ID 与对应权重一起重排，且合并语义允许这种置换，就不能仅凭顺序变化判定错误。
+能否接受重排由契约决定。这个 PR 的严格路由契约也检查顺序和同分规则；只有在另一个明确允许置换的契约里，才可按 Expert ID 重排并对齐权重后再比较。
 
 负向测试必须同时能回答“为什么失败”以及“第一处失败是什么”。但测试故障注入应限定在隔离环境中，不应进入生产训练或推理计算路径。
 
@@ -163,6 +163,6 @@ L1 的目的是先排除<strong>同一个实现自身不稳定</strong>。如果
 
 ## 参考资料
 
-[RL-Kernel 开源仓库](https://github.com/RL-Align/RL-Kernel) · [Megatron-LM](https://github.com/NVIDIA/Megatron-LM) · [vLLM](https://github.com/vllm-project/vllm) · [PyTorch 数值精度说明](https://docs.pytorch.org/docs/stable/notes/numerical_accuracy.html)
+[验证设计与测试说明](https://github.com/RL-Align/RL-Kernel/blob/3669ca3/docs/design/router-validation-infrastructure.md) · [PyTorch 数值精度说明](https://docs.pytorch.org/docs/stable/notes/numerical_accuracy.html)
 
 本文围绕 MoE Router 的可验证正确性契约讨论设计方法，具体测试覆盖和实际性能应以项目公开实现与实测结果为准。

@@ -72,7 +72,7 @@ q_tH_t &=q_t\left(\sum_{i=0}^{t}k_i^\top v_i\right)\\
 \end{aligned}
 $$
 
-这个例子只说明为什么能先写 H、再用 Query 读。它没有复现标准 Softmax：标准 Softmax 对每个点积取指数后再归一化，不能按上面的方式直接移括号。需要做归一化的线性注意力还会另外累积一份状态，用于计算分母。
+这个例子只说明为什么能先写 H、再用 Query 读。它没有复现标准 Softmax：点积权重可以为负且不保证归一化；Softmax 先取指数再归一化，不能按上面的方式直接移括号。需要做归一化的线性注意力还会另外累积一份状态，用于计算分母。
 
 GDN 和 KDA 也先更新状态再读取，但写入不只是相加：它们先衰减旧状态，再用预测误差修正它。读出时用当前 Query 乘更新后的 H，再乘模型规定的缩放系数，不使用上述归一化分母：
 
@@ -101,7 +101,7 @@ GDN 和 KDA 则从上一份 $H$ 出发，用当前 token 更新一次，再用 Q
 前面的线性注意力例子只做加法：新的外积写进矩阵后，旧贡献不会随时间衰减，写入时也不检查状态是否已经能预测当前 Value。GDN 和 KDA 在状态更新里加入了两个机制：
 
 - **遗忘**：过时内容应当衰减，避免无限累积。
-- **修正**：如果旧状态已经能预测当前信息，就不必重复写入；预测错误时，需要写入修正量。
+- **修正**：如果**衰减后**的状态已经能预测当前 Value，Delta 修正项可以很小，恰好预测正确时为零；这并不跳过旧状态的遗忘。
 
 GDN 与 KDA 将门控遗忘和 Delta 更新结合起来，主要差别在于遗忘的粒度。
 
@@ -776,7 +776,7 @@ $$
 </figure>
 </div>
 
-在 64×64 的例子里，可以先用 Vector 求两个 32×32 对角块的逆，再让 Cube 做左下块合并所需的矩阵乘。 左下块的公式涉及三个矩阵，通常需要两次二元 GEMM 或对应的融合实现。
+在 64×64 的例子里，可以先用 Vector 求两个 32×32 对角块的逆，再让 Cube 做左下块合并所需的矩阵乘。这是硬件映射示例，不对应某个已验证内核的实际分块。左下块的公式涉及三个矩阵，通常需要两次二元 GEMM 或对应的融合实现。
 
 将适合矩阵化的部分交给 Cube，并为关键运算选择合适累加精度，是可探索的优化方向。直接减小 Chunk Size 可能省去部分合并工作，但 Chunk 数量、状态传播和调度成本又会上升，应比较完整路径。
 
@@ -817,9 +817,9 @@ $$
 
 ### 两种循环层与全局层的组合
 
-Kimi K3 交错布置 KDA 和 Gated MLA。Block AttnRes 在层块之间传递表示。 [Kimi K3 技术报告图 2，经 Latent Light 引用](https://latentlit.com/architectures/models/kimi-k3/#a-map-of-the-computation)
+Kimi K3 交错布置 KDA 和 Gated MLA。Block AttnRes 在层块之间传递表示。 [Kimi K3 技术报告图 2](https://arxiv.org/html/2607.24653v2#S2.F2)
 
-Qwen3.8-Flash-Next 的每组主干含三层 GDN 和一层 QSA。四条 Gated Residual 分支用于跨层传递信息。 [Qwen 团队发布的架构图](https://github.com/QwenLM/Qwen3.8-Flash-Next)
+Qwen3.8-Flash-Next 的每组主干含三层 GDN 和一层 QSA。四条 Gated Residual 分支用于跨层传递信息。 [Qwen 官方架构说明](https://www.alibabacloud.com/blog/qwen-3-8-flash-next-a-new-architecture-towards-ultimate-cost-efficiency_603501)
 
 各模型怎样选择交错比例、索引粒度与跨层残差流，见[《混合注意力架构》](./hybrid-attention-architecture.md)。
 

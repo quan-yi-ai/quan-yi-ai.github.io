@@ -36,7 +36,7 @@ Decoder 的局部滑窗（SWA）有另外一条依赖。每层局部 KV 仍来�
 
 ## 2. CSA2 可以复用 KV，也可以单独复用索引
 
-全局注意力包含两个问题。其一是“有哪些 KV 可读”，其二是“这个 Query 读其中哪些位置”。压缩器把若干位置映射到较少的主 KV 条目，索引器再对候选条目打分。每层注意力读取挑出的主 KV，以及该层自己的局部 SWA KV。
+全局注意力包含两个问题。其一是“有哪些 KV 可读”，其二是“这个 Query 读其中哪些位置”。压缩器把若干位置映射到较少的主 KV 条目，索引器再对候选条目打分。每层注意力读取挑出的主 KV，以及该层自己的局部 SWA KV。与 V4 的 CSA 相比，CSA2 取消了相邻压缩条目的输入重叠；索引器的 K 也直接从主 KV 投影，不再走独立的压缩路径。
 
 <table align="center">
 <thead>
@@ -65,16 +65,18 @@ Decoder 的局部滑窗（SWA）有另外一条依赖。每层局部 KV 仍来�
 </tbody>
 </table>
 
-这张表能解释两类节省：多层共用主 KV 时少存缓存，共用 Top-K 索引时少跑索引器。Reindex 保留第一项节省，也允许不同层对同一组 KV 选择不同位置。三种模式的注意力 Query 和本地 SWA KV 仍由各层计算。
+多层共用主 KV 和索引器 K，省的是缓存；沿用 Top-K 索引，省的是再次打分。Reindex 只省第一项，因此不同层仍能从同一组 KV 选出不同位置。这三种模式的注意力 Query 和本地 SWA KV 仍由各层计算。
+
+[实际层配置](https://arxiv.org/html/2609.19969v1#S4.SS2.SSS1)里，Encoder 的前 2 层只用 SWA，其余 18 层以 6 层为一组，每组由一个 Full 层生成按序列 2:1 压缩的 KV。Decoder 的 20 层没有沿序列压缩这条全局路径（压缩率 m=1），由首层的 Full 生成全局 KV，再跨层复用；其中四层重新打分，其余复用已有选择。这一侧节省缓存主要靠跨层共享和低精度存储，不能理解为每层都把多个 token 压成一个。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 820px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：DeepSeek CSA2 三种模式：Full、Reindex、Reuse"><img width="1832" height="620" src="../public/images/figures/paper-originals/dsk-fig4.png" alt="DeepSeek CSA2 三种模式：Full、Reindex、Reuse" loading="lazy" /></button></div>
-  <figcaption><div align="center">图 2：绿色是本层生成的项，黄色是复用的主 KV 和索引器 K，红色是复用的 Top-K 索引。 图源：<a href="https://arxiv.org/html/2609.19969v1#S2.F4">DeepSeek-V4.1-Flash 技术报告图 4</a>。</div></figcaption>
+  <figcaption><div align="center">图 2：从图下方的三项输入看差别：Reindex 复用主 KV 和索引器 K，自己算 Top-K；Reuse 连 Top-K 一起沿用。 <a style="display:inline" href="https://arxiv.org/html/2609.19969v1#S2.F4">DeepSeek-V4.1-Flash</a>。</div></figcaption>
 </figure>
 </div>
 
-Decoder 另有一层候选裁剪。第一个 Full 层对可见条目打分，还用块内最大分数挑出候选块。报告的配置是最多 2,048 个块、每块 8 个位置，即候选池最多 16,384 个位置。后续 Reindex 层只在这个候选池里重新打分，再选出供注意力读取的最多 512 个主 KV 条目。<strong>16,384 是候选数上限，不是 Attention 最终读取的条目数。</strong>在候选池大小固定时，后续索引层每个 Query 的打分量有上界，首个 Full 层仍会遍历全体可见候选。[技术报告，第 2.3 节及图 4、图 5](https://arxiv.org/html/2609.19969v1#S2.SS3)
+Decoder 另有一层候选裁剪。第一个 Full 层对可见条目打分，还用块内最大分数挑出候选块。这份候选池按 Query 生成，最多纳入 2,048 个块，每块 8 个位置，上限为 16,384 个位置。后续 Reindex 层只在这个候选池里重新打分，再选出供注意力读取的最多 512 个主 KV 条目。<strong>16,384 是候选数上限，不是 Attention 最终读取的条目数。</strong>在候选池大小固定时，后续索引层每个 Query 的打分量有上界，首个 Full 层仍会遍历全体可见候选。[技术报告，第 2.3 节及图 4、图 5](https://arxiv.org/html/2609.19969v1#S2.SS3)
 
 ## 3. SWA Bounded Replay 用短窗口换长期存储
 
@@ -105,18 +107,18 @@ Bounded Replay 把回放限制在最近一个窗口，并把窗口之前的 SWA 
 <tbody>
 <tr>
 <td>全局 KV 在 HBM 中的体积</td>
-<td>每 token 890 字节，约为 V4-Flash 的四分之一</td>
+<td>主 KV 加索引器 K 合计每 token 890 字节，约为 V4-Flash 的四分之一</td>
 <td>跨层复用和 FP4 降低活跃全局缓存的显存开销</td>
 </tr>
 <tr>
 <td>持久化前缀缓存的体积</td>
 <td>约为 V4-Flash 的八分之一</td>
-<td>在压低全局 KV 开销的同时，局部 SWA KV 也移出了持久化缓存</td>
+<td>旧版持久化缓存中 SWA 约占一半。剩下的全局 KV 进一步压到原体积约四分之一，两项合起来约八分之一</td>
 </tr>
 <tr>
 <td>单 token Decode FLOPs</td>
 <td>报告中从 4K 扩到 1M，上升约 25%</td>
-<td>这是报告按精度加权的算量估计。延迟还要考虑缓存读写和并行通信</td>
+<td>按 BF16、FP8、FP4 分别赋权 1、0.5、0.25，算的是等效工作量，不是时延</td>
 </tr>
 </tbody>
 </table>
@@ -127,6 +129,6 @@ Bounded Replay 把回放限制在最近一个窗口，并把窗口之前的 SWA 
 
 CED 改了张量的生产者，CSA2 让跨层缓存与索引变成可复用对象，SWA Replay 又让缓存命中路径和缺失路径不同。落到推理框架，需要把共享全局 KV、索引池和每层局部 KV 的生命周期分别记录。落到算子，需要检查每种 CSA2 模式究竟读哪些张量，再判断 Q 投影、Attention 或输出投影之间有哪些中间结果可以融合。
 
-DeepGEMM 的公开更新提供了 `v41f_qkv_lora` 和 `v41f_wv_o_proj` 等实验解码算子，可以用来核对模型与算子交接的张量。评估性能时，将缓存压缩、算子融合和回放分开测：分别看常驻空间、中间读写和额外计算，不能把三者的收益混算成一个数字。[DeepGEMM PR #525](https://github.com/deepseek-ai/DeepGEMM/pull/525)
+DeepGEMM 的公开更新提供了 `v41f_qkv_lora` 和 `v41f_wv_o_proj` 等实验解码算子，可以用来核对模型与算子交接的张量。这里的融合减少的是算子之间读写中间张量的开销；常驻 KV 的体积仍由模型布局决定。[DeepGEMM PR #525](https://github.com/deepseek-ai/DeepGEMM/pull/525)
 
 回到开头的代码 Agent：下一轮主要复用命中前缀的全局 KV；如果局部滑窗状态没保住，可以用短窗口补算，新增的工具结果则仍需处理。这里省掉的是部分缓存空间和重复计算，不是跳过整个前缀及其后的所有工作。

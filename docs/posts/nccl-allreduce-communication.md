@@ -21,7 +21,7 @@ lastUpdated: false
 
 | 层次 | 它回答的问题 | 例子 |
 | --- | --- | --- |
-| 集合操作 | 输入和输出怎样分布？ | AllReduce 让每个 rank 都拿到全量归约结果；All-to-All 让每个 rank 交换自己的分片。 |
+| 集合操作 | 输入和输出怎样分布？ | AllReduce 让每个 rank 都拿到全量归约结果；All-to-All 让每个 rank 给不同目的 rank 发不同分片，并收齐各个来源给自己的分片。 |
 | 算法 | 经过哪些 rank，在哪里汇总？ | Ring、Tree、NVLS、NVLSTree、CollNetDirect／CollNetChain、PAT。 |
 | 协议 | NCCL 内部怎样组织传输和同步？ | Simple、LL、LL128。并不是每种算法和链路都支持任意组合。 |
 | 拓扑与传输 | 数据实际走什么？ | 节点内 NVLink 或支持的 PCIe P2P；节点间可能走 IB/RoCE，也取决于具体插件和网络。 |
@@ -60,7 +60,7 @@ lastUpdated: false
 
 ### 用 α–β 模型把通信量换成时间 {#collective-cost-model}
 
-令 $p$ 为组内 rank 数，$n$ 为每个 rank 的输入字节数，$\alpha$ 是一轮通信近似的固定启动成本，$\beta$ 是每字节传输时间（约为相关链路有效带宽的倒数）。若关键路径有 $s$ 轮、瓶颈端点要传 $v$ 字节，可写成：
+令 $p$ 为组内 rank 数，$n$ 为每个 rank 的输入字节数，$\alpha$ 是一轮通信近似的固定启动成本，$\beta$ 是每字节传输时间（约为瓶颈处有效带宽的倒数）。若关键路径有 $s$ 轮、瓶颈链路上不能重叠的传输折算为 $v$ 字节，可写成：
 
 $$
 T \approx s\alpha + v\beta .
@@ -68,7 +68,7 @@ $$
 
 用**同一组四卡梯度**比较两种路径。每个 rank 都有 A、B、C、D 四块梯度，共 $n$ 字节；目标是每个 rank 都拿到四块的全局归约结果。如果训练要平均，可以在求和后除以 rank 数，这不改变数据分布。
 
-- **集中归约再广播：** 三张卡把各自的四块送给 rank 0；rank 0 加上自己的梯度，再向三张卡各发一份完整结果。root 接收 $3n$ 字节，再发送 $3n$ 字节。如果聚合、广播各只算一轮启动，且 root 的带宽是共同瓶颈，简化为 $2\alpha+6n\beta$；如果逐个串行启动，则是 $6\alpha+6n\beta$。没有指定启动与并行假设，就不能只给一个公式。
+- **集中归约再广播：** 三张卡把各自的四块送给 rank 0；rank 0 加上自己的梯度，再向三张卡各发一份完整结果。root 接收 $3n$ 字节，再发送 $3n$ 字节。如果聚合、广播各只算一轮启动、两阶段前后串行且 root 的带宽是共同瓶颈，简化为 $2\alpha+6n\beta$；如果逐个串行启动，则是 $6\alpha+6n\beta$。没有指定启动与并行假设，就不能只给一个公式。
 - **Ring：** ReduceScatter 后，可以把四张卡持有的结果记作 A 的全局和、B 的全局和、C 的全局和、D 的全局和。每张卡在第一阶段向环的后继发送三次四分之一张量；第二阶段再传三次，传播已归约的块。也就是每张卡发 $6n/4=1.5n$ 字节，没有一张卡要收发所有人的完整张量。
 
 一般 $p$ 卡的理想等分 Ring：
@@ -78,20 +78,20 @@ T_{\mathrm{ring}} \approx 2(p-1)\alpha
   + 2\frac{p-1}{p}\,n\beta .
 $$
 
-第一项是两阶段加起来的启动成本；第二项是单 rank 发送的数据量乘以每字节传输时间。每个 rank 接收同样多，这里假定发送和接收可以重叠，不在带宽项里再乘一次 2。用 nccl-tests 对照时，先区分 algbw（算法数据量除以时间）和 busbw（乘集合操作换算系数），也别把计算结果直接当成实测物理链路带宽。
+第一项是两阶段加起来的启动成本；第二项是单 rank 发送的数据量乘以每字节传输时间。每个 rank 接收同样多，这里假定发送和接收可以重叠，不在带宽项里再乘一次 2。用 [nccl-tests](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md) 对照时，先区分 algbw（算法数据量除以时间）和 busbw（乘集合操作换算系数）。四卡 AllReduce 的换算系数是 1.5；这是归一化口径，不是逐条物理链路的实测带宽。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 690px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：NCCL 官方双二叉树图，两个树交换内部节点和叶子的角色"><img width="800" height="443" src="../public/images/figures/nvidia-nccl-double-tree.png" alt="NCCL 官方双二叉树图，两个树交换内部节点和叶子的角色" loading="lazy" /></button></div>
-  <figcaption><div align="center"><a href="https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/">NVIDIA NCCL 2.4 原图</a>。同样的 rank 编号出现在两棵树；比较同一编号在两图里有没有孩子。</div></figcaption>
+  <figcaption><div align="center">同一 rank 在两棵树里至多有一次担任中继。<a href="https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/">NVIDIA NCCL 2.4 原图</a></div></figcaption>
 </figure>
 </div>
 
-双二叉树把消息分两份，两个互补逻辑树并行。图里在一棵树有孩子的 rank，在另一棵树可以只作为叶子；中继职责不集中在同一批 rank。每半份数据从叶到根，再由根回到叶，理想通信深度约为两倍树高。这里的“树形”描述逻辑顺序，不是让所有卡把张量完整地发给同一个 root；真实带宽项还受分块流水、两棵树共享的链路和拓扑限制，不能把树当成固定的 AVL 实现，也不能承诺固定倍数。
+双二叉树把消息分两份，两个互补逻辑树并行。图里在一棵树有孩子的 rank，在另一棵树是叶子；中继职责不集中在同一批 rank。每半份数据从叶到根，再由根回到叶，理想通信深度约为两倍树高。这里的“树形”描述逻辑顺序，不是让所有卡把张量完整地发给同一个 root；真实带宽项还受分块流水、两棵树共享的链路和拓扑限制，不能把树当成固定的 AVL 实现，也不能承诺固定倍数。
 
 Ring 和 Tree 比的是各 rank 如何协作；如果支持在互连上做部分归约，就不必让所有工作都由 rank 自己完成。跨节点时，**CollNet** 可通过支持集合语义的网络插件，在节点内先归约，再利用支持的网络继续归约和分发。**NVLS / NVLSTree** 都能利用 NVLink SHARP。NVLSTree 把 NVLink 域内的归约与节点间 Tree 连接起来；具备相应网络支持时，NVLS 也可以将 NVLink SHARP 与 IB SHARP 组合。两种 SHARP 的作用范围不同。
 
-也有的优化并不针对完整 AllReduce。比如只做 AllGather 或 ReduceScatter 时，**PAT**（Parallel Aggregated Trees）是面向多 rank、小到中等消息的候选之一。它是否可用取决于 NCCL 版本、拓扑和操作。选好算法，也还没决定这次传输用什么协议。
+也有的优化并不针对完整 AllReduce。比如只做 AllGather 或 ReduceScatter 时，**PAT**（Parallel Aggregated Trees）是面向多 rank、小到中等消息的候选之一。[NCCL 2.23.4 最初的 PAT 实现](https://docs.nvidia.com/deeplearning/nccl/archives/nccl_2262/release-notes/rel_2-23-4.html)覆盖每节点一张 GPU 的 AllGather 和 ReduceScatter；不应据此推断任意版本和拓扑都会选 PAT。选好算法，也还没决定这次传输用什么协议。
 
 ## 3. LL、LL128 与 Simple 的选择
 
@@ -118,7 +118,7 @@ SM/CTA 使用量取决于算法、通道和实现，不能脱离 GPU、消息大
 这里的单边、双边说的是**谁发起操作**，不是数据只能向一个方向走。
 
 - **双边 Send/Recv**：A 发给 B 时，B 也提交匹配的接收，例如 ncclSend 和 ncclRecv。一次 All-to-All 可以把多组发送和接收成组提交。
-- **单边 Put/Get**：A 可以主动写入 B 已注册、提前留好位置的缓冲（Put），或在相应 API 下主动读远端（Get），对端不必为每条消息提交匹配的 Receive。以 NCCL 的 ncclPutSignal 为例，发送方写入远端并发出信号，接收方仍需确认信号或用相应同步，等数据就绪后才能读。双方也都可以同时发起 Put。
+- **单边 Put/Get**：A 可以主动写入 B 已注册、提前留好位置的缓冲（Put），或在相应 API 下主动读远端（Get），对端不必为每条消息提交匹配的 Receive。在 [NCCL 2.29 起提供的单边接口](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/p2p.html#one-sided-communication)中，目标端先用 `ncclCommWindowRegister` 注册窗口；发送方用 `ncclPutSignal` 写入并发信号；接收方用 `ncclWaitSignal` 建立消费依赖。它不用为每条数据提交 Receive，但仍要先让对端确认接收槽位已经可写。双方也都可以同时发起 Put。
 
 这正好接上 MoE 的 dispatch：如果已有每个来源 rank 的目标槽位，发送方可以直接把 token 写到对应位置。接收方还需要知道有效数量、目的专家，以及数据什么时候可用；**单边解决的是怎么到达，不替代路由、布局、缓冲复用和完成同步**。这些上层步骤见 [MoE 的 TP、EP 与 DeepEP](./moe-tp-ep-deepep.md)。
 
@@ -146,8 +146,7 @@ PyTorch 传统 DataParallel 常用单进程多卡；DDP 的 CUDA 常见做法是
 ## 参考资料
 
 - [NCCL 通信域与初始化](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/communicators.html) · [NCCL 初始化数据结构与传输源码](https://github.com/NVIDIA/nccl/blob/master/src/transport.cc) · [CUDA stream 语义](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/streams.html)
-- [NCCL：集合操作](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html) · [NCCL_ALGO 与 NCCL_PROTO](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-algo) · [NVIDIA NCCL 双二叉树说明](https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/)
+- [NCCL：集合操作](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html) · [NCCL_ALGO 与 NCCL_PROTO](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html#nccl-algo)
 - [NCCL Device API：LSA、Multimem 和 GIN](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/deviceapi.html) · [NCCL 用户缓冲与窗口注册](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/bufferreg.html)
-- [NCCL 点对点文档：双边和单边示例](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/p2p.html)
-- [PyTorch torchrun 编号](https://docs.pytorch.org/docs/stable/elastic/run.html) · [PyTorch FSDP2](https://docs.pytorch.org/docs/stable/distributed.fsdp.fully_shard.html) · [nccl-tests 带宽口径](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md) · [机内和跨机数据路径](./gpu-server-interconnect.md)
+- [PyTorch torchrun 编号](https://docs.pytorch.org/docs/stable/elastic/run.html) · [PyTorch FSDP2](https://docs.pytorch.org/docs/stable/distributed.fsdp.fully_shard.html) · [机内和跨机数据路径](./gpu-server-interconnect.md)
 - 图示与写作参考：锦恢的 [通信原语与 NCCL](https://zhuanlan.zhihu.com/p/2070850476703273991)；本文按 PyTorch 和 NCCL 的语义核验并重新绘制。

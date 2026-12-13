@@ -24,7 +24,7 @@ tags: [training, agentic]
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 490px">
   <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：RLinf 论文中的 WorkFlow、WorkerGroup、控制器、调度器和数据面"><img width="980" height="1024" src="../public/images/figures/paper-originals/rlinf-fig4.png" alt="RLinf 论文中的 WorkFlow、WorkerGroup、控制器、调度器和数据面" loading="lazy" /></button></div>
-  <figcaption><div align="center">上半图是逻辑工作流与 WorkerGroup；下半图区分把 Worker 放在哪些设备上（空间调度）和何时执行（时间调度）。 图源：<a href="https://arxiv.org/html/2509.15965v2#S3.F4">RLinf 论文图 4</a>。</div></figcaption>
+  <figcaption><div align="center">上半图是逻辑工作流与 WorkerGroup；下半图区分设备放置和执行时机。<a href="https://arxiv.org/html/2509.15965v2#S3.F4">RLinf 架构原图</a></div></figcaption>
 </figure>
 </div>
 
@@ -82,7 +82,7 @@ Hydra YAML、`rlinf/config.py`
 
 ### Cluster 与 ComponentPlacement
 
-`Cluster` 负责和 Ray 运行时、节点信息以及硬件资源衔接；`ComponentPlacement` 则将逻辑角色映射到实际资源。这个 Search-R1 例子先选的是训推分卡。共用会带来切换成本，分开则要在两组设备之间交接数据与权重。源码配置展开为下面几类：
+`Cluster` 负责和 Ray 运行时、节点信息以及硬件资源衔接；`ComponentPlacement` 则将逻辑角色映射到实际资源。这里用的异步 Search-R1 server 配置要求训推分卡；下列是 RLinf 的放置类型，不代表该入口都支持。共用会带来切换成本，分开则要在两组设备之间交接数据与权重。源码配置展开为下面几类：
 
 - <strong>COLLOCATED</strong>：不同阶段可以复用相同 GPU，在显存管理和执行切换上承担额外约束。
 - <strong>DISAGGREGATED</strong>：训练和 Rollout 可分离部署，便于独立扩展，但需要处理数据传输与参数同步。
@@ -103,11 +103,13 @@ Hydra YAML、`rlinf/config.py`
 
 一条 Search-R1 轨迹生成并不等于一次参数更新。Rollout 的工作单位可以是一条轨迹，Actor 的工作单位却是一批可训练的样本。中间需要把数据交出去，而且没必要让发出数据的 Worker 逐个知道训练进程的地址。
 
-RLinf 的 `Channel` 提供数据写入、读取和路由等机制，通过 Key 路由生产与消费，并可配置异步操作或队列容量。默认 `maxsize=0` 表示不设队列长度上限；需要限制积压时，不能只假定 Channel 自带有界背压。具体 API 与行为参见 [Channel 源码](https://github.com/RLinf/RLinf/blob/main/rlinf/scheduler/channel/channel.py)。
+RLinf 的 `Channel` 提供数据写入、读取和路由等机制，通过 Key 路由生产与消费，并可配置异步操作或队列容量。默认 `maxsize=0` 表示不设队列长度上限；需要限制积压时，不能只假定 Channel 自带有界背压。具体 API 与行为参见 [Channel 源码](https://github.com/RLinf/RLinf/blob/a2d25716dbe1237535b666e80de29bc31c59516e/rlinf/scheduler/channel/channel.py#L153-L172)。
 
 <strong>重要的是，Channel 解耦了进程通信，但并没有消除数据契约。</strong> Rollout 产生的 trajectory、token masks、logprobs、reward、group mapping 必须与 Actor / 算法实现的输入 Schema 一致，否则即使通信成功也可能得到错误的 Loss。
 
-在[文档所示的异步 Search-R1 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#how-it-fits-together)里，Buffer Worker 通过 `dataloader_channel` 向 Agent Loop 派发 prompt，组完成后再经 `agent_output_channel` 收回结果。假设 A、B、C 是三道题各自的轨迹组，一次更新需要两组。若最早完成的 A、B 都通过了样本准入，Actor 就能先用这两组更新，无需等 C 组尚未结束的轨迹。启用 Session Server 时，Buffer Worker 收到的是组元数据；训练侧 Actor 另外拉取实际轨迹。
+在[文档所示的异步 Search-R1 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#how-it-fits-together)里，Buffer Worker 通过 `dataloader_channel` 向 Agent Loop 派发 prompt，组完成后再经 `agent_output_channel` 收回结果。假设 A、B、C 是三道题各自的轨迹组，一次更新需要两组。Buffer 会从已经完成并通过检查的组里按组号取最早的两组。只要 A、B 都达标，就能释放给 Actor；仍在生成的 C 不会阻塞它们。启用 Session Server 时，Buffer Worker 收到的是组元数据；训练侧 Actor 另外拉取实际轨迹。
+
+[这一版的准入代码](https://github.com/RLinf/RLinf/blob/a2d25716dbe1237535b666e80de29bc31c59516e/rlinf/workers/rollout_buffer/rollout_buffer_worker.py#L206-L222)分别检查在途组数和「在途＋已完成待取」的总数。即使完成队列看起来很空，在途请求也可能用完额度。启用版本滞后上限时，组在放给 Actor 前还可能被丢弃，腾出的额度可用于发新请求。
 
 ## 四、同一套分布式底座如何支撑三类任务？
 
@@ -142,7 +144,7 @@ AgentLoop 需要保留 Tool Observation、动作、Token Mask、轨迹边界及 
 </figure>
 </div>
 
-新权重传过去，那条在途请求怎么接着生成？在[异步分卡的 SGLang server 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#weight-sync-during-generation)中，默认的 `retract` 把在途请求退回队列：保留已生成 token，清掉旧权重下的 KV；更新完成后，用新权重重新 prefill 保留下来的前缀。旧 token 仍是旧策略采出来的，重算 KV 不会改写当时的行为 logprob。
+新权重传过去，那条在途请求怎么接着生成？在[异步分卡的 SGLang server 路径](https://rlinf.readthedocs.io/en/latest/rst_source/guides/async_agentic.html#weight-sync-during-generation)中，默认的 `retract` 把在途请求退回队列：保留已生成 token，使旧权重下的 KV 不再用于恢复；更新完成后，用新权重重新 prefill 保留下来的前缀。旧 token 仍是旧策略采出来的，重算 KV 不会改写当时的行为 logprob。
 
 该路径也可以用别的暂停方式：`in_place` 保留旧 KV 并用新权重接着生成；`drain` 等在途请求结束再更新。前者省了重算，但新权重会读到旧权重算出的 KV；后者把切换推迟到在途请求结束。这里说的是这条 SGLang 路径，不代表其他后端或共卡配置也这样做。
 
