@@ -94,6 +94,12 @@ P0 里，模型写的查询和最终回答是策略采样的 token。工具返�
 </tbody>
 </table>
 
+假设 P0 的搜索词里有 `database`。用一个简化的分词例子：模型依次采出了 `[data][base]`，但把字符串 `database` 重新分词，可能只得到 `[database]`。工具看到的是同一个词，Trainer 看到的却是另一个动作：原来的两条采样 logprob 没法和新序列对齐。即使 token 数恰好没变，只要前缀被聊天模板改写，算出的也是另一个上下文里的概率。
+
+**TITO（Token-In, Token-Out）** 要求以 Rollout 实际收到的输入 token ID 和实际采样的输出 token ID 为准。Harness 可以把输出解码成文本来调用工具，但训练不能靠文本反推已经采过的 token。新增的工具结果照常编码，作为下一轮的上下文，不计入策略损失。如果 Harness 压缩或改写了历史，就记录改写后那次调用实际看到的前缀，别把前后两轮硬拼成一条从未被模型看到的序列。
+
+TITO 对齐的是**同一个前缀下的同一个动作**，这样 Trainer 的当前策略 logprob 才能和采样时的行为 logprob 构成有意义的概率比。两者不要求数值相等：策略更新本来就可能改变概率；即使固定权重，精度、算子或 MoE 路由造成的差异也要另行验证。[TITO 技术说明](https://huggingface.co/blog/huggingface/tito)
+
 ## 三、长尾轨迹为何会制造 Rollout Bubble？
 
 P1 已经收齐，P0 还差一次搜索回包。如果这个训练步必须等两组都齐，Trainer 的 GPU 只能等。推理 GPU 却不一定闲着：它还可以解码别的请求，只有其他请求也等工具、没有 token 可推进时，这份等待才会传到推理 GPU。
