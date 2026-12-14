@@ -12,6 +12,7 @@
   "gpu-memory-full-stack": "2026-12-03T22:43:44+08:00",
   "gpu-memory-vmm-tms-offload": "2026-12-03T22:43:44+08:00",
   "gpu-server-interconnect": "2026-12-05T10:20:12+08:00",
+  "huawei-ascend-npu-architecture": "2026-12-14T19:38:12+08:00",
   "hybrid-attention-architecture": "2026-12-03T22:43:44+08:00",
   "linear-attention-gdn-kda": "2026-12-03T22:43:44+08:00",
   "llm-performance-metrics": "2026-12-04T00:16:27+08:00",

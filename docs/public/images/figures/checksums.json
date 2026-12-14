@@ -314,6 +314,48 @@
       "bytes": 36056,
       "width": 1848,
       "height": 608
+    },
+    {
+      "path": "/images/figures/huawei-ascend-npu-architecture/ascend-910-package.png",
+      "sha256": "34427122c7cf3975f339f29302e3d281862317d63abca537f8ca55821b26a275",
+      "bytes": 553691,
+      "width": 488,
+      "height": 525
+    },
+    {
+      "path": "/images/figures/huawei-ascend-npu-architecture/ascend-910-soc.png",
+      "sha256": "01b9db52afbb2635e6b48d3b3a806c5c33d65dc0a752ec71c84f16311ed83d42",
+      "bytes": 374636,
+      "width": 1246,
+      "height": 635
+    },
+    {
+      "path": "/images/figures/huawei-ascend-npu-architecture/ascend-910c-dual-die.png",
+      "sha256": "0c1da970480d117033f39420e2b071238279fa0760f1a2948ac90c57765f6c38",
+      "bytes": 129373,
+      "width": 2120,
+      "height": 1240
+    },
+    {
+      "path": "/images/figures/huawei-ascend-npu-architecture/ascend-950-package.png",
+      "sha256": "e79323df20afa5b458865af476668c724bda162662dc13fb7154cf017871ea8e",
+      "bytes": 620254,
+      "width": 2395,
+      "height": 1135
+    },
+    {
+      "path": "/images/figures/huawei-ascend-npu-architecture/cann-220x-ai-core.png",
+      "sha256": "e0e53384699bf79e93a0f8d5aa49b027dcbcbb912e8c56d2feb12855fda4f92e",
+      "bytes": 39308,
+      "width": 668,
+      "height": 653
+    },
+    {
+      "path": "/images/figures/huawei-ascend-npu-architecture/cann-351x-ai-core.png",
+      "sha256": "9c5872cc636610751b2a251c036e021fc9d5148f524f8e8d25a9235c6223b80a",
+      "bytes": 117228,
+      "width": 842,
+      "height": 771
     }
   ]
 }

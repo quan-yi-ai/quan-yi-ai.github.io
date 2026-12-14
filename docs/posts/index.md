@@ -47,6 +47,7 @@
 ## GPU 显存、并行与数值验证
 
 - <strong>[NVIDIA GPU 架构详解](./nvidia-gpu-architecture.md)</strong> — GPU 芯片、L2、SM 与 Warp 调度，以及 Tensor Core 指令和累加存储的演进。
+- <strong>[华为昇腾 NPU 架构详解](./huawei-ascend-npu-architecture.md)</strong> — 昇腾 910 系列封装、950 的 Cube 与 Vector 数据通路，以及 960 路线图与 NVIDIA 规格对照。
 - <strong>[GPU 服务器与集群互连](./gpu-server-interconnect.md)</strong> — NUMA、PCIe、NVLink、RDMA、网络拓扑与 TP8 通信算例。
 - <strong>[DRAM 的组织与访存机制](./dram-hbm-roofline.md)</strong> — 从 Channel、Rank 到 Bank，解释行冲突、Bank 交织与 HBM 的通道并行。
 
