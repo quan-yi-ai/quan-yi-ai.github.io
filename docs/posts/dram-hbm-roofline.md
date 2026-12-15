@@ -80,6 +80,11 @@ NVIDIA 的 **Shared Memory Swizzle** 解决的是另一处冲突。Shared Memory
 
 在支持 TMA 的 NVIDIA GPU 上，搬运引擎可以在 Global Memory → Shared Memory 时按所选模式重排数据，反向搬运时还原布局。也可以由软件按约定计算 Shared Memory 地址。这个思路不依赖 TMA，但能否消除冲突，要看实际 Bank 映射、访问宽度以及线程如何分工。Warp Shuffle（如 `__shfl_sync`）则是在 Warp 内交换线程的寄存器值；它能绕过某些原本需要 Shared Memory 的通信，却不会改变任何 Bank 的地址映射。[CUDA Shared Memory Swizzling](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/async-copies.html#shared-memory-bank-swizzling)
 
+
+其他加速器还会把 **Shuffle Unit** 做成计算阵列前的硬件模块。它做的是通路之间的重排：例如四个 SRAM Bank 各读出一个操作数，顺序是 A₀、A₁、A₂、A₃，但阵列这一拍的四个输入口需要 A₂、A₀、A₃、A₁，重排网络就把已经能并行读出的数据送到对应输入口。不一定要先在 SRAM 里写一份重排后的副本。[Gemmini 的阵列前转置单元](https://github.com/ucb-bar/gemmini#architecture)是一个同类例子，官方称它为 Transposer，不是 Shuffle Unit。
+
+**只重排读出来的数据，不能让一个单读口 Bank 同一拍吐出两个不同的字。** 要避免冲突，可以预先重排布局，让这一拍的请求落到不同 Bank；如果请求仍然撞到同一 Bank，硬件也可以先仲裁、再分拍发出。[HiSparse 的 Shuffle Unit](https://www.csl.cornell.edu/~zhiruz/pdfs/spmv-fpga2022.pdf)就是后一类例子：它在稀疏矩阵向量乘的计算数据通路里动态处理 Bank 冲突，不把有冲突的访问当作可以同时完成。这里的 Shuffle Unit 是硬件，不是 NVIDIA 的 Warp Shuffle 指令；Swizzle 则描述数据布局如何重排。
+
 ## 三、HBM 的 Channel 并行
 
 **HBM（High Bandwidth Memory）** 仍然是 DRAM。它把多个 DRAM Die 堆叠起来，用宽接口和多个 Channel 提高总带宽，而不是让每个 Bank 的开行延迟消失。一次 GPU 读取若在缓存命中，就不用走到 HBM；到达 HBM 控制器的请求才能用上这些 Channel 和 Bank。
