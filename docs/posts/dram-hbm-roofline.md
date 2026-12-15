@@ -69,6 +69,17 @@ DRAM 全称 **Dynamic Random Access Memory**。「动态」指存储单元的电
 
 这是 **Bank Interleaving（Bank 交织）** 带来收益的一种情形。真实硬件怎么从地址选 Bank，取决于控制器，不能把示意图当地址映射表。如果访问本来就连续命中同一打开行，也没必要为了分散而破坏行局部性。
 
+
+### DRAM 地址交织与 GPU 片上 Swizzle
+
+上一例把 A、B 分到了两个 DRAM Bank。实际能不能这样分，要看**控制器如何从物理地址算出 Bank 编号**。一种做法是将地址的不同位段做异或（XOR），让原本会集中到同一个 Bank 的固定步长访问分散开。这是 DRAM 地址映射，不是由 CUDA Kernel 把 HBM 中已存好的数据挪一遍。具体映射随平台而变，也不保证所有访问都更好；如果请求本来就在反复命中一行，打散后不一定划算。
+
+NVIDIA 的 **Shared Memory Swizzle** 解决的是另一处冲突。比如一个 Warp 按列读取片上的 tile：32 个线程各读一个不同的 32 位字，行距恰好是 32 个字。因为连续的 32 位字依次落到 32 个 Bank，同一列不同的行就会反复落到同一个 Bank，不能在同一次事务里并行读出。Swizzle 不改逻辑上的行列，只改元素在 Shared Memory 里的地址，让这些线程读到不同的 Bank。同一事务中多个线程读取同一个字可以广播，不是这里说的多个不同地址争用同一个 Bank。
+
+用 4 个 Bank 的简化模型看地址怎么变：设每行 4 个字，原来第 0 列在四行里的字地址是 0、4、8、12，取模 4 都是 Bank 0。如果每行把物理列号设成「逻辑列号 XOR 行号」，第 0 列的新地址就是 0、5、10、15，分别落到 Bank 0、1、2、3；同一行里的四个位置也没有重复。写入和读出都必须按这套映射。这是用来说明原理的例子，不是 NVIDIA TMA 的实际地址公式。
+
+在支持 TMA 的 NVIDIA GPU 上，搬运引擎可以在 Global Memory → Shared Memory 时按所选模式重排数据，反向搬运时还原布局。也可以由软件按约定计算 Shared Memory 地址。这个思路不依赖 TMA，但能否消除冲突，要看实际 Bank 映射、访问宽度以及线程如何分工。Warp Shuffle（如 `__shfl_sync`）则是在 Warp 内交换线程的寄存器值；它能绕过某些原本需要 Shared Memory 的通信，却不会改变任何 Bank 的地址映射。[CUDA Shared Memory Swizzling](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/async-copies.html#shared-memory-bank-swizzling)
+
 ## 三、HBM 的 Channel 并行
 
 **HBM（High Bandwidth Memory）** 仍然是 DRAM。它把多个 DRAM Die 堆叠起来，用宽接口和多个 Channel 提高总带宽，而不是让每个 Bank 的开行延迟消失。一次 GPU 读取若在缓存命中，就不用走到 HBM；到达 HBM 控制器的请求才能用上这些 Channel 和 Bank。
