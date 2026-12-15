@@ -1,6 +1,6 @@
 ---
 title: Transformer 的多维并行与跨卡通信
-description: 从单卡 Transformer 的张量形状出发，推导 TP、DP、PP、SP、CP、EP 的切分与通信，以 8 GPU 示例串联 Ring/Tree Attention 和 NCCL 通信成本。
+description: 从单卡 Transformer 的张量形状出发，推导 TP、DP、PP、SP、CP、EP 的切分与通信，以 8 卡示例串联 Ring/Tree Attention 和 NCCL 通信成本。
 sidebar: false
 aside: right
 outline: [2, 2]
@@ -17,14 +17,14 @@ tags: [hardware-communication, training]
 
 拿 8 张 GPU 训练一个 24 层 Transformer。先把卡分成两个四卡队伍，每队接不同样本（DP=2）。跟着其中一个 microbatch 看：它先跑前 12 层，再跑后 12 层（PP=2）；每段各用两张卡，两张卡一起算同一层（TP=2）。**同一个 microbatch，为什么有时候要给另一张卡整份激活，有时候只要把两份部分和相加？** 前者是换一段模型继续算，后者是共同算完同一个输出。这就是本文要区分的两种跨卡依赖。
 
-先跟一个 microbatch 跑完这组八卡的训练，再拆开看 TP 为什么要把部分和加起来，以及上下文太长时，Attention 又为什么需要交换 K/V 或归约 Softmax 状态。
+先看一个 microbatch 在这套配置下如何完成前向和反向传播，再拆开看 TP 为什么要把部分和加起来，以及上下文太长时，Attention 又为什么需要交换 K/V 或归约 Softmax 状态。
 
-## 八 GPU 示例的前向与反向流程 {#八-八-gpu-示例的前向与反向流程}
+## 8 卡并行示例：前向与反向传播 {#八-八-gpu-示例的前向与反向流程}
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--cover" style="--asb-figure-width: 820px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 GPU DP × TP × PP 示例中的进程组与流水阶段"><img width="820" height="395" src="../public/diagrams/parallel-8gpu-layout.svg" alt="8 GPU DP × TP × PP 示例中的进程组与流水阶段" loading="lazy" /></button></div>
-  <figcaption><div align="center">8 GPU 逻辑并行拓扑：两个 DP 副本，每个副本划分两个 PP Stage，每个 Stage 包含一个两卡 TP 组</div></figcaption>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 卡并行示例中的进程组与流水阶段"><img width="820" height="395" src="../public/diagrams/parallel-8gpu-layout.svg" alt="8 卡并行示例中的进程组与流水阶段" loading="lazy" /></button></div>
+  <figcaption><div align="center">8 卡并行拓扑：两个 DP 副本，每个副本划分两个 PP Stage，每个 Stage 包含一个两卡 TP 组</div></figcaption>
 </figure>
 </div>
 
@@ -40,9 +40,9 @@ tags: [hardware-communication, training]
 
 本示例是<strong>稠密模型</strong>且 CP=EP=1。因此不会发生跨 GPU 的专家 Dispatch，也不需要 Ring/Tree Attention 的 CP 数据流。如果再加独立的 CP=2，且 DP、PP、TP 都不变，就需要 16 张卡；如果仍只有 8 张卡，则要降低其他维度或重新安排进程组。两种做法都需要重新计算每个 rank 的 Q/K/V 形状和跨卡通信量。
 
-### 八 GPU 组合并行示例
+### 8 卡并行配置 {#八-gpu-组合并行示例}
 
-刚才这组八卡的配置如下。后面的投影、传输量和进程组都沿用这组参数：
+这 8 张卡按 DP=2、PP=2、TP=2 划分。后文计算投影矩阵形状、估算通信量和划分进程组时，都沿用下表中的参数。
 
 <table align="center">
 <thead>
@@ -100,7 +100,7 @@ tags: [hardware-communication, training]
 </figure>
 </div>
 
-开始选分工前，先找是什么放不下或跑不动。在八卡例子里，PP 分的是层，TP 分的是层内矩阵，DP 则用额外的模型副本提高吞吐。如果压力来自长序列或路由专家，继续加 DP 副本未必能解决。下表把几种切法放回各自的瓶颈：
+开始选分工前，先找是什么放不下或跑不动。在 8 卡例子里，PP 分的是层，TP 分的是层内矩阵，DP 则用额外的模型副本提高吞吐。如果压力来自长序列或路由专家，继续加 DP 副本未必能解决。下表把几种切法放回各自的瓶颈：
 
 <table align="center">
 <thead>
@@ -161,11 +161,11 @@ tags: [hardware-communication, training]
 - **数据并行（DP）分样本。** 普通 DP 在两张卡上各放一份完整权重。GPU 0 用完整模型处理 A，GPU 1 用完整模型处理 B。反向传播时同步两张卡算出的梯度，使模型副本按同一份梯度更新。这样会多占用总显存来存模型副本，换来同时处理更多样本，提高的是吞吐量，不是单条样本的计算速度。普通 DP 仍要求一份模型能放进单卡。
 - **张量并行（TP）分同一层的计算。** 两张卡共同处理 A 和 B，不是各拿走一半样本。比如把线性层的权重按输出特征切成两份，每张卡都用 A 和 B 的输入计算自己负责的输出特征。换一种切法，卡上得到的也可能是同一输出的部分和，需要相加；是否立刻拼接或归约，取决于切法和后续计算。TP 可以降低单卡持有的权重和计算量，代价是层内需要跨卡通信。
 
-开头的八卡示例把两者组合起来：两个 DP 副本处理不同样本，而一个副本内部的 TP 卡共同计算同一层。这里的“副本”指整个模型副本，不是指一张卡。
+开头的 8 卡示例把两者组合起来：两个 DP 副本处理不同样本，而一个副本内部的 TP 卡共同计算同一层。这里的“副本”指整个模型副本，不是指一张卡。
 
 ### 六种并行下，每张卡存什么？
 
-两卡例子已经分清了按样本和按特征切分。把同样的判断扩到八卡：先确认一份模型由哪些卡合算，再看权重、激活和缓存有没有随这条轴一起切。下表只看所列策略本身带来的变化，SP 一行以 Megatron 的 TP+SP 为准。KV Cache 指推理时保存的缓存，激活、梯度和优化器状态主要看训练。均匀切分时的“约为几分之一”只适用于被切分的部分，不是整卡峰值显存的比例。
+两卡例子已经分清了按样本和按特征切分。把同样的判断扩到 8 卡：先确认一份模型由哪些卡合算，再看权重、激活和缓存有没有随这条轴一起切。下表只看所列策略本身带来的变化，SP 一行以 Megatron 的 TP+SP 为准。KV Cache 指推理时保存的缓存，激活、梯度和优化器状态主要看训练。均匀切分时的“约为几分之一”只适用于被切分的部分，不是整卡峰值显存的比例。
 
 <table align="center">
 <thead><tr><th scope="col">切分策略</th><th scope="col">每张卡持有的状态</th></tr></thead>
@@ -308,13 +308,13 @@ TP 减少了单卡处理的特征宽度，但它没有减少模型层数，也�
 
 ### Data Parallel：复制计算路径，切分样本
 
-DP 的基本形式是让每个副本拥有一套完整的逻辑模型，对不同样本执行前向与反向。对于前面的 8 GPU 示例，DP=2 并不代表每张 GPU 都有完整模型：每个<strong>四卡 DP 副本</strong>内部还做 TP=2 和 PP=2。训练时，在<strong>相同 TP、PP 坐标</strong>的 Rank 之间同步对应参数的梯度。若采用 ZeRO/FSDP 等技术，状态的所有权与通信路径还会改变。
+DP 的基本形式是让每个副本拥有一套完整的逻辑模型，对不同样本执行前向与反向。对于前面的 8 卡示例，DP=2 并不代表每张 GPU 都有完整模型：每个<strong>四卡 DP 副本</strong>内部还做 TP=2 和 PP=2。训练时，在<strong>相同 TP、PP 坐标</strong>的 Rank 之间同步对应参数的梯度。若采用 ZeRO/FSDP 等技术，状态的所有权与通信路径还会改变。
 
 ### Pipeline Parallel：按层分阶段
 
 PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 CP 的例子里，阶段之间点对点传递形状 [b, S, H] 的 microbatch 激活。反向沿相反方向传激活梯度。多个 microbatch 可以同时在不同阶段运行。
 
-在 8 GPU 示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2, 4096, 4096]$。使用 BF16，每次单向传输的激活大小记为 $M_{\mathrm{act}}$：
+在 8 卡示例中，Stage 0 计算第 0–11 层，Stage 1 计算第 12–23 层。若暂时忽略 TP/SP 对阶段边界布局的影响，一个 Microbatch 的边界激活形状为 $[2, 4096, 4096]$。使用 BF16，每次单向传输的激活大小记为 $M_{\mathrm{act}}$：
 
 $$
 \begin{aligned}
@@ -544,7 +544,7 @@ $$
 
 ## 七　多维并行进程组与通信成本
 
-把前文分工写成坐标：$(d,p,t)$ 分别对应 DP、PP、TP。8 GPU 示例的 $D=2,P=2,T=2$；固定其他坐标、只改变 $t$ 得到 TP 组；只改变 $p$ 得到 PP 流水；只改变 $d$ 得到对应参数分片的 DP 同步组。
+把前文分工写成坐标：$(d,p,t)$ 分别对应 DP、PP、TP。8 卡示例的 $D=2,P=2,T=2$；固定其他坐标、只改变 $t$ 得到 TP 组；只改变 $p$ 得到 PP 流水；只改变 $d$ 得到对应参数分片的 DP 同步组。
 
 若再引入独立 CP 维度，可扩展为 $(d,p,t,c)$。但 <strong>SP 通常复用 TP 组</strong>，不能盲目把 SP 度再乘进 GPU 总数；EP 的具体映射还要考虑 Expert DP、Expert TP 等框架选择。
 
