@@ -55,7 +55,7 @@
 - <strong>[MoE 并行：TP、EP、DP+EP 与 DeepEP](./moe-tp-ep-deepep.md)</strong> — 从共享专家和权重放置，到 dispatch、combine 与缓冲布局。
 - <strong>[NCCL 集合通信与算法选择](./nccl-allreduce-communication.md)</strong> — 分清通信算法、协议、互连和单边操作。
 - <strong>[Online Softmax 与分组量化的分块累积原理](./online-softmax-group-quantization.md)</strong> — 用分块示意图和手算解释这两种方法怎样减少等待。
-- <strong>[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)</strong> — PyTorch 分配器、TMS、SGLang/vLLM 与 slime/verl 的显存管理调用链。
+- <strong>[GPU 显存管理：从 PyTorch 显存分配到 RL 训推共卡](./gpu-memory-full-stack.md)</strong> — PyTorch 显存分配、TMS、SGLang/vLLM 与 slime/verl 的显存管理调用链。
 - <strong>[RL 训练状态卸载：从 TMS 到 Selective CPU Offload](./gpu-memory-vmm-tms-offload.md)</strong> — Megatron Flat Buffer、优化器状态、CPU View 与恢复正确性。
 - <strong>[Transformer 的多维并行与跨卡通信](./transformer-parallel-attention.md)</strong> — Transformer 多维并行、Attention 与跨 GPU 通信。
 - <strong>[RL-Kernel：MoE Router 的训推数值一致性如何验证？](./rlkernel-moe-router-consistency.md)</strong> — 确定性、Batch 不变性、CPU Oracle 与跨引擎首差分定位。

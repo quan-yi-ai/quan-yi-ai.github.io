@@ -17,7 +17,7 @@ tags: [training]
 
 Actor 刚做完一次优化器更新，下一轮 Rollout 要用同一批 GPU。眼下有三样东西占着显存：更新后的模型参数、Adam 记下的动量和二阶矩，以及刚用过的梯度。参数要交给 Rollout，优化器状态要留给下一次更新；如果梯度已被消费、累积窗口已结束且没有在途读写，就可以丢弃旧梯度，等训练恢复后再分配缓冲区。**同样是腾显存，为什么这三样东西不能一起扔、也不必一起搬？**
 
-下面看 Relax 的 Megatron 实现：Actor 睡着时，新权重仍要能同步给推理；醒来时，训练要能从原来的优化器状态接着走。至于推理侧怎么省出显存，另见[GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡](./gpu-memory-full-stack.md)。
+下面看 Relax 的 Megatron 实现：Actor 睡着时，新权重仍要能同步给推理；醒来时，训练要能从原来的优化器状态接着走。至于推理侧怎么省出显存，另见[GPU 显存管理：从 PyTorch 显存分配到 RL 训推共卡](./gpu-memory-full-stack.md)。
 
 <div id="三、训推共置为什么需要-sleep-wake" aria-hidden="true"></div>
 

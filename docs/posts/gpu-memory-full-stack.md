@@ -1,5 +1,5 @@
 ---
-title: GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡
+title: GPU 显存管理：从 PyTorch 显存分配到 RL 训推共卡
 description: 从 RL 训推共卡的显存交接出发，区分 PyTorch 缓存、CUDA VMM 映射和数据内容。
 sidebar: false
 aside: right
@@ -16,7 +16,7 @@ tags: [inference, training]
 
 <div id="rl-训推共卡的显存复用机制" aria-hidden="true"></div>
 
-# GPU 显存管理：从 PyTorch 分配器到 RL 训推共卡
+# GPU 显存管理：从 PyTorch 显存分配到 RL 训推共卡
 
 后训练的一轮采样（Rollout）结束后，推理权重和 KV Cache 还占着显存。下一步训练进程要用同一批 GPU 更新策略模型（Actor）：**能不能先把这部分显存让出来，训练完又接着用原来的 CUDA Graph？**
 
