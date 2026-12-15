@@ -146,7 +146,11 @@ PyTorch 还会按请求大小区分内存池。默认配置下，大小不超过
 
 ### 2.4 empty_cache() 能归还多少显存？
 
-假设 `x` 使用的 4 MiB 来自一个 20 MiB 的普通显存段，另一个 Tensor `z` 占用了其中的 6 MiB，其余 10 MiB 空闲。只统计这个段，并假设没有其他引用、未完成的 GPU 操作或新的分配请求。
+沿用第 2.1 节的例子，`x` 是一个占用 4 MiB 的二维 Tensor，`y = x.view(-1)` 把它展成一维。**`x` 和 `y` 共享同一份存储**，所以创建 `y` 不会再占用 4 MiB 显存。
+
+现在再创建一个独立的 Tensor `z`，占用 6 MiB。假设这两块存储来自同一个 20 MiB 的普通显存段，那么三个 Tensor 合计占用 4 + 6 = 10 MiB，段内还剩 10 MiB 空闲。
+
+下表只统计这一个段。假设没有其他引用，相关 GPU 操作均已完成，期间也没有新的分配请求。`allocated` 表示 Tensor 正在使用的显存，`reserved` 表示 PyTorch 内存池持有的显存总量。
 
 <table align="center">
 <thead><tr><th>依次执行</th><th>allocated</th><th>reserved</th></tr></thead>
@@ -160,7 +164,18 @@ PyTorch 还会按请求大小区分内存池。默认配置下，大小不超过
 </tbody>
 </table>
 
-第一次清缓存时，段内已有 14 MiB 空闲，但 `z` 仍占着 6 MiB。PyTorch 可以把空闲块分给后续请求，却不能把这段显存的一部分单独交还给 CUDA。执行 `del z` 后，整段显存都已空闲，第二次清缓存才把这 20 MiB 归还给 CUDA。
+执行 `del x` 后，`y` 仍然引用原来的 4 MiB，所以 `allocated` 保持在 10 MiB。等到执行 `del y`，这 4 MiB 才能被复用，`allocated` 随之降到 6 MiB。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 500px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：20 MiB 显存段的释放过程"><img width="500" height="394" src="../public/diagrams/gpu-cache-segment-release.svg" alt="x 和 y 共享 4 MiB，z 占用 6 MiB。删除 y 后，z 两侧分别有 4 MiB 和 10 MiB 空闲。删除 z 后整段才可归还。" loading="lazy" /></button>
+  <figcaption><div align="center">图 3a　显存块变化示意。每一行代表同一个显存段在不同时间的状态，色块宽度与容量成正比。</div></figcaption>
+</figure>
+</div>
+
+第一次调用 `empty_cache()` 时，`z` 两侧分别有 4 MiB 和 10 MiB 空闲。PyTorch 可以把这 14 MiB 分给后续请求，但普通显存段只能整段归还。只要 `z` 还占着中间的 6 MiB，`reserved` 就仍是 20 MiB。
+
+执行 `del z` 后，整段显存都已空闲。此时 `allocated` 已经降到 0，`reserved` 仍是 20 MiB。第二次调用 `empty_cache()`，PyTorch 才把整段归还给 CUDA，`reserved` 也随之降到 0。
 
 因此，`reserved - allocated` 不能直接用来估算另一个进程能接手多少显存。`nvidia-smi` 还会统计 CUDA 上下文和 NCCL 等在 PyTorch 内存池之外占用的显存。
 

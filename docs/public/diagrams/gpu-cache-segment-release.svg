@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 394" width="500" height="394" role="img" aria-labelledby="title desc">
+<title id="title">一个 20 MiB 显存段的释放过程</title>
+<desc id="desc">x 和 y 共享前 4 MiB，z 使用中间 6 MiB。删除 x 不改变占用。删除 y 后仍有 z 占用，直到删除 z 后清缓存才能归还整段。</desc>
+<rect width="500" height="394" fill="#fff" rx="12"/>
+<g font-family="system-ui, Noto Sans CJK SC, sans-serif" font-size="17" fill="#183451">
+<g transform="translate(0 4)"><text x="20" y="25" font-weight="600">创建 x、y、z</text><text x="480" y="25" text-anchor="end">单位：MiB</text>
+<rect x="20" y="35" width="92" height="34" fill="#cce4fb" stroke="#fff"/><text x="66" y="58" text-anchor="middle">x、y · 4</text>
+<rect x="112" y="35" width="138" height="34" fill="#a9e6d7" stroke="#fff"/><text x="181" y="58" text-anchor="middle">z · 6</text>
+<rect x="250" y="35" width="230" height="34" fill="#e9eef4" stroke="#fff"/><text x="365" y="58" text-anchor="middle">空闲 10</text></g>
+<g transform="translate(0 80)"><text x="20" y="25" font-weight="600">执行 del x 后</text>
+<rect x="20" y="35" width="92" height="34" fill="#cce4fb" stroke="#fff"/><text x="66" y="58" text-anchor="middle">y · 4</text>
+<rect x="112" y="35" width="138" height="34" fill="#a9e6d7" stroke="#fff"/><text x="181" y="58" text-anchor="middle">z · 6</text>
+<rect x="250" y="35" width="230" height="34" fill="#e9eef4" stroke="#fff"/><text x="365" y="58" text-anchor="middle">空闲 10</text></g>
+<g transform="translate(0 156)"><text x="20" y="25" font-weight="600">执行 del y 后，再调用一次 empty_cache()</text>
+<rect x="20" y="35" width="92" height="34" fill="#e9eef4" stroke="#fff"/><text x="66" y="58" text-anchor="middle">空闲 4</text>
+<rect x="112" y="35" width="138" height="34" fill="#a9e6d7" stroke="#fff"/><text x="181" y="58" text-anchor="middle">z · 6</text>
+<rect x="250" y="35" width="230" height="34" fill="#e9eef4" stroke="#fff"/><text x="365" y="58" text-anchor="middle">空闲 10</text></g>
+<g transform="translate(0 232)"><text x="20" y="25" font-weight="600">执行 del z 后</text>
+<rect x="20" y="35" width="460" height="34" fill="#e9eef4" stroke="#fff"/><text x="250" y="58" text-anchor="middle">整段空闲 20</text></g>
+<g transform="translate(0 308)"><text x="20" y="25" font-weight="600">再次调用 empty_cache() 后</text>
+<rect x="20" y="35" width="460" height="34" fill="#fff" stroke="#72879e" stroke-dasharray="5 4"/><text x="250" y="58" text-anchor="middle">20 MiB 已归还 CUDA</text></g>
+</g></svg>
