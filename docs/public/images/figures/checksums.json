@@ -356,6 +356,132 @@
       "bytes": 117228,
       "width": 842,
       "height": 771
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/roofline.png",
+      "width": 625,
+      "height": 478,
+      "bytes": 123332,
+      "sha256": "61008207b1fd1cc8855849cc73c7697a18d341d56bab3a503161af3c764ecc8a"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/llmcompass.png",
+      "width": 497,
+      "height": 260,
+      "bytes": 42506,
+      "sha256": "615550d3fd537b4e0ead98ee58fe1b4856fbe4448f9c5575e4423ec00bf66e47"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/cutlass-pipeline.png",
+      "width": 3718,
+      "height": 1341,
+      "bytes": 216940,
+      "sha256": "1daecc6c9da6a1a5d5eb06475b1d32f494f1aeb6e78919c55d97b2b9070640be"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/flashattention.png",
+      "width": 1920,
+      "height": 747,
+      "bytes": 72201,
+      "sha256": "e2429a44b4267c72a456c921a40a7a8ce496ee90cb9763100135c9646e9cc5b0"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/ring-allreduce.png",
+      "width": 2043,
+      "height": 855,
+      "bytes": 232912,
+      "sha256": "fb5a2aef8a09b3f074421a329853ff5733e3ca282b041377f4caaabaf4f08136"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/nccl-double-tree.png",
+      "width": 625,
+      "height": 346,
+      "bytes": 61761,
+      "sha256": "5d6a6eb810a97f8bedb0421cd9b8919b9968b3afa73d15203f361064e6fd4e39"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/deepep.png",
+      "width": 920,
+      "height": 238,
+      "bytes": 18351,
+      "sha256": "aef17234608350970e6481a05b97d24e809e16218556b4b8e498de4258f961ad"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/dualpipe.png",
+      "width": 1920,
+      "height": 201,
+      "bytes": 23295,
+      "sha256": "12beaa6641c30f51b06f0b2157afe0fd7260612943ad6d5d59961f55031872df"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/megamoe.png",
+      "width": 1674,
+      "height": 650,
+      "bytes": 142701,
+      "sha256": "70771abbfbf2d46e800a5e0eb4286985ed01562f5391a58071a07ab8912c135a"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/megatron-1f1b.png",
+      "width": 625,
+      "height": 185,
+      "bytes": 51308,
+      "sha256": "c49da667bae4c8fe92ddf62a4bfca3ac48f8b7921da5ef2c467e78745ff62613"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/zero-infinity.png",
+      "width": 2061,
+      "height": 1216,
+      "bytes": 134007,
+      "sha256": "9203ee5bd10538cd24859d53c47d2983d681b27205b623b52e4f45dbac60bef1"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/pagedattention.png",
+      "width": 823,
+      "height": 448,
+      "bytes": 51012,
+      "sha256": "8027aca58061b3cfd64fe6a8b7f2ed1babb105a2cef821fc0a9000dd953a575c"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/distserve.png",
+      "width": 2200,
+      "height": 856,
+      "bytes": 89388,
+      "sha256": "2e5b8abeab3c20ad857b63b29365477ef9e3460ad576c17e5ca961e48e655b52"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/speculative-decoding.png",
+      "width": 840,
+      "height": 664,
+      "bytes": 44677,
+      "sha256": "fd484319902d0f659fdc2309da1544c2b7274014d983e7b257527126f68b0111"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/mflashkv-timeline.png",
+      "width": 2170,
+      "height": 725,
+      "bytes": 944829,
+      "sha256": "98b1dc8cfece4f0699a8cbb185865e972dea75ae080d407612e770f90f13d833"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/tailroll.png",
+      "width": 740,
+      "height": 634,
+      "bytes": 31947,
+      "sha256": "1bfb3b21dedb5a3866dd8bcf0a6056bbbfc8d87bb6e7ff9ce7cf2e1d2d1e217d"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/forge-v2.webp",
+      "width": 5875,
+      "height": 2233,
+      "bytes": 225582,
+      "sha256": "01d9c57895c4f6d0b7bc7fee9d2c03d61fedb489b24c94922fe8b1f7f8e3981e"
+    },
+    {
+      "path": "/images/figures/ai-infra-performance-modeling/checkpoint.jpg",
+      "width": 828,
+      "height": 635,
+      "bytes": 87519,
+      "sha256": "2e5a7f941bf74ead1aa66187cc519fa81487d5bca7ec025b29d57ea31d0c60c6"
     }
   ]
 }

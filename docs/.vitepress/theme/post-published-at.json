@@ -1,5 +1,6 @@
 {
   "agentic-rl-infrastructure": "2026-12-03T22:43:44+08:00",
+  "ai-infra-performance-modeling": "2026-12-15T12:51:19+08:00",
   "ar-dit-omni-inference": "2026-12-03T23:53:51+08:00",
   "attention-mechanisms-guide": "2026-12-03T22:43:44+08:00",
   "deepseek-v41-flash-async-rollout": "2026-12-03T22:43:44+08:00",
@@ -19,6 +20,7 @@
   "llm-training-serving-reliability": "2026-12-05T10:20:12+08:00",
   "loop-transformer": "2026-12-03T22:43:44+08:00",
   "megatron-distributed-training": "2026-12-08T00:12:22+08:00",
+  "mflashkv": "2026-12-11T00:45:40+08:00",
   "minicpmo-45-omni-inference": "2026-12-03T22:43:44+08:00",
   "moe-tp-ep-deepep": "2026-12-04T00:35:58+08:00",
   "multimodal-generation-benchmark": "2026-12-03T22:43:44+08:00",
@@ -42,6 +44,5 @@
   "transferqueue-python-cpp-rust": "2026-12-03T22:43:44+08:00",
   "transformer-parallel-attention": "2026-12-03T22:43:44+08:00",
   "transformer-pre-post-norm": "2026-12-03T23:14:31+08:00",
-  "vllm-v1-request-lifecycle": "2026-12-04T00:02:55+08:00",
-  "mflashkv": "2026-12-11T00:45:40+08:00"
+  "vllm-v1-request-lifecycle": "2026-12-04T00:02:55+08:00"
 }
