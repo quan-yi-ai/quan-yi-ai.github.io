@@ -482,6 +482,174 @@
       "height": 635,
       "bytes": 87519,
       "sha256": "2e5a7f941bf74ead1aa66187cc519fa81487d5bca7ec025b29d57ea31d0c60c6"
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/01.png",
+      "sha256": "119b0ae3e86d92e148af101cd2c7f08e6504cdb7652d0ff5554bf7c2c97c844a",
+      "bytes": 772881,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/02.png",
+      "sha256": "528d3da6a3c1df44df3d640ad8abc0d07971707bbfe4bdd60f78889e5e433b60",
+      "bytes": 755836,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/03.png",
+      "sha256": "11fa242e10469f9b23e9a9d375c8bd8d5b6c2f2e4507016b562b457d15f14dfa",
+      "bytes": 655217,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/04.png",
+      "sha256": "7c2ac765383fa5d6f6d5a876f838af5e9066d6c505c9e0e44a589bf3a3e2f985",
+      "bytes": 734463,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/05.png",
+      "sha256": "890061947881cf3609eb8b4258c609501627f162034b6a86b78d5446ec029bea",
+      "bytes": 738334,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/06.png",
+      "sha256": "a3e2e00a6d81b783df974623a66898ae4619b07a8ace3c121f0c23df63567c54",
+      "bytes": 685275,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/07.png",
+      "sha256": "cf01e7e6dd6157338a746464f27da06b6daba077f807f6921ef5147739e99eb2",
+      "bytes": 670910,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/08.png",
+      "sha256": "d3f7eca19250d7e0ea82fa58650fda28390a394aef31b98c1d0e2322d9ff1306",
+      "bytes": 678786,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/09.png",
+      "sha256": "51d9999c984a98b8e82e4fb67747246a1132627216947a44261adb05057f37f2",
+      "bytes": 670306,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/10.png",
+      "sha256": "9a97959e81d54e130c83cd0732993178d901e14bf6b824241d7955b22c25165a",
+      "bytes": 760476,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/11.png",
+      "sha256": "3f5469eb3f590c910c1705966131a6ff3ba9493ea7bbbf78119f347997f544fd",
+      "bytes": 689342,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/12.png",
+      "sha256": "68ad0880d5fc9c074252f12385c53920a37058b2a24bd6ad12a24187d04f78c1",
+      "bytes": 703330,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/13.png",
+      "sha256": "2e7d7a586d9e032c62495b90da73bb4c23605ec3f1cfabbefa7a3191f6ea0956",
+      "bytes": 697517,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/14.png",
+      "sha256": "f54d62a3501de09d4a31f870cb00af98c2f0ec487876d316fd0cc075e0eff2df",
+      "bytes": 653654,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/15.png",
+      "sha256": "27e21e75dccb3079f7e91bf7962cb371abc312bb9e23ff4442a52fad7fb425f2",
+      "bytes": 714918,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/16.png",
+      "sha256": "d54dfe864db19200852e02cf48959ad6b8b1cb1129c4ea6f6dec749de348a9c8",
+      "bytes": 676962,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/17.png",
+      "sha256": "50adf76cc01c433c56a81a0c2d344f8566b48de931dcb4172fa7316c45f7df75",
+      "bytes": 670744,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/18.png",
+      "sha256": "21d1860f90ec760e0e436a5363ef62790f8ce075662eda45290e18788774b4e4",
+      "bytes": 637524,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/19.png",
+      "sha256": "8f5be4132c51b98cf4131b52c2d36dfef4a8117199a12463d3da6005a0352d82",
+      "bytes": 699862,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/20.png",
+      "sha256": "9a396214c9e3d5f4bffe4d67a49573653f9ffe3b9d7d25768e0c36c48b3f5b97",
+      "bytes": 665445,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/21.png",
+      "sha256": "8d2bfd578d849510741ff4d6eb8aef57e5bae09720991da09a37ec271a8621bf",
+      "bytes": 663745,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/22.png",
+      "sha256": "7a497f4d6b08403ee06ee5a53355308cee3845ad0ea9b8f076b32b3a05907b51",
+      "bytes": 734251,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/23.png",
+      "sha256": "4e24417dc60166eb76c57119a3f07705b546feffebfe015a19b82693f7ab029f",
+      "bytes": 673099,
+      "width": 1096,
+      "height": 672
+    },
+    {
+      "path": "/images/figures/ray-forward-2026/24.png",
+      "sha256": "20c043a8a907e870bb0d17ec1ce8b3d5252daeff745d0bc3bb2657b899d89ba9",
+      "bytes": 637413,
+      "width": 1096,
+      "height": 672
     }
   ]
 }
