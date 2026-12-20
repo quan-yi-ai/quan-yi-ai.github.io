@@ -47,7 +47,7 @@ $$
 - **有效带宽**：算法字节 ÷ 算子耗时。本例约 201 GB/s，适合拿相同算法和数据量对比。
 - **实测 DRAM 带宽**：从 Nsight Compute 的 Memory Workload Analysis 取 DRAM 读和写字节，两者相加后除以同一 Profile 的 Kernel 耗时。假设该次 Profile 记录 120 MiB、耗时也为 0.50 ms，则实测约 252 GB/s。显存带宽利用率（BWU）是该带宽 ÷ 设备显存峰值带宽；若峰值为 2,000 GB/s，则约 12.6%。不要把这个比例与工具直接报告的持续峰值百分比混用。
 
-算术强度是每搬运一字节做多少运算。画 **DRAM Roofline** 时，横轴用同一 Kernel 的 FLOPs ÷ 实测 DRAM 字节，纵轴用 FLOPs ÷ 耗时。这里按数学 FLOPs 计算，横轴约 1,092 FLOP/B；使用 Profiler 自带图表时，按它的硬件计数口径读取。用 $I$ 表示算术强度，$P_{\mathrm{peak}}$ 表示计算峰值，$BW_{\mathrm{peak}}$ 表示 DRAM 带宽峰值，理想上界是：
+这里说的**计算访存比**是指**算术强度**（Arithmetic Intensity）：浮点运算量除以跨所分析存储层级的读写字节数，单位是 FLOP/字节。[NVIDIA Nsight Compute：算术强度与 Roofline](https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#roofline-charts)。画 **DRAM Roofline** 时，横轴用同一 Kernel 的 FLOPs ÷ 实测 DRAM 字节，纵轴用 FLOPs ÷ 耗时。这里按数学 FLOPs 计算，横轴约 1,092 FLOP/B；使用 Profiler 自带图表时，按它的硬件计数口径读取。用 $I$ 表示算术强度，$P_{\mathrm{peak}}$ 表示计算峰值，$BW_{\mathrm{peak}}$ 表示 DRAM 带宽峰值，理想上界是：
 
 $$
 P_{\mathrm{roof}}=\min\bigl(P_{\mathrm{peak}},\ I\times BW_{\mathrm{peak}}\bigr).
