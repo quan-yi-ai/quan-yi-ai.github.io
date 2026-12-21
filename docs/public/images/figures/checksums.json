@@ -671,6 +671,20 @@
       "bytes": 57813,
       "width": 1025,
       "height": 617
+    },
+    {
+      "path": "/images/figures/gemm-performance-analysis/01.png",
+      "sha256": "35761d8c75bb3e5a10979b104c41822f6ee9c61f7f0824323d95c0cafb7c31f4",
+      "bytes": 59615,
+      "width": 1007,
+      "height": 610
+    },
+    {
+      "path": "/images/figures/gemm-performance-analysis/02.png",
+      "sha256": "af865d536604731adfbd8fdf494cb9fe30f6474288efd4d688bb8fc3d29571eb",
+      "bytes": 224299,
+      "width": 3640,
+      "height": 1265
     }
   ]
 }
