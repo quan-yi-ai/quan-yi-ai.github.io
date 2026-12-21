@@ -39,7 +39,7 @@ $$
 
 ## 2. Roofline：从算术强度判断瓶颈
 
-**Roofline 是性能上限模型，算术强度是横轴上的量。** `P` 是对应精度和执行路径的算力上限（FLOP/s），`BW` 是所选存储层级的带宽上限（字节/s）。用该层的流量 `Q` 算 `I = F/Q`，用算子耗时 `T` 算实测性能 `Perf = F/T`。带宽给出的斜线是 `BW×I`，算力给出的水平线是 `P`，两条线的交点叫折点。[NVIDIA Nsight Compute：Roofline 图与折点](<https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#roofline-charts>)
+**Roofline 是性能上限模型，算术强度是横轴上的量。** `P` 是对应精度和执行路径的算力上限（FLOP/s），`BW` 是所选存储层级的带宽上限（字节/s）。用该层的流量 `Q` 算 `I = F/Q`，用算子耗时 `T` 算实测性能 `Perf = F/T`。带宽给出的斜线是 `BW×I`，算力给出的水平线是 `P`，两条线的交点叫折点。[NVIDIA Nsight Compute：Roofline 图与折点](https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#roofline-charts)
 
 $$
 \mathrm{Perf}\le \min(P,\mathrm{BW}\,I),\qquad T\ge \max\!\left(\frac{F}{P},\frac{Q}{\mathrm{BW}}\right),\qquad I_{\mathrm{knee}}=\frac{P}{\mathrm{BW}}.
