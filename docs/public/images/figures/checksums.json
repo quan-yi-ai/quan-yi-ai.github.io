@@ -650,6 +650,27 @@
       "bytes": 637413,
       "width": 1096,
       "height": 672
+    },
+    {
+      "path": "/images/figures/vllm-omni-multistage-inference/01.png",
+      "sha256": "72c11b808cafc9ce0b4d8214628d3c30ce274361ece7cae1b2630d5874d56b61",
+      "bytes": 16489,
+      "width": 1720,
+      "height": 390
+    },
+    {
+      "path": "/images/figures/vllm-omni-multistage-inference/02.png",
+      "sha256": "c944b3ccaee4111a67f2e8b2fed4e460749b4fa03ea4036e499208fe850ec86e",
+      "bytes": 28730,
+      "width": 1281,
+      "height": 441
+    },
+    {
+      "path": "/images/figures/vllm-omni-multistage-inference/03.png",
+      "sha256": "c0fec7fbaeba01bcc999621eb63b41dd589e1b6692fe75c7dea05a7da2c578d7",
+      "bytes": 57813,
+      "width": 1025,
+      "height": 617
     }
   ]
 }

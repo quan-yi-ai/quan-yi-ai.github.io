@@ -33,6 +33,7 @@
 
 ## 推理服务与性能评测
 
+- <strong>[vLLM-Omni：三类 Stage 与多阶段推理](./vllm-omni-multistage-inference.md)</strong> — 从 Qwen3-Omni、BAGEL、Cosmos 和 MiniCPM-o 4.5 看 Stage 编排、分块交接、KV Cache 和全双工会话。
 - <strong>[AI Infra 性能建模：硬件与算子、通信、训练、推理、RL 后训练与集群调度](./ai-infra-performance-modeling.md)</strong> — 用公式和算例讲清 AI Infra 里的取舍：如何选硬件、分块和隐藏通信，如何分配训练与推理资源，以及多久存一次 Checkpoint。
 - <strong>[MFlashKV 中的 Co-design](./mflashkv.md)</strong> — MiniMax M4 如何提前两层选块、对齐 4 KiB KV 页，并用 GPU 发起的异步 I/O 把读盘与解码计算重叠。
 - <strong>[大模型性能指标](./llm-performance-metrics.md)</strong> — 训练与推理指标的定义、计算方法和影响因素。
