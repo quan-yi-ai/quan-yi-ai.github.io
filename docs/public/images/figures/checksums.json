@@ -685,6 +685,111 @@
       "bytes": 224299,
       "width": 3640,
       "height": 1265
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-05.png",
+      "sha256": "417fde23ee123f4fb38e68a9d494f0e8a64a0f7a251997f07a282b00b9e362a1",
+      "bytes": 1391357,
+      "width": 1672,
+      "height": 890
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-09.png",
+      "sha256": "26ee8bdde554bf1d571b5f1179d7248044d9d8fbde174c6d2881985e6f483f8d",
+      "bytes": 1572048,
+      "width": 1672,
+      "height": 890
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-10.png",
+      "sha256": "bc58069edca155afa625f47a690278019ac0f0403177ca51152fadbdcaabf83b",
+      "bytes": 1325538,
+      "width": 1672,
+      "height": 890
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-11.png",
+      "sha256": "6bea5d94aede9582ddfec404502e943ca59676d6e1529a4a1e05654ceb9b4483",
+      "bytes": 1576948,
+      "width": 1672,
+      "height": 890
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-15.png",
+      "sha256": "6686d6c3214431f07374fd9560989c6f86c4c106c4da92fbdf1830f24efd0a84",
+      "bytes": 1417089,
+      "width": 1672,
+      "height": 890
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-16.png",
+      "sha256": "aa92254a5ca6e62b59d1fa445908997d4dd38b6bd60df49f1a3a098fbb660e29",
+      "bytes": 1501392,
+      "width": 1672,
+      "height": 890
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-18.png",
+      "sha256": "90db096216e81ad6ca7bedaf4928debc9e6a227bf53aa43634cb475b00ec9210",
+      "bytes": 1547819,
+      "width": 1672,
+      "height": 920
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-22.png",
+      "sha256": "b29608461810d181753dd254c4645072c3c30e5d82d4a4e08c978691937207a7",
+      "bytes": 1591714,
+      "width": 1672,
+      "height": 920
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-23.png",
+      "sha256": "78dc1c3663e914b500a3aa3f9f6cdfcb4a6c0185518b57bb43f0e6b43631f6f0",
+      "bytes": 1468713,
+      "width": 1672,
+      "height": 920
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-24.png",
+      "sha256": "71d7f8fd7927acff6abb4c1309b794898df4c4754b85f29ea054089854352d1b",
+      "bytes": 1602757,
+      "width": 1672,
+      "height": 920
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-25.png",
+      "sha256": "4fad4454ce350c40925ddf883227c0bc614fb03f1c299b70a21f8a525a0d3612",
+      "bytes": 1700966,
+      "width": 1672,
+      "height": 920
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-26.png",
+      "sha256": "073b61359b50da9a32e201f2b9002f980cfc60c26a24a0796c1b0b9239da07af",
+      "bytes": 1683296,
+      "width": 1672,
+      "height": 920
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-27.png",
+      "sha256": "3bbe9a9afea503c8ef9a555415994145082499eb437f6fe457f711cc3ddb519b",
+      "bytes": 1523591,
+      "width": 1672,
+      "height": 920
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-28.png",
+      "sha256": "4c9f6f8e56069930a69a12bacfa11892c8d1eae2c196aacbb6461766439fed4b",
+      "bytes": 1494605,
+      "width": 1672,
+      "height": 920
+    },
+    {
+      "path": "/images/figures/vllm-ascend-inference-optimization/slide-29.png",
+      "sha256": "9373bbbee5987de71de147fc98105b7825a3235b792ec523dbf3254976117458",
+      "bytes": 1489213,
+      "width": 1672,
+      "height": 920
     }
   ]
 }
