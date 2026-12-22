@@ -129,6 +129,36 @@ y = x.view(-1)
 
 PyTorch 还会按请求大小区分内存池。默认配置下，大小不超过 1 MiB 的请求使用小块池，以减少小请求对大块显存的切分。
 
+#### 2.2.1 expandable_segments 如何减少显存碎片？
+
+普通 Segment 的大小在 `cudaMalloc` 时就确定了，后续不能原地扩展。当推理的 batch size 或序列长度不断变化时，Tensor 的分配大小也随之变化。较小的请求复用旧 Segment 后，可能在每个段的末尾留下不足以满足大请求的空闲 Block。
+
+假设同一 CUDA 流上的大块池原先为两个 20 MiB 请求分别申请过一个 Segment，释放 Tensor 后仍缓存着这两段。两次 12 MiB 的新分配分别复用这两个段，每段剩余 8 MiB。此时又来一个 16 MiB 的请求：虽然池中共有 16 MiB 空闲，但它们位于两个不同的 Segment，不能合成一个连续 Block。如果驱动没有额外可用显存，且两段内的 12 MiB 仍被占用，就可能发生 OOM。
+
+启用 `expandable_segments` 后，分配器尝试在同一设备、同一流和对应内存池中使用可以增长的 Segment，把分配集中到连续的虚拟地址区间。假设之前的两次 20 MiB 请求都来自同一个可扩展段，释放后物理页仍留在缓存池中，再重新分配两个 12 MiB Block，剩余的 16 MiB 就可以是连续的，足以满足第三个请求。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 600px">
+  <button class="asb-zoom-trigger" type="button" aria-label="放大：普通段与可扩展段的显存碎片对比"><img width="600" height="364" src="../public/images/gpu-memory-full-stack/expandable-segments.svg" alt="普通段的两块8 MiB空闲空间不能跨段合并；可扩展段在同样两个12 MiB分配后剩余连续16 MiB，可满足新请求" loading="lazy" /></button>
+  <figcaption><div align="center">固定段与可扩展段的分配示意。色块宽度按容量绘制；比较的是两种模式各自运行同一组分配请求后的状态，并非对已有 Tensor 进行搬移。</div></figcaption>
+</figure>
+</div>
+
+实现上利用了 CUDA Virtual Memory Management（VMM，虚拟内存管理），将虚拟地址和物理显存分开管理：
+
+- `cuMemAddressReserve`：预留一大片连续的虚拟地址，此时不必占用同等大小的物理显存。
+- `cuMemCreate`：按实际需要分配物理显存页。
+- `cuMemMap` 和 `cuMemSetAccess`：把物理页映射到虚拟地址并设置访问权限。Segment 空间不足时，可以继续映射后续页面，无需搬移原有 Tensor。
+- `cuMemUnmap` 和 `cuMemRelease`：在满足安全回收条件时，解除完全空闲的物理页映射并归还物理显存，虚拟地址范围可以继续保留。
+
+例如在启动 Python 进程前设置：
+
+```bash
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python train.py
+```
+
+这是 PyTorch 原生 CUDA caching allocator 的实验性配置，主要缓解分配大小变化造成的段间碎片，并不保证消除段内碎片。如果长生命周期 Tensor 将空闲部分隔开，或者物理页仍有活跃分配，就不能随意合并或回收。映射和解除映射也会产生开销。它并不是将活跃 Tensor 自动搬移、压紧的内存整理算法，也不是 torch_memory_saver 那样主动暂停模型状态的功能。具体机制可见 [PyTorch CUDACachingAllocator 中的 Expandable Segments 说明](https://github.com/pytorch/pytorch/blob/main/c10/cuda/CUDACachingAllocator.cpp)。
+
 <div id="_2-2-分配路径-优先复用缓存-不足时才向驱动申请" aria-hidden="true"></div>
 
 ### 2.3 新的分配请求怎样复用缓存？

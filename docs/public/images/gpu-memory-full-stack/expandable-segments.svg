@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="364" viewBox="0 0 600 364" role="img" aria-labelledby="t d">
+<title id="t">普通 Segment 与可扩展 Segment 的显存碎片</title>
+<desc id="d">相同分配历史，普通两个20 MiB段中的空闲8 MiB不能合并，可扩展的一个40 MiB段有连续16 MiB空闲。</desc>
+<rect width="600" height="364" rx="10" fill="#ffffff"/>
+<g font-family="system-ui, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" fill="#193249">
+<text x="30" y="31" font-size="21" font-weight="650">普通 Segment：固定大小</text>
+<text x="150" y="59" font-size="17" text-anchor="middle">Segment 1 · 20 MiB</text>
+<text x="430" y="59" font-size="17" text-anchor="middle">Segment 2 · 20 MiB</text>
+<g stroke="#315470" stroke-width="1.4">
+<rect x="30" y="70" width="144" height="57" fill="#c8e0f2"/>
+<rect x="174" y="70" width="96" height="57" fill="#f0f3f5"/>
+<rect x="310" y="70" width="144" height="57" fill="#c8e0f2"/>
+<rect x="454" y="70" width="96" height="57" fill="#f0f3f5"/>
+</g>
+<g font-size="18" text-anchor="middle"><text x="102" y="94">占用</text><text x="102" y="116">12 MiB</text><text x="222" y="94">空闲</text><text x="222" y="116">8 MiB</text><text x="382" y="94">占用</text><text x="382" y="116">12 MiB</text><text x="502" y="94">空闲</text><text x="502" y="116">8 MiB</text></g>
+<text x="30" y="156" fill="#a23d31" font-size="19" font-weight="600">16 MiB 新请求：两个空闲 Block 无法跨段合并</text>
+<line x1="30" x2="570" y1="179" y2="179" stroke="#cbd5df"/>
+<text x="30" y="211" font-size="21" font-weight="650">Expandable Segment：可增长</text>
+<text x="270" y="240" font-size="17" text-anchor="middle">同一虚拟地址区间 · 已映射 40 MiB</text>
+<g stroke="#315470" stroke-width="1.4">
+<rect x="30" y="252" width="144" height="57" fill="#c8e0f2"/>
+<rect x="174" y="252" width="144" height="57" fill="#c8e0f2"/>
+<rect x="318" y="252" width="192" height="57" fill="#d8eddf" stroke="#35664a"/>
+<rect x="510" y="252" width="60" height="57" fill="#fafafa" stroke-dasharray="5 4"/>
+</g>
+<g font-size="18" text-anchor="middle"><text x="102" y="276">占用</text><text x="102" y="298">12 MiB</text><text x="246" y="276">占用</text><text x="246" y="298">12 MiB</text><text x="414" y="276" fill="#215c3b">连续空闲</text><text x="414" y="298" fill="#215c3b">16 MiB</text><text x="540" y="275" font-size="14">可扩</text><text x="540" y="294" font-size="14">展</text></g>
+<text x="30" y="340" font-size="19" font-weight="600" fill="#215c3b">16 MiB 新请求：可以直接复用连续空闲块</text>
+</g>
+</svg>
