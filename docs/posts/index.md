@@ -20,6 +20,8 @@
 
 ## RL 后训练与数据系统
 
+- <strong>[RL 训推一致性的两种路径：0 diff VS TIS+SC](./rl-train-inference-consistency.md)</strong> — 同版本数值对齐、异步策略滞后与样本更新校正。
+
 - <strong>[Ray 分布式计算与大模型后训练](./ray-forward-2026.md)</strong> — 从 Ray 与 KubeRay 的分工，看到 ASystem 的训推调度、权重同步和容错。
 
 - <strong>[Online／Offline 与 On-policy／Off-policy](./online-offline-on-policy-off-policy.md)</strong> — 用同一道数学题和 v10、v12 两版策略，分清数据何时采、由谁采，以及异步后训练为什么允许策略滞后。

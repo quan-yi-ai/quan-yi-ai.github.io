@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 408" width="100%" style="display:block;font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" role="img" aria-label="同版权重的 Rollout 与 Trainer 之间验证零差异；不同版权重比较的是策略滞后"><title>同版本 0 diff 与跨版本策略滞后</title>
+<rect width="720" height="408" fill="#fff"/>
+<text x="360" y="31" text-anchor="middle" font-size="20" font-weight="600" fill="#334155">相同前缀 h、token y 和打分规则</text>
+<rect x="16" y="49" width="688" height="155" rx="12" fill="#f5f9fd" stroke="#b7cede"/>
+<text x="36" y="78" font-size="20" font-weight="650" fill="#174c76">01　同版本数值对齐（0 diff）</text>
+<rect x="36" y="93" width="257" height="80" rx="8" fill="#e0f2fe" stroke="#93bdd9"/>
+<text x="164.5" y="122" text-anchor="middle" font-size="22" font-weight="650" fill="#174c76">Rollout · v10</text>
+<text x="164.5" y="151" text-anchor="middle" font-size="18" fill="#334155">log q_roll　实际采样</text>
+<rect x="427" y="93" width="257" height="80" rx="8" fill="#e0f2fe" stroke="#93bdd9"/>
+<text x="555.5" y="122" text-anchor="middle" font-size="22" font-weight="650" fill="#174c76">Trainer · v10</text>
+<text x="555.5" y="151" text-anchor="middle" font-size="18" fill="#334155">log p_sync　独立复算</text>
+<path d="M307 133 H413 M307 133 l9 -6 M307 133 l9 6 M413 133 l-9 -6 M413 133 l-9 6" fill="none" stroke="#337bb0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="360" y="119" text-anchor="middle" font-size="17" font-weight="600" fill="#174c76">对拍</text>
+<text x="360" y="193" text-anchor="middle" font-size="17" font-weight="600" fill="#174c76">同版权重：目标是两边 logprob 逐位一致</text>
+<rect x="16" y="220" width="688" height="172" rx="12" fill="#fffaf0" stroke="#e2c582"/>
+<text x="36" y="250" font-size="20" font-weight="650" fill="#805915">02　不同版本的策略滞后</text>
+<rect x="36" y="266" width="257" height="80" rx="8" fill="#fff3d6" stroke="#dabb77"/>
+<text x="164.5" y="295" text-anchor="middle" font-size="22" font-weight="650" fill="#805915">Trainer · v10</text>
+<text x="164.5" y="324" text-anchor="middle" font-size="18" fill="#334155">log p_sync　旧版权重</text>
+<rect x="427" y="266" width="257" height="80" rx="8" fill="#fff3d6" stroke="#dabb77"/>
+<text x="555.5" y="295" text-anchor="middle" font-size="22" font-weight="650" fill="#805915">Trainer · v11</text>
+<text x="555.5" y="324" text-anchor="middle" font-size="18" fill="#334155">log p_cur　新版权重</text>
+<path d="M307 306 H413 M413 306 l-9 -6 M413 306 l-9 6" fill="none" stroke="#a97520" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="360" y="292" text-anchor="middle" font-size="17" font-weight="600" fill="#805915">参数更新</text>
+<text x="360" y="378" text-anchor="middle" font-size="17" font-weight="600" fill="#805915">跨版本：即使完成 0 diff，仍可能需要重要性采样校正</text>
+</svg>
