@@ -112,3 +112,14 @@ Rust 是 [v0.2.0 的可选后端](https://github.com/Ascend/TransferQueue/releas
 </table>
 
 压紧状态表让三种实现都变快；本例里 C++ 两列都比 Rust 快。这不是完整 Controller 压测，只说明 **C++ 完全能把同样的单线程扫描跑快**。原生重构的吞吐收益是一回事，选 Rust 来减少一类内存安全风险是另一回事。
+
+
+## 五　vLLM 和 SGLang 的 Rust 重构
+
+同样的思路也出现在推理框架中。随着 GPU 的计算速度提高，请求并发增大，HTTP 请求处理、Tokenization（分词）、序列化和流式输出等 Host 侧任务可能先达到瓶颈，导致请求不能及时送到推理引擎。
+
+- **vLLM**：提供 Rust 前端作为 Python API Server 的替代实现，包括 HTTP 请求处理、对话模板渲染、Tokenization 和 Detokenization（反分词）、流式返回。原来受 GIL 和事件循环限制的部分工作可以由多个原生线程分担，减少依赖多个 Python API Server 进程的开销。[Rust 前端 RFC](https://github.com/vllm-project/vllm/issues/40846)
+- **SGLang**：除了已经使用 Rust 的 Router（请求路由），也在推进非 GPU 进程的 Rust 改造。新的前端负责网络收发、请求生命周期管理、分词和反分词、向 Scheduler 递交请求等，采用原生线程及消息通道组织并发。这一轮保留了现有 Python Scheduler 和 GPU Worker 框架；Rust 前端目前仍是实验性可选方案。[Rust 迁移 RFC](https://github.com/sgl-project/sglang/issues/23206)
+
+与 TransferQueue 相比，三者优化的并不是同一条路径：TransferQueue Controller 处理的是样本就绪状态和批次查询，vLLM、SGLang 的 Rust 前端处理的是推理请求的接入和返回。它们都在将高频 CPU 热路径从 Python 移到原生代码中，减少 GIL 竞争与运行时开销。这不等于重写 GPU 算子，也不等于引擎内部的算子下发、同步等 Host 开销已经消除；是否提高整体吞吐，取决于这条路径原来是否限制了系统性能。
+
