@@ -89,7 +89,7 @@ tags: [hardware-communication, training]
 
 对于这个示例，每个 PP Stage 负责约 12 层；每个 TP Rank 负责 16 个 Attention Head、5504 个 FFN 中间特征。DP 两个副本处理不同的样本。
 
-该配置用于推导张量形状与通信量，并非某款模型的推荐部署。示例省略词嵌入、负载不均、优化器分片、显存余量和流水线气泡等因素。
+该配置用于推导张量形状与通信量，并非某款模型的推荐部署。起初只考虑均匀切分的 Transformer block；词表并行、训练调度、参数分片与整步通信量在后续分别展开。
 
 ## 一　Transformer 并行的目标与切分维度
 
@@ -257,7 +257,7 @@ Dense FFN 通常把这两种切法连用。第一层按输出特征切，本地�
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 820px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：双卡 GEMM 的切分轴与三种集合通信"><img width="1120" height="957" src="../public/diagrams/tp-gemm-collectives.svg" alt="同一个两行两列矩阵乘：切 N 后如需完整结果则拼列；切 K 后要按位置加部分和，可以让每卡保留完整结果，也可以让各卡只留自己的 token 行" loading="lazy" /></button></div>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：双卡 GEMM 的切分轴与三种集合通信"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/tp-gemm-collectives.svg" width="390" height="880" /><img width="1120" height="957" src="../public/diagrams/tp-gemm-collectives.svg" alt="同一个两行两列矩阵乘：切 N 后如需完整结果则拼列；切 K 后要按位置加部分和，可以让每卡保留完整结果，也可以让各卡只留自己的 token 行" loading="lazy" /></picture></button></div>
   <figcaption><div align="center">两张卡算同一个 GEMM。切 N 产出不同的列；切 K 产出相同位置的部分和。点图可查看每张卡的具体数值和输出形状。</div></figcaption>
 </figure>
 </div>
@@ -272,7 +272,7 @@ Dense FFN 通常把这两种切法连用。第一层按输出特征切，本地�
 
 切 K 时，每张卡只需要与自己权重行分片对齐的输入特征。如果上游列并行已经产出这份分片，就直接消费，不必先收齐整份 $X$ 再拆开。
 
-输入特征片对齐以后，AllReduce 与 ReduceScatter 使用同一批切 K 的局部 GEMM 结果。区别不在乘法，而在**归约的结果留在哪里**：AllReduce 让两张卡各留一份完整输出；图中开启 SP 的 ReduceScatter 让两张卡各拿一个 token 段，无需先在每卡生成一份完整输出再丢掉一半。这里展平了 batch 维，令 $M$ 就是单条样本的 token 数；真实实现按序列轴分片，不是沿输出特征 $N$ 分。以上只讲前向，反向还要看梯度的布局。
+输入特征片对齐以后，AllReduce 与 ReduceScatter 使用同一批切 K 的局部 GEMM 结果。区别不在乘法，而在**归约的结果留在哪里**：AllReduce 让两张卡各留一份完整输出；图中开启 SP 的 ReduceScatter 让两张卡各拿一个 token 段，无需先在每卡生成一份完整输出再丢掉一半。本例假设 batch size $B=1$、序列长度 $S=2$，此时 $M=2$。一般情况下展平后的 $M=B\times S$；SP 按序列轴分片，不是沿输出特征 $N$ 分。前向的通信决定张量布局，反向按相应梯度依赖传递，具体见本节 MLP 前反向。
 
 ### Attention Head 切分与输出归约
 
@@ -285,6 +285,20 @@ Dense FFN 通常把这两种切法连用。第一层按输出特征切，本地�
 
 每个 rank 的 Q、K、V 权重按输出特征列切为 [H, A / T]，都处理完整 S 个 token。MHA 的每张卡负责 Nₕ / T 个完整 head，head 宽度 Dₕ 不变。本地分数形状为 [B, Nₕ / T, S, S]。本地 head 拼成 [M, A / T]，乘本地输出投影权重 [A / T, H] 得到 [M, H] 部分和。纯 TP 用 AllReduce 求和，TP+SP 用 ReduceScatter 求和并把 token 分回各卡。对 GQA/MQA，KV head 数比 Q head 少，KV 如何分布或复制要看实现。
 
+
+#### GQA 的 KV Head 分片与复制
+
+32 个 Query Head、4 个 KV Head 的 GQA 例子中，每组 8 个 Query Head 共享一对 K/V。沿用 Head 宽度 128，TP2 时，每卡可以负责 16 个 Q Head 和 2 个 KV Head，保持每个 Query Head 对 KV Group 的归属关系。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：32 个 Q Head 与 4 个 KV Head 的两种 TP 布局。TP8 情形显示一种可能的 KV 复制方式。"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/parallel-gqa-heads.svg" width="420" height="580" /><img width="820" height="523" src="../public/diagrams/parallel-gqa-heads.svg" alt="32 个 Q Head 与 4 个 KV Head 的两种 TP 布局。TP8 情形显示一种可能的 KV 复制方式。" loading="lazy" /></picture></button></div>
+  <figcaption><div align="center">32 个 Q Head 与 4 个 KV Head 的两种 TP 布局。TP8 情形显示一种可能的 KV 复制方式。</div></figcaption>
+</figure>
+</div>
+
+TP8 时如果各卡有 4 个 Q Head，则一个 KV Group 覆盖的 Q Head 会分布到两张卡。支持这种布局的推理实现可以让这两张卡各保留同一个 KV Head 的副本，从而各自执行本地 Attention；理论上不能再直接写每卡 KV Head 数=4/8。训练框架也可能在投影或 Attention 入口引入额外聚集来构造所需的 K/V，因此图展示的是一种可行的复制布局，不是所有框架的唯一路径。应检查实际 Q/K/V 权重布局、缓存头数、TP 约束和复制梯度同步。
+
 ### FFN 中间特征切分与输出归约
 
 第一层每卡做 [M, H] × [H, F / T] → [M, F / T]；各卡产出不同特征列，激活在本地做。第二层每卡做 [M, F / T] × [F / T, H] → [M, H]；各卡产出同一组输出位置的部分和。纯 TP 走 AllReduce，TP+SP 走 ReduceScatter。开启 SP 时，Q、K、V 或 FFN 第一层入口先 AllGather，恢复本线性层所需的 token。
@@ -292,6 +306,73 @@ Dense FFN 通常把这两种切法连用。第一层按输出特征切，本地�
 以上示例采用均匀切分，默认投影维度可整除 TP 度。
 
 <strong>通信依赖的来源：</strong> Column Parallel 后各卡拥有不同列，Row Parallel 后各卡拥有同一输出位置的部分和。通信来自下游算子所要求的<strong>数据布局变化</strong>，而不是为了满足某个通信框架的固定套路。
+
+
+#### MLP 的前向与反向通信
+
+沿用开头的 8 卡配置，取一个 TP2 组，暂不开 SP。一个 Microbatch 有 M=2×4096=8192 行，隐藏维度 H=4096，中间维度 F=11008。普通两层 MLP 的权重分别是 [H,F] 和 [F,H]。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：纯 TP 下两层 MLP 前向与反向通信：中间特征在本地传递，前向输出和反向输入梯度归约。"><img width="820" height="688" src="../public/diagrams/parallel-mlp-forward-backward.svg" alt="纯 TP 下两层 MLP 前向与反向通信：中间特征在本地传递，前向输出和反向输入梯度归约。" loading="lazy" /></button></div>
+  <figcaption><div align="center">纯 TP 下两层 MLP 前向与反向通信：中间特征在本地传递，前向输出和反向输入梯度归约。</div></figcaption>
+</figure>
+</div>
+
+第一层列切：两卡都读取完整 X=[8192,4096]，分别持有 W1=[4096,5504]，得到各自的中间特征 [8192,5504]。激活函数是逐元素操作，因此可以直接在本地执行。第二层行切：两卡分别持有 W2=[5504,4096]，使用本地中间特征得到 [8192,4096] 的部分和。最后一次 AllReduce 才将完整输出恢复到两卡。
+
+为什么不反过来先行切再列切？第一层行切时两卡各得到 [8192,11008] 的部分和，在非线性激活之前必须把它们求和，否则计算的是不同的函数；第二层列切后如果残差分支要求完整输出，还需 AllGather。按 BF16、理想双卡 Ring、每卡发送的 payload 统计：
+
+| 前向布局 | 第一层输出处 | 第二层输出处 | 每卡发送量 |
+| --- | --- | --- | ---: |
+| 先列切，再行切 | 不通信 | AllReduce | 64 MiB |
+| 先行切，再列切 | AllReduce | AllGather | 172 + 32 = 204 MiB |
+
+两种方案都假设输入和最终输出在 TP 组中复制，且不算其他层。上表针对普通两矩阵 FFN；SwiGLU 有 Gate/Up 两组权重，必须按相同的输出通道分片。例如 F=8、TP2 时，Rank 0 同时持有 Gate、Up 的通道 0–3，Rank 1 同时持有两者的通道 4–7。SiLU(Gate) 与 Up 是对应通道逐元素相乘，因此不需要在中间通信。Down 的输入行分片与这些通道一一对应。若将 Gate/Up 合为一组 GEMM，物理权重打包仍需保持这个对应关系。
+
+反向时，令 dY 为输出梯度。行并行的 W2 持有输入特征分片，因此各卡用完整 dY 计算本地中间梯度，再用局部输入及 dY 算自己的 dW2，不需要为这个 dW2 做 TP 归约。列并行的 W1 则用局部中间梯度计算 dW1 和对完整 dX 的部分贡献；dX 必须跨 TP 组相加。
+
+| 位置 | 纯 TP | TP + SP |
+| --- | --- | --- |
+| 第一层列并行前向 | 输入已复制，无通信 | AllGather 输入 Token |
+| 第二层行并行前向 | AllReduce 部分输出 | ReduceScatter 部分输出 |
+| 第二层行并行反向 | 完整 dY 已就位 | AllGather dY |
+| 第一层列并行反向 | AllReduce dX 部分和 | ReduceScatter dX 部分和 |
+
+这是常见 Megatron TP 线性层的通信语义；TP+SP 的反向操作与前向的数据布局互为伴随。dW 由本地参数分片对应的激活和梯度计算，之后仍需沿 DP 维同步。
+
+反向实际执行还可能有另一条 AllGather：如果列并行前向只保存了本地 Token 分片 X，那么计算 dW1=XᵀdZ 前必须重新收集 X。在 Megatron 的可训练权重线性层实现中，这次收集可与 dX 的计算重叠；它不同于行并行反向用于恢复 dY 的 AllGather。因此上表是数据布局的基本通信，不是所有后端的完整 Kernel 或 collective 次数清单。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：TP+SP 反向中两个独立 AllGather"><img width="820" height="359" src="../public/diagrams/parallel-sp-backward.svg" alt="TP+SP反向：行并行输出梯度聚集和列并行保存输入的恢复是不同依赖。" loading="lazy" /></button></div>
+  <figcaption><div align="center">TP+SP 反向的两条 AllGather：dY 恢复完整 Token，X 恢复供权重梯度计算。</div></figcaption>
+</figure>
+</div>
+
+Attention 的 QKV 和输出投影也有同样的列→行结构，因此纯 TP 的标准 Transformer block（QKV 投影合并）有前向两次、反向两次针对隐藏激活的 AllReduce（不计特殊算子、重计算和其他额外同步）。
+
+线性层实现可对照 Megatron 的 [ColumnParallelLinear、RowParallelLinear 与反向保存输入的恢复](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.16.0/megatron/core/tensor_parallel/layers.py#L467-L560)。权重在 PyTorch 中常按 [out,in] 存储，切分轴要按实际计算 Y=XW 理解，而不是看存储矩阵的横竖。
+
+
+### 词表并行：Embedding、LM Head 与 Cross Entropy
+
+除了 Attention 和 FFN，输入词嵌入与输出词表投影也可以占据大量权重。以词表大小 V=4、TP2 为小例子，Rank 0 持有 Token ID 0、1 的 Embedding 行，Rank 1 持有 2、3 的行。输入 ID=2 时，只有 Rank 1 查出真实向量，Rank 0 对该位置提供零向量；组内求和得到完整 Embedding。开启 SP 时也可把归约结果分到各自的 Token 段。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：词表切分后，Embedding 归约向量，Cross Entropy 归约每个 Token 的统计量。"><img width="820" height="502" src="../public/diagrams/parallel-vocab.svg" alt="词表切分后，Embedding 归约向量，Cross Entropy 归约每个 Token 的统计量。" loading="lazy" /></button></div>
+  <figcaption><div align="center">词表切分后，Embedding 归约向量，Cross Entropy 归约每个 Token 的统计量。</div></figcaption>
+</figure>
+</div>
+
+LM Head 按词表维切分后，每卡只生成自己负责的 logits。训练时没有必要为了 Cross Entropy 把整个 [M,V] 的 logits 拼回。设一次预测的 logits 分别是 Rank 0：[0,1]、Rank 1：[2,3]，目标 Token ID 为 2。各卡先通过 MAX 归约得到全局最大值 m=3，再通过 SUM 归约合并 exp(logit−m) 的局部和，并获取目标 logit 的唯一贡献。于是
+
+$$
+L=\log\left(e^{-3}+e^{-2}+e^{-1}+1\right)+3-2\approx1.4402.
+$$
+
+每个 Token 只需归约少量统计量，而不是传整份词表 logits。实际实现可能合并 SUM 通信；反向每卡计算本地词表分片的梯度，输出投影对输入隐藏状态的部分梯度仍按 TP 布局归约。如果 PP 首尾共享 Embedding 与 LM Head 权重，各持有共享权重的阶段还需要相应的梯度同步；不能将其混入普通 block 的通信计数。可对照 Megatron [词表并行 Cross Entropy](https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/tensor_parallel/cross_entropy.py)。
 
 ## 四　数据并行、流水线并行与序列并行
 
@@ -310,6 +391,26 @@ TP 减少了单卡处理的特征宽度，但它没有减少模型层数，也�
 
 DP 的基本形式是让每个副本拥有一套完整的逻辑模型，对不同样本执行前向与反向。对于前面的 8 卡示例，DP=2 并不代表每张 GPU 都有完整模型：每个<strong>四卡 DP 副本</strong>内部还做 TP=2 和 PP=2。训练时，在<strong>相同 TP、PP 坐标</strong>的 Rank 之间同步对应参数的梯度。若采用 ZeRO/FSDP 等技术，状态的所有权与通信路径还会改变。
 
+
+#### 梯度同步、参数分片与通信重叠
+
+沿用两个 DP 副本，对相同 PP Stage、相同 TP 切片上的参数做同步。这里的「完整参数」是该 DP 组所负责的 TP/PP 局部参数，而不是整模型。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：DP、分布式优化器和参数分片的不同通信对象及其生命周期。"><img width="820" height="399" src="../public/diagrams/parallel-dp-state.svg" alt="DP、分布式优化器和参数分片的不同通信对象及其生命周期。" loading="lazy" /></button></div>
+  <figcaption><div align="center">DP、分布式优化器和参数分片的不同通信对象及其生命周期。</div></figcaption>
+</figure>
+</div>
+
+普通 DDP 在每个副本中保存完整的局部参数、梯度和优化器状态。反向计算出某个梯度 Bucket 后，可以启动 AllReduce，与尚未计算的其他层反向重叠。若一个优化器 Step 包含四次 Microbatch，可推迟到最后一次反向才同步已经累积的梯度；实际 Bucket 数和启动时机取决于框架配置。
+
+Megatron 的 Distributed Optimizer 在 DP 组中分片优化器状态。典型过程是反向阶段 ReduceScatter 梯度，各 rank 只更新自己负责的参数片，更新后再 AllGather 参数，使下一轮计算所需的本地模型权重可用。参数收集可以按层提前启动并在下一轮前向中重叠。
+
+FSDP / ZeRO-3 进一步让参数常驻时也分片。计算一个层前先 AllGather 参数；如果前向结束就重新分片释放完整参数，那么反向时要再次收集；如果保留，则可省去第二次收集，但增加激活存续期间的显存开销。反向产生的参数梯度通常 ReduceScatter 给各自的所有者。这里的 AllGather 对象是参数，不是 TP+SP 入口的 Token 激活。
+
+对应实现：[Megatron Distributed Optimizer](https://docs.nvidia.com/megatron-core/developer-guide/0.17.0/user-guide/features/dist_optimizer.html)、[PyTorch FSDP](https://docs.pytorch.org/docs/main/distributed/fsdp.fully_shard.html)。ZeRO-1、2、3 的状态分片范围不同，不能只凭阶段名称断定所有实现具有完全相同的通信时序。
+
 ### Pipeline Parallel：按层分阶段
 
 PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 CP 的例子里，阶段之间点对点传递形状 [b, S, H] 的 microbatch 激活。反向沿相反方向传激活梯度。多个 microbatch 可以同时在不同阶段运行。
@@ -325,18 +426,34 @@ $$
 
 这是一个 microbatch 在一个 stage 边界的逻辑激活大小，不是 PP 组的总通信量。若激活沿 SP 分片或在多个 TP rank 上重复发送，需要按实际每条 P2P 边的张量布局重新统计；反向的激活梯度也另计。PP 的关键工程问题是 Microbatch 数量、Stage 负载均衡与 Pipeline Bubble。
 
+
+#### Pipeline 调度：GPipe 与 1F1B
+
+仍使用两个 PP Stage，每个 DP 副本在一次优化器 Step 中处理 4 个 Microbatch。两种调度都要保证本轮前向使用同一版本权重，等所有梯度累积完成后再更新。下图假设两个 Stage 的一次前向和反向耗时均为一个时间单位，忽略 P2P 通信时间，用于比较执行依赖。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：两个 Stage、四个 Microbatch 的 GPipe 与 1F1B 理想调度时序。"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/parallel-pipeline-schedule.svg" width="420" height="730" /><img width="820" height="475" src="../public/diagrams/parallel-pipeline-schedule.svg" alt="两个 Stage、四个 Microbatch 的 GPipe 与 1F1B 理想调度时序。" loading="lazy" /></picture></button></div>
+  <figcaption><div align="center">两个 Stage、四个 Microbatch 的 GPipe 与 1F1B 理想调度时序。</div></figcaption>
+</figure>
+</div>
+
+GPipe 先完成所有前向，再依次反向；Stage 0 必须保留前面各 Microbatch 的激活，直到对应反向开始。1F1B 在填满流水线之后交替执行 Forward 和 Backward，较早释放已反向完成的激活。在该理想例子中，两种方案都是 10 个时隙，每个 Stage 工作 8 个时隙，空闲率为 20%；区别主要是激活生命周期，不是 1F1B 必然减少同样条件下的空泡。
+
+对 P 个均衡 Stage、m 个 Microbatch 的理想非交错流水线，常用空泡比例为 (P−1)/(m+P−1)，前提是各 Stage 的相应计算阶段均衡、不计通信和额外等待。P=2、m=4 即 1/5。增加 Microbatch 数可摊薄填充和排空，但也改变每个 Step 的工作量或 Microbatch Shape；VPP 将物理 Stage 进一步拆成交错的虚拟阶段，可能减少空泡，同时增加通信边界。真实吞吐还要看 F/B 时长差异、Stage 负载不均、激活重计算及 P2P 的实际重叠。流水调度与气泡推导见 [Megatron-LM 的流水线并行论文](https://arxiv.org/abs/2104.04473)。
+
 ### Sequence Parallel：让部分激活不必在整个 TP 组复制
 
 在 Megatron 风格的 TP+SP 中，常将 Norm / 残差等位置的激活沿序列维保留为 $[B, S/T, H]$。进入需要完整 Token 的 Column Parallel GEMM 前，先在 TP 组 AllGather；Row Parallel GEMM 后使用 ReduceScatter，直接把输出恢复成 Token 分片。
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 760px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状"><img width="760" height="502" src="../public/diagrams/sequence-parallel-layout.svg" alt="TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状" loading="lazy" /></button></div>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/sequence-parallel-layout.svg" width="390" height="622" /><img width="760" height="502" src="../public/diagrams/sequence-parallel-layout.svg" alt="TP 组中 Sequence Parallel 的 Token 聚集与归约分片形状" loading="lazy" /></picture></button></div>
   <figcaption><div align="center">AllGather 恢复完整 Token，Row Parallel 产生部分和，ReduceScatter 求和后重新保留各自的 Token 分片。</div></figcaption>
 </figure>
 </div>
 
-具体接回上面的两卡 GEMM：每张卡先拿一个 token 的完整特征；列并行投影前沿序列 AllGather，恢复两个 token；后面的行并行投影将两卡对同一位置的贡献相加，ReduceScatter 再让每卡只留一个 token。中间不是把每张卡的输出特征拼齐。
+仍沿用 8 卡配置中的 TP2 组：B=2、S=4096、H=4096。SP 入口每张卡保存 [2,2048,4096] 的激活；AllGather 后恢复为 [2,4096,4096]（展平 M=8192）。列并行投影使用完整 Token，但只算本卡输出特征，行并行再产生 [2,4096,4096] 的部分和。ReduceScatter 求和后各卡恢复 [2,2048,4096]。中间不需要拼齐各卡的 FFN 输出特征。
 
 这解释了一个容易混淆的点：<strong>SP 和 CP 都出现“Token 切分”，但它们的目的和 Attention 跨卡依赖并不相同。</strong> SP 常用于降低 TP 场景中的激活冗余；CP 则要让超长上下文的 Attention 跨卡完成。
 
@@ -344,7 +461,7 @@ $$
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 660px">
-  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：张量并行切 Head 和上下文并行切 Token 的局部形状"><img width="660" height="282" src="../public/diagrams/tp-cp-shapes.svg" alt="张量并行切 Head 和上下文并行切 Token 的局部形状" loading="lazy" /></button></div>
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大：张量并行切 Head 和上下文并行切 Token 的局部形状"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/tp-cp-shapes.svg" width="390" height="420" /><img width="660" height="282" src="../public/diagrams/tp-cp-shapes.svg" alt="张量并行切 Head 和上下文并行切 Token 的局部形状" loading="lazy" /></picture></button></div>
   <figcaption><div align="center">标准 MHA 中，TP 沿 Head 维分组，CP 沿序列维分段；每个 Head 的宽度 Dₕ 不变。</div></figcaption>
 </figure>
 </div>
@@ -366,6 +483,9 @@ CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。F
 
 接下来要解决的是归一化：无论把 K/V 分片送到 Query 所在 GPU，还是留在原卡计算局部贡献，每个 Query 的最终权重都要用同一个全局分母。
 
+
+因果 Attention 的负载并不随连续 Token 分片均匀分配。假设一条 8 Token 序列沿 CP2 连续切分，前 4 个 Query 的可见 Key 对数为 1+2+3+4=10，后 4 个为 5+6+7+8=26。如果采用首尾配对分片，Rank 0 持有位置 1、2、7、8，Rank 1 持有 3、4、5、6，两组均有 18 对；这说明为何某些 CP 实现采用均衡的双端序列切分。该计数是因果依赖对数，不是实测耗时。反向需要将远端 Query 产生的 dK、dV 贡献归回拥有对应 K、V 的 Rank；共享参数在不同 CP 片段上产生的梯度也需汇总。
+
 ### Expert Parallel：把 Token 派发到拥有专家权重的 GPU
 
 EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若专家权重完整放在一张卡上，本地专家做 [Tₑ, H] → [Tₑ, Fₑ] → [Tₑ, H]。流程是 Dispatch → 专家 GEMM → Combine。如果同一个专家还做专家 TP，[Megatron 的 All-to-All dispatcher](https://docs.nvidia.com/megatron-core/developer-guide/latest/apidocs/core/core.transformer.moe.token_dispatcher.html) 可以在这两次 EP 通信之间，插入专家 GEMM 前的 AllGather 和 GEMM 后的 ReduceScatter。
@@ -380,6 +500,23 @@ EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若�
 </div>
 
 与 CP 的 Token-to-Token 注意力依赖不同，EP 的跨 GPU 通信来自 <strong>Router 选出的 Token-to-Expert 映射</strong>。实际通信量取决于专家分布、Token 数、Top-k 与负载不均；不是简单由专家数 $E$ 除以 EP 度就能判断耗时。没有 MoE 层的稠密模型也不需要 EP。
+
+### 专家张量并行（ETP）与片上 Tiling
+
+EP 决定不同专家归属哪些计算组；ETP（Expert Tensor Parallelism）切分某个专家的权重矩阵。以 8 个专家、4 张卡为例，EP4×ETP1 时每卡放两个完整专家；EP2×ETP2 时两个计算组各有四个专家，每个专家由组内两张卡共同计算。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 480px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：专家 FFN 的完整计算、ETP 跨卡切分与卡内 Tiling"><img width="480" height="730" src="../public/diagrams/parallel-etp-tiling.svg" alt="单个专家的完整计算、ETP 跨卡切分与卡内 Tiling" loading="lazy" /></button></div>
+  <figcaption><div align="center">单个专家的完整计算、ETP 跨卡切分与卡内 Tiling；示意 F=8。</div></figcaption>
+</figure>
+</div>
+
+图中只展示数学切分关系，不限定实际 Kernel 的分块大小。
+
+假设某个专家被分配 Tₑ 个 Token，输入宽 H，中间宽 F。ETP2 的每张卡持有 Gate、Up 的相同 F/2 通道子集，对应矩阵形状是 [H,F/2]；局部 SwiGLU 结果为 [Tₑ,F/2]。Down 权重按行切为 [F/2,H]，每卡得到 [Tₑ,H] 的部分和，需要按 ETP 的输出布局归约（可为 AllReduce 或相应的 ReduceScatter 等）。EP Combine 再按路由映射将专家贡献返给 Token 所属 Rank；具体通信可能融合或重排，但数学依赖不变。
+
+卡内如果又将这 F/2 个中间通道切成若干 Tile，Gate/Up 的对应通道仍可独立完成 SwiGLU，Down 对应的 K 段产生局部部分和。卡内累加与跨卡归约的数学原理相同，但前者受片上存储、核心布局和累加顺序限制，后者受互连及参数分片限制。即使单卡 GM 容量无限，有限的片上缓冲仍可能要求 Tiling；这不代表 MegaMoE 的具体 Tile 选择由 ETP 决定。
 
 ## 六　分布式 Attention 与跨设备归一化
 
@@ -460,7 +597,7 @@ Q、K、V 按 tile 搬到片上，分数和概率就地消费，避免把完整 
 
 当上下文被切到多个 GPU 时，每个 Query 都需要汇聚所有可见 Key 的贡献。不同算法对通信对象的选择，决定了性能特征。
 
-### Ring Attention：K/V 分片轮转
+#### Ring Attention：K/V 分片轮转
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure asb-figure--source" style="--asb-figure-width: 680px">
@@ -473,7 +610,7 @@ Q、K、V 按 tile 搬到片上，分数和概率就地消费，避免把完整 
 
 <strong>这里的 Ring 不是 Ring AllGather。</strong> Ring Attention 沿设备环传递 K/V 分片，让每个 Query 分片依次访问全局上下文；Ring AllGather 则是集合通信的一种实现算法，传输的可能是线性层输入激活。两者可以使用相似的网络拓扑，但通信对象、计算依赖和最终目的并不一样。
 
-### Tree Attention：Softmax 统计量的树形归约
+#### Tree Attention：Softmax 统计量的树形归约
 
 Ring Attention 的思路是把 K/V 分片沿环传到需要计算的位置；另一条路线是不搬运整段 K/V，而是让设备分别计算当前 Query 对本地 K/V 分片的贡献，再对结果进行归约。<strong>Tree Attention</strong>（这里指 *Topology-aware Decoding for Long-Context Attention on GPU Clusters*）主要面向分布式长上下文 <strong>decode</strong>，利用树形归约以及分层互连来降低跨设备传输与同步开销。
 
@@ -499,7 +636,7 @@ $$
 
 两者不能简单判断“哪个总是更快”：Ring Attention 的长序列训练 / prefill 路径与 Tree Attention 重点优化的长上下文 decode 路径并不完全相同，性能也受互连拓扑、序列长度、批大小和实现细节影响。
 
-### Ulysses：基于 All-to-All 的维度重排
+#### Ulysses：基于 All-to-All 的维度重排
 
 还有一种不同的分布式 Attention 思路：<strong>DeepSpeed Ulysses</strong> 在设备间进行 All-to-All，使数据由序列维切分转换为 Head 维切分；每张卡随后对自己的 Head 计算 Attention，再用一次逆向的 All-to-All 还原原先的序列分片。这两次通信都发生在 Attention 前向中，不是指反向传播。
 
@@ -507,9 +644,7 @@ $$
 
 参考：[DeepSpeed Ulysses](https://arxiv.org/abs/2309.14509)
 
-::: tip 同名概念：Tree-structured Attention
-上面的 Tree Attention 是一种<strong>跨设备的精确 Attention 归约算法</strong>。在推测解码、多分支推理或 Agent RL 中，“Tree Attention”还可能指根据<strong>共享前缀 / 树状生成路径</strong>复用计算的技术，例如 [DeFT](https://arxiv.org/abs/2404.00242) 和 [AREAL-DTA](https://arxiv.org/abs/2602.00482)。后者的“Tree”来自输入序列的分叉关系，而不是 GPU 归约拓扑。两类算法不能混为一谈。
-:::
+<strong>同名概念：Tree-structured Attention。</strong> 上面的 Tree Attention 是一种<strong>跨设备的精确 Attention 归约算法</strong>。在推测解码、多分支推理或 Agent RL 中，“Tree Attention”还可能指根据<strong>共享前缀 / 树状生成路径</strong>复用计算的技术，例如 [DeFT](https://arxiv.org/abs/2404.00242) 和 [AREAL-DTA](https://arxiv.org/abs/2602.00482)。后者的“Tree”来自输入序列的分叉关系，而不是 GPU 归约拓扑。两类算法不能混为一谈。
 
 <table align="center">
 <thead>
@@ -548,6 +683,37 @@ $$
 
 若再引入独立 CP 维度，可扩展为 $(d,p,t,c)$。但 <strong>SP 通常复用 TP 组</strong>，不能盲目把 SP 度再乘进 GPU 总数；EP 的具体映射还要考虑 Expert DP、Expert TP 等框架选择。
 
+
+### Rank 编排顺序与实际网络拓扑
+
+TP、PP、DP、CP 的切分对象与执行依赖是第一层概念；初始化进程组时选择 Rank 编排顺序，是另一层概念。一个模型层不会因为 order 字符串把 TP 写在 PP 前面，就变成先运行 TP 再运行 PP。order 决定多维坐标如何对应 global rank，从而决定哪些设备一起通信。
+
+仍使用 TP2×DP2×PP2，总共 8 张卡，假设机器 A 固定放 Rank 0–3，机器 B 放 Rank 4–7，约定 order 中左侧维度变化最快：
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：Rank 编排不同，机内 TP 组不变，跨机 DP/PP 组发生变化。"><picture data-full-figure><source media="(max-width: 640px)" srcset="../public/diagrams/mobile/parallel-rank-order.svg" width="420" height="621" /><img width="820" height="538" src="../public/diagrams/parallel-rank-order.svg" alt="Rank 编排不同，机内 TP 组不变，跨机 DP/PP 组发生变化。" loading="lazy" /></picture></button></div>
+  <figcaption><div align="center">Rank 编排不同，机内 TP 组不变，跨机 DP/PP 组发生变化。</div></figcaption>
+</figure>
+</div>
+
+| 并行组 | tp-dp-pp | tp-pp-dp |
+| --- | --- | --- |
+| Rank 公式 | r=t+2d+4p | r=t+2p+4d |
+| TP（机内） | (0,1)、(2,3)、(4,5)、(6,7) | (0,1)、(2,3)、(4,5)、(6,7) |
+| DP | (0,2)、(1,3)、(4,6)、(5,7)（机内） | (0,4)、(1,5)、(2,6)、(3,7)（跨机） |
+| PP | (0,4)、(1,5)、(2,6)、(3,7)（跨机） | (0,2)、(1,3)、(4,6)、(5,7)（机内） |
+
+两种配置的 TP 组都在机器内部；第一种 PP 跨机、DP 机内，第二种 DP 跨机、PP 机内。没有改变模型逻辑，也没有改变每种 collective 所需的数学操作，却改变了数据经过的物理链路。实际还要根据 TP 每层的通信频率、DP 梯度 Bucket 大小和 PP 激活传输计算代价，而不是只记 order 的名字。
+
+一般的多维 Rank 线性化是：每个坐标乘以它左侧各维并行度的乘积，再求和。例如 TP2×CP2×DP2×PP1，可按 tp-cp-dp 编排：r=t+2c+4d。此时 Rank 0 的 TP 组为 (0,1)，CP 组为 (0,2)，DP 组为 (0,4)，对应参数的梯度可能在 DP×CP 组合组内归约，CP 不产生另一份独立训练样本。
+
+MoE 模型通常在相同设备上形成两套分组。常见 Megatron 布局中，非专家层按 TP×CP×DP×PP 分组，路由专家层按 ETP×EP×EDP×PP 分组。ETP 切单个专家的权重，EP 分布专家，EDP 同步同一专家分片的梯度。举例：8 卡、TP2×DP4×CP1×PP1，取 ETP2×EP2×EDP2×PP1，同样占 8 卡；若专家布局采用 etp-ep-edp，Rank 0 的 ETP 组为 (0,1)、EP 组为 (0,2)、EDP 组为 (0,4)。这是示意的合法正交分组，并非所有 Megatron 配置都使用此顺序；EP、ETP、CP、PP 的实际组合需满足框架的约束。不能在 Dense 卡数公式后再盲目乘上 EP。详见 [Megatron RankGenerator](https://docs.nvidia.com/megatron-core/developer-guide/0.17.1/apidocs/core/core.parallel_state.html)。
+
+Megatron 常规 Rank 初始化顺序是 `tp-cp-ep-dp-pp`，其中非专家层的 RankGenerator 使用 CP（EP=1），专家层的 RankGenerator 使用 EP（CP=1），并将对应的张量维设为 ETP。因此 CP 在 EP 前面不表示两种通信必须依次执行，也不表示 CP 优先级高于 EP。常见训练入口还支持 `tp-cp-ep-pp-dp`，但两套分组必须满足实现中的兼容约束。TP 通信频繁，通常优先放在机内 NVLink 域；EP 的 Dispatch/Combine 同样昂贵，资源允许时尽量把 ETP×EP 一起放在高速域。PP 只在 Stage 边界交接，通常放外层，但并不是必然最后。可用每个组的实际字节数、频次和链路带宽选择拓扑，而不是认为 TP 天生必须在最内层。 对应 [Megatron 训练初始化的 order 选择](https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/training/initialize.py)。
+
+对于 ETP×EP 的拓扑取舍，假设两台机器各两张卡、ETP2×EP2。ETP-EP 时 ETP 组 (0,1)、(2,3) 在机内，而 EP 组 (0,2)、(1,3) 跨机；EP-ETP 则正好互换。这是理论 Rank 映射对照，不是宣称 Megatron 默认训练入口支持任意 order。更常见的目标是让 ETP 和 EP 的通信组都留在 NVLink 等高速域，并令较外层的 PP/DP 跨机。
+
 ### TP AllReduce 的通信量示例
 
 回到开头负责同一层的那两张卡。每一张卡在 Row Parallel 投影里只处理自己那部分输入特征，但两张卡都对同一个形状 $[2, 4096, 4096]$ 的输出贡献部分和。此处不启用 SP，且下游两张卡都需要完整的结果，因此用 AllReduce 相加。每卡的 BF16 部分和约为 <strong>64 MiB</strong>，和前面算出的 PP 边界激活同形，但这里传数据是为求和，不是把同一批数据交给下一段模型。
@@ -570,9 +736,42 @@ $$
 
 对应 TP+SP 的 AllGather，U 是收齐后的输入激活大小。对于 GEMM 后的 ReduceScatter 或 AllReduce，U 是每 rank 的完整部分和张量大小。这两处的 U 要分别按张量形状计算。
 
+
+### 一个训练 Step 的通信总账
+
+回到开篇 8 卡 Dense 示例。为了量化不同 Rank 编排对链路的影响，先构造一套可以手算的基线：TP2、DP2、PP2，24 层 MHA Transformer，每 Stage 12 个 block；H=4096，普通两层 FFN 的 F=11008；每个 DP 副本每 Step 跑 4 个 Microbatch，每个 2×4096 Token，Global Batch Size=16。QKV 采用合并投影，关闭 SP、CP、EP 和重计算；激活、激活梯度为 BF16，DP 梯度同步为 FP32；不计词嵌入、LM Head、Norm、Bias 和共享权重等额外通信。使用理想双卡 Ring，所有数字以每 Rank 发出的 payload 为口径，接收量相同。
+
+<div align="center" class="asb-figure-wrap">
+<figure class="asb-figure" style="--asb-figure-width: 820px">
+  <div align="center"><button class="asb-zoom-trigger" type="button" aria-label="放大图片：8 卡算例中每个 Rank 的 TP、PP、DP 逻辑发送量。"><img width="820" height="468" src="../public/diagrams/parallel-step-traffic.svg" alt="8 卡算例中每个 Rank 的 TP、PP、DP 逻辑发送量。" loading="lazy" /></button></div>
+  <figcaption><div align="center">8 卡算例中每个 Rank 的 TP、PP、DP 逻辑发送量。</div></figcaption>
+</figure>
+</div>
+
+隐藏激活 U=2×4096×4096×2 B=64 MiB。
+
+- TP：标准 block 的 Attention、MLP 各在前向输出和反向输入梯度处归约一次，合计 4 次 AllReduce。一个 Stage 12 个 block、4 个 Microbatch，单 Rank 4×12×4=192 次逻辑 AllReduce；每次发送 U，合计 12288 MiB（12 GiB）。
+- PP：对每个 Microbatch，Stage 0 向 Stage 1 发送前向激活，Stage 1 向 Stage 0 发送反向梯度。每个 PP Rank 每 Step 向另一 Stage 发送 4×64=256 MiB，并接收相同大小。这里假设纯 TP 的边界激活在 TP Rank 上复制，按实际两条 rank 对 rank 的 P2P 边分别计量，不是一个副本只传一次。
+- DP：普通 MHA 的 Q/K/V/O 共 4H² 个权重；两层普通 FFN 共 2HF 个权重。每 TP Rank 每 block 持有 (4H²+2HF)/2=78,643,200 个参数，12 层合计 943,718,400 个参数。FP32 梯度大小 3600 MiB。假设四个 Microbatch 的梯度累积完后进行一次逻辑 AllReduce，每 Rank 发送 3600 MiB；实现可以按 Bucket 分多次发送。SwiGLU 的权重数是其他口径，不能套用这笔账。
+
+| 通信维度 | 每 Rank 逻辑传输 | 每 Rank 发送量 |
+| --- | --- | ---: |
+| TP | 192 次 AR | 12288 MiB |
+| PP | 4 次 P2P 发送 | 256 MiB |
+| DP | 1 次完整梯度 AR（可能多个 Bucket） | 3600 MiB |
+| 合计 | 三种逻辑 payload | 16144 MiB |
+
+若使用上节的 tp-dp-pp，理想情况下只有 PP 的这部分数据跨机，8 张卡合计发出 2048 MiB；若采用 tp-pp-dp，则 DP 跨机，合计发出 28800 MiB。TP 仍在机内。这些都是发送端累加的逻辑有效数据，不包含同一消息在多跳网络中的重复计量、协议开销及真实物理链路的竞争。
+
+通信耗时不等于把总字节数除以某一个带宽：每种通信要采用对应拓扑的算法带宽，并加入启动延迟和串并行依赖。设某次操作的有效发送量为 U，匹配口径的有效带宽为 B，启动成本为 a，可用 a+U/B 估算一阶耗时。要计算整个 Step 的额外耗时，还应按实际关键路径而不是所有通信时间相加，因为通信可能彼此并行或与 GEMM 重叠。
+
+改变 SP、Distributed Optimizer 等方案后，需要重新代入各个边界的实际张量和 collective 类型：例如 TP+SP 的一对匹配 AG/RS 的理想 Ring 发送量等于一次同大小 AR，但相关 GEMM、激活占用和重叠机会不同；分布式优化器将 DP 梯度归约改为 RS 并增加更新后参数 AG，梯度和参数的精度也可能不同。按同样 943,718,400 个参数，DP2 的 FP32 梯度 RS 每 Rank 发送 1800 MiB，BF16 更新权重 AG 发送 900 MiB，共 2700 MiB；这不是 DDP 基线的附加通信，而是替代路径。若 SP 边界发送的激活沿 Token 均分，PP 的单边消息从 64 MiB 变为 32 MiB，还应按实际 P2P 布局重算。
+
 ### 通信与计算重叠的布局约束
 
 典型入口依赖是 <strong>AllGather → GEMM</strong>，先收齐算子要求的输入；出口依赖是 <strong>GEMM → ReduceScatter / AllReduce</strong>，先得到部分和再归约。拆成更小的 Chunk 后，某些输入收集、计算与输出归约可能流水化；但是否能重叠，要看 Buffer 生命周期、流同步、通信协议与硬件资源竞争。
+
+回到 Transformer 的前向，TP+SP 的 QKV、FFN Gate/Up 投影可以将输入 AllGather 与 GEMM 流水化；Attention O 投影和 FFN Down 投影在纯 TP 时对应 GEMM→AllReduce，在 TP+SP 时对应 GEMM→ReduceScatter。MoE 专家 Down 或 Grouped GEMM 之后则可以衔接 EP Combine，将已完成的专家输出逐块返还并加权汇总。这里讨论的是典型生产者与消费者的依赖关系，并不意味着每种融合在所有训练、推理框架中都已实现或始终更快。
 
 ### NCCL：通信算法还依赖具体拓扑与协议
 
@@ -655,36 +854,9 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 
 前面用一份 64 MiB 的激活说明跨卡归约；这不等于 Attention 的所有访存。回到同一批 token，单卡可能先把打分与归一化放进片上完成（FlashAttention），随后还要决定历史 KV 在 HBM 中怎么分配（PagedAttention），以及未留在本地的前缀怎样找回来（分层缓存）。这些优化和 TP / CP 可以同时使用，并不修改前文的并行坐标。
 
-### FlashAttention v1–v4 演进
+### FlashAttention 与并行轴的区别
 
-<div class="asb-table-kicker">FlashAttention 各版本的核心优化</div>
-
-<table align="center">
-<thead>
-<tr>
-<th>版本</th>
-<th>主要改变</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a href="https://arxiv.org/abs/2205.14135">FA1</a></td>
-<td>分块加载 Q、K、V，用 Online Softmax 在片上累积，避免把整张注意力矩阵写回 HBM。</td>
-</tr>
-<tr>
-<td><a href="https://arxiv.org/abs/2307.08691">FA2</a></td>
-<td>增加沿序列维的并行度，调整线程块内的 warp 分工，减少非矩阵乘操作和共享内存通信。</td>
-</tr>
-<tr>
-<td><a href="https://arxiv.org/abs/2407.08608">FA3</a></td>
-<td>面向 Hopper，利用 TMA 和 Tensor Core，把搬运、矩阵乘、Softmax 组织成异步流水，结合 warp specialization 并支持 FP8 路径。</td>
-</tr>
-<tr>
-<td><a href="https://arxiv.org/abs/2603.05451">FA4</a></td>
-<td>面向 Blackwell，使用更大的 tile、异步 MMA、指数近似与重缩放优化，并用 Tensor Memory 和双 CTA MMA 降低反向共享内存流量与原子累加。</td>
-</tr>
-</tbody>
-</table>
+FlashAttention 通过片上分块和 Online Softmax 降低单卡 Attention 的访存成本，不负责决定 Token 或 Head 在多卡之间如何分布。FA1→FA2 改进 IO 与并行，FA3/FA4 围绕异步搬运、Tensor Core 与 Softmax 的流水和新硬件资源继续优化。这些是单卡 Kernel 优化，与 TP/CP、Ring Attention 可以组合；更多结构见 [注意力机制总览](./attention-mechanisms-guide.md)。
 
 ### MHA、GQA、MQA、MLA 如何影响并行布局与 KV 体积
 
@@ -739,8 +911,4 @@ MLA（Multi-head Latent Attention）使用低秩潜变量压缩 KV。以 [DeepSe
 </tbody>
 </table>
 
-如果希望把缓存复用和卸载交给一个外置层，LMCache 关注的是 KV Cache 跨请求的复用、卸载和跨存储层迁移。常见层级包括 GPU HBM（活跃工作集）、CPU DRAM（热缓存）、本地 SSD / NVMe，以及远端存储。前缀复用、缓存卸载和 Prefill/Decode 间的传输是相关但不同的使用方式。
-
-如果 Prefill 和 Decode 分在不同机器，前缀还要跨服务节点交接。Mooncake 利用集群的 CPU 内存、存储设备与网络资源，跨 Prefill 和 Decode 阶段传输、管理 KV Cache，从系统级减少重复计算和资源闲置。
-
-如果希望就在 SGLang 内按层管理前缀，HiCache 可以按 GPU HBM、CPU 主机内存和外部 / 分布式存储的层级理解。它与 PagedAttention 不是互斥方案：前者关注缓存层次与迁移，后者关注 KV 的逻辑块和物理块映射。
+三者分别从引擎外存储层、PD 分离的集群缓存池、引擎内多级缓存解决复用与迁移；相关存储层包括 GPU HBM、CPU DRAM、本地或远端存储。它们与 PagedAttention 的块管理不是互斥方案，也不直接改变模型并行维度。更多缓存机制见 [Prefill、Decode 与 KV Cache](./prefill-decode-kv-cache.md)。
