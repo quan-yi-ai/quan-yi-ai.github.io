@@ -117,6 +117,11 @@ tags: [hardware-communication, training]
 <td>每个副本处理不同样本；训练时同步梯度或分片状态</td>
 </tr>
 <tr>
+<td>参数、梯度和优化器状态的常驻显存太大</td>
+<td>FSDP（Fully Sharded Data Parallel，全分片数据并行）/ ZeRO</td>
+<td>沿 DP 组分片训练状态；按需聚合参数、归约梯度，不新增计算并行维</td>
+</tr>
+<tr>
 <td>单层权重 / GEMM 太大</td>
 <td>TP</td>
 <td>按 Head 或矩阵特征切；产生归约或收集通信</td>
@@ -173,6 +178,7 @@ tags: [hardware-communication, training]
 <tr><th scope="row">TP</th><td><strong>切层内张量</strong><br /><strong>权重：</strong>保留各层；可分片的矩阵约为 1/TP，Norm 等参数可复制。<br /><strong>KV Cache：</strong>标准 MHA 可按 KV head 均分；GQA/MQA 不一定能均分，部分实现会复制 KV head。<br /><strong>激活：</strong>Attention 和 FFN 内部的部分张量按 head 或特征切；未开启 SP 时，层内部分边界的残差流及其 Norm、Dropout 输入仍在 TP 组内复制。<br /><strong>梯度与优化器状态：</strong>分片权重对应的梯度和优化器状态也分片；复制的参数不满足统一的 1/TP。</td></tr>
 <tr><th scope="row">PP</th><td><strong>切层</strong><br /><strong>权重：</strong>只持有本阶段的层；层数均匀不代表参数量均匀。<br /><strong>KV Cache：</strong>同一请求只缓存本阶段各层的 K/V；各层规格一致且层数均分时，约为 1/PP。<br /><strong>激活：</strong>保存本阶段所需激活；峰值还取决于同时在途的 microbatch、调度和重计算。<br /><strong>梯度与优化器状态：</strong>只对应本阶段持有的参数。</td></tr>
 <tr><th scope="row">DP</th><td><strong>切样本</strong><br /><strong>权重：</strong>普通 DP 每个副本都有完整的逻辑模型；只用 DP 时每卡一份。<br /><strong>KV Cache：</strong>推理副本各自缓存所服务的请求，不因 DP 切分同一请求的 K/V。<br /><strong>激活：</strong>每卡只保存本地样本的激活；单个样本的层内张量不因 DP 切分。<br /><strong>梯度与优化器状态：</strong>普通 DP 每个副本保留完整梯度和优化器状态，并在更新前同步梯度；ZeRO 按阶段分片。</td></tr>
+<tr><th scope="row">FSDP / FSDP2</th><td><strong>沿 DP 组切训练状态</strong><br /><strong>权重：</strong>全分片时，每个 rank 常驻约 1/DP，计算前临时聚合当前模块的参数。<br /><strong>KV Cache：</strong>不负责推理 KV Cache 的切分。<br /><strong>激活：</strong>各 rank 保存本地样本需要的激活，FSDP 本身不切分激活。<br /><strong>梯度与优化器状态：</strong>梯度 ReduceScatter 后由对应 rank 更新本地参数分片和优化器状态。</td></tr>
 <tr><th scope="row">CP</th><td><strong>切上下文 token</strong><br /><strong>权重：</strong>参数不因 CP 分片。<br /><strong>KV Cache：</strong>如果推理实现也沿 token 分片缓存，持久 K/V 可约为 1/CP；训练中本地 K/V 分片不等于推理 KV Cache。<br /><strong>激活：</strong>逐 token 的激活在均分时约为 1/CP；Attention 的临时缓冲取决于通信实现。<br /><strong>梯度与优化器状态：</strong>梯度贡献需跨 CP 组汇总；参数梯度和优化器状态本身不因 CP 分片。</td></tr>
 <tr><th scope="row">SP</th><td><strong>在 TP 组内切部分激活的 token</strong><br /><strong>权重：</strong>沿用 TP 的权重布局，不再切一遍。<br /><strong>KV Cache：</strong>沿用 Attention 的 TP 布局，SP 本身不切缓存。<br /><strong>激活：</strong>Norm、Dropout 和残差路径上的部分激活沿 token 切；进入相应 GEMM 前会聚集 token，不是整层激活都除以 TP。<br /><strong>梯度与优化器状态：</strong>沿用 TP 布局；SP 不新增梯度或优化器状态分片。</td></tr>
 <tr><th scope="row">EP</th><td><strong>切路由专家</strong><br /><strong>权重：</strong>各卡只放分配给自己的路由专家；均匀分配时专家数约为 1/EP。Attention 和共享专家不由 EP 这一维切分。<br /><strong>KV Cache：</strong>EP 本身不改变 Attention 的 KV Cache 布局。<br /><strong>激活：</strong>专家计算处理所有被派发到本地专家的 token，也包括其他卡发来的 token；峰值随路由和负载变化。<br /><strong>梯度与优化器状态：</strong>本地持有路由专家的梯度和优化器状态；非路由专家部分遵循其自身的并行布局。</td></tr>
@@ -411,6 +417,69 @@ FSDP / ZeRO-3 进一步让参数常驻时也分片。计算一个层前先 AllGa
 
 对应实现：[Megatron Distributed Optimizer](https://docs.nvidia.com/megatron-core/developer-guide/0.17.0/user-guide/features/dist_optimizer.html)、[PyTorch FSDP](https://docs.pytorch.org/docs/main/distributed/fsdp.fully_shard.html)。ZeRO-1、2、3 的状态分片范围不同，不能只凭阶段名称断定所有实现具有完全相同的通信时序。
 
+#### FSDP 的参数生命周期和 ZeRO
+
+以下为全分片模式且前向之后立即重新分片的示意。两卡处理不同样本：
+
+```text
+                rank 0                  rank 1
+常驻            W0                      W1
+前向前               └─ 参数 AllGather ─┘
+计算前向        样本 A × W               样本 B × W
+前向后          释放完整 W               释放完整 W
+反向前               └─ 参数 AllGather ─┘
+计算反向        A 的局部梯度             B 的局部梯度
+反向后               └─ 梯度 ReduceScatter ─┘
+参数更新        更新 W0                  更新 W1
+```
+
+<table align="center">
+<thead><tr><th>方案</th><th>权重常驻</th><th>梯度</th><th>优化器状态</th></tr></thead>
+<tbody>
+<tr><td>DDP</td><td>复制</td><td>复制</td><td>复制</td></tr>
+<tr><td>ZeRO-1</td><td>复制</td><td>通常复制</td><td>分片</td></tr>
+<tr><td>ZeRO-2</td><td>复制</td><td>分片</td><td>分片</td></tr>
+<tr><td>ZeRO-3 / FSDP 全分片</td><td>分片</td><td>分片</td><td>分片</td></tr>
+</tbody>
+</table>
+
+这里的复制或分片是相对于同一 DP 组的局部计算模型，不是相对于 TP/PP 分工之前的整个模型。FSDP2 同样支持全分片，也支持后面介绍的混合分片。
+
+#### FSDP2 与 TP、PP 的进程组
+
+FSDP2 用 DTensor（分布式张量）表示逐参数分片，通过 `fully_shard` 划分模块的参数聚合单元；FSDP1 常将若干参数合成 FlatParameter。FSDP 与 ZeRO-3 都可以分片常驻参数、梯度和优化器状态，但具体预取、释放和同步时序并不相同。叠加 TP 和 PP 时，FSDP 只聚合**同一 PP Stage、同一 TP 坐标**的参数片，不会把整个模型临时拼回一张卡。
+
+沿用开头的 8 卡、TP2 × PP2 × DP2 例子，按 `tp-pp-dp` 排列 rank：
+
+```text
+                        PP Stage 0               PP Stage 1
+DP 副本 0                GPU 0、1      ──P2P──→     GPU 2、3
+DP 副本 1                GPU 4、5      ──P2P──→     GPU 6、7
+
+TP 组    (0,1) (2,3) (4,5) (6,7)
+PP 组    (0,2) (1,3) (4,6) (5,7)
+FSDP 组  (0,4) (1,5) (2,6) (3,7)
+```
+
+其中 GPU 0 和 GPU 4 各持有相同 TP 权重分片的一部分。计算前，这两张卡互相 AllGather，恢复同一份 TP 分片，再分别处理两个 DP 副本的样本。FSDP 复用 DP 轴，总卡数仍是 8，不再额外乘一个 FSDP 度。
+
+假设本层逻辑权重为 `W[4096,8192]`，按 BF16 计为 64 MiB。TP2 沿输出特征切出两份，每份 32 MiB；FSDP2 再把每份的常驻存储摊到两个 DP rank，每卡 16 MiB，用时聚合回 32 MiB。这是形状示意；FSDP2 默认沿实际存储张量的第 0 维切，不一定对应逻辑矩阵的同一条轴。
+
+<table align="center">
+<thead><tr><th>固定 8 卡的布局</th><th>本层每个参与 rank 常驻权重</th><th>本层 GEMM 前聚合后的权重</th></tr></thead>
+<tbody>
+<tr><td>FSDP8</td><td>8 MiB</td><td>64 MiB</td></tr>
+<tr><td>FSDP4 × TP2</td><td>8 MiB</td><td>32 MiB</td></tr>
+<tr><td>FSDP2 × TP2 × PP2</td><td>16 MiB</td><td>32 MiB</td></tr>
+</tbody>
+</table>
+
+最后一行，本层只在一个 Stage 的四张卡上；若两段参数量均衡，整模型的常驻权重仍近似均摊到八张卡。以上只算权重。实际峰值还取决于存储和计算精度、梯度及优化器状态、激活、当前和预取模块的聚合缓冲。比较不同布局时，也要按实际 DP 副本数重新对齐全局 batch。
+
+#### HSDP 的节点内分片与跨节点复制
+
+HSDP（Hybrid Sharded Data Parallel，混合分片数据并行）将分片限制在高速通信域。两台机器各有四张卡时，可以在每台机器内做四路 FSDP，再跨节点复制两份相同的分片布局。参数 AllGather 留在机内；梯度在机内 ReduceScatter 后，跨机对同一份参数分片的梯度做 AllReduce。相对全局 FSDP8，HSDP 用更多常驻存储换取更少跨节点的参数聚合，但梯度同步仍然跨机。若各状态按相同方式分片并在节点间复制，每个 rank 常驻的是局部模型对应状态的 1/4，而不是 1/8。
+
 ### Pipeline Parallel：按层分阶段
 
 PP 把连续的一组完整 block 放到每个阶段。在未叠加 TP、SP 或 CP 的例子里，阶段之间点对点传递形状 [b, S, H] 的 microbatch 激活。反向沿相反方向传激活梯度。多个 microbatch 可以同时在不同阶段运行。
@@ -486,6 +555,10 @@ CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。F
 
 因果 Attention 的负载并不随连续 Token 分片均匀分配。假设一条 8 Token 序列沿 CP2 连续切分，前 4 个 Query 的可见 Key 对数为 1+2+3+4=10，后 4 个为 5+6+7+8=26。如果采用首尾配对分片，Rank 0 持有位置 1、2、7、8，Rank 1 持有 3、4、5、6，两组均有 18 对；这说明为何某些 CP 实现采用均衡的双端序列切分。该计数是因果依赖对数，不是实测耗时。反向需要将远端 Query 产生的 dK、dV 贡献归回拥有对应 K、V 的 Rank；共享参数在不同 CP 片段上产生的梯度也需汇总。
 
+#### DP、CP 与 FSDP 的分组边界
+
+CP 组的 rank 分工处理同一个样本，因此 CP 度不计入全局 batch 的数据副本数。以 TP2 × CP2 × DP2 为例，若 rank 按 TP、CP、DP 由内到外排列，GPU 0 分别与 GPU 1 做 TP、与 GPU 2 做 CP、与 GPU 4 处理不同样本。在同步同一权重的梯度时，需要汇总不同样本和同一样本的不同上下文片段。有些框架将 DP 和 CP rank 合在共享参数的状态分片或梯度同步组中，这并不增加独立样本副本。
+
 ### Expert Parallel：把 Token 派发到拥有专家权重的 GPU
 
 EP 中 E 代表专家总数，Tₑ 代表路由到专家 e 的 token 数。若专家权重完整放在一张卡上，本地专家做 [Tₑ, H] → [Tₑ, Fₑ] → [Tₑ, H]。流程是 Dispatch → 专家 GEMM → Combine。如果同一个专家还做专家 TP，[Megatron 的 All-to-All dispatcher](https://docs.nvidia.com/megatron-core/developer-guide/latest/apidocs/core/core.transformer.moe.token_dispatcher.html) 可以在这两次 EP 通信之间，插入专家 GEMM 前的 AllGather 和 GEMM 后的 ReduceScatter。
@@ -517,6 +590,10 @@ EP 决定不同专家归属哪些计算组；ETP（Expert Tensor Parallelism）�
 假设某个专家被分配 Tₑ 个 Token，输入宽 H，中间宽 F。ETP2 的每张卡持有 Gate、Up 的相同 F/2 通道子集，对应矩阵形状是 [H,F/2]；局部 SwiGLU 结果为 [Tₑ,F/2]。Down 权重按行切为 [F/2,H]，每卡得到 [Tₑ,H] 的部分和，需要按 ETP 的输出布局归约（可为 AllReduce 或相应的 ReduceScatter 等）。EP Combine 再按路由映射将专家贡献返给 Token 所属 Rank；具体通信可能融合或重排，但数学依赖不变。
 
 卡内如果又将这 F/2 个中间通道切成若干 Tile，Gate/Up 的对应通道仍可独立完成 SwiGLU，Down 对应的 K 段产生局部部分和。卡内累加与跨卡归约的数学原理相同，但前者受片上存储、核心布局和累加顺序限制，后者受互连及参数分片限制。即使单卡 GM 容量无限，有限的片上缓冲仍可能要求 Tiling；这不代表 MegaMoE 的具体 Tile 选择由 ETP 决定。
+
+### Expert-DP 的梯度同步与状态分片
+
+以 EP4 × Expert-DP2 为例，两个 EP 组各持有同一套专家身份，组内不同 rank 放不同专家并负责 Dispatch、Combine；同一专家的两份副本，才在对应的 Expert-DP 组同步梯度，或分片其训练状态。如果专家内部还做 ETP，状态分组还要固定 ETP 坐标。Attention、Router 与共享专家按各自的参数布局处理，不能把 EP、ETP 和 Expert-DP 再乘到 Dense 层的并行配置上。
 
 ## 六　分布式 Attention 与跨设备归一化
 
@@ -767,6 +844,12 @@ $$
 
 改变 SP、Distributed Optimizer 等方案后，需要重新代入各个边界的实际张量和 collective 类型：例如 TP+SP 的一对匹配 AG/RS 的理想 Ring 发送量等于一次同大小 AR，但相关 GEMM、激活占用和重叠机会不同；分布式优化器将 DP 梯度归约改为 RS 并增加更新后参数 AG，梯度和参数的精度也可能不同。按同样 943,718,400 个参数，DP2 的 FP32 梯度 RS 每 Rank 发送 1800 MiB，BF16 更新权重 AG 发送 900 MiB，共 2700 MiB；这不是 DDP 基线的附加通信，而是替代路径。若 SP 边界发送的激活沿 Token 均分，PP 的单边消息从 64 MiB 变为 32 MiB，还应按实际 P2P 布局重算。
 
+#### 同一算例启用 FSDP2 后的通信量
+
+仍沿用上面的 DP2、每 Step 四个 microbatch，以及每 rank 943,718,400 个 TP/PP 局部参数。若参数聚合用 BF16、梯度归约用 FP32，单次逻辑 AllGather 和 ReduceScatter 的发送量分别为 900 MiB 和 1800 MiB。这里把这一 Stage 的各模块通信加总，不代表每次实际聚合整个 Stage。
+
+如果每个 microbatch 前向后都重新分片，且反向也重新聚合参数，四个 microbatch 的参数发送量为 7200 MiB。每次反向都同步梯度时，参数和梯度共发送 14400 MiB；若只在 Step 末同步一次梯度，共发送 9000 MiB，代价是此前可能需要保留未分片的累积梯度。上面的 DDP 口径是每 Step 发送 3600 MiB 梯度。这些数字只比较同一个 DP 轴，不包含不变的 TP 和 PP 通信，也不代表实际耗时。
+
 ### 通信与计算重叠的布局约束
 
 典型入口依赖是 <strong>AllGather → GEMM</strong>，先收齐算子要求的输入；出口依赖是 <strong>GEMM → ReduceScatter / AllReduce</strong>，先得到部分和再归约。拆成更小的 Chunk 后，某些输入收集、计算与输出归约可能流水化；但是否能重叠，要看 Buffer 生命周期、流同步、通信协议与硬件资源竞争。
@@ -842,6 +925,12 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 
 <strong>Q：为什么 Ring/Tree Attention 不能直接等同于 NCCL 的 Ring/Tree？</strong> 因为前者规定 Attention 如何组织 Query、K/V 与 Softmax 统计量；后者是集合通信的一种底层实现路线，两者处于不同抽象层。
 
+### 选择组合并行配置
+
+- 先区分常驻训练状态、层内 GEMM、层数、长序列和专家负载各自的瓶颈；再确定 TP、PP、CP、EP、DP 的计算分工，以及 SP 与 FSDP/ZeRO/HSDP 的存储布局。
+- 核对各通信组的参数身份和物理拓扑。估算每次通信对象的实际大小、频次和跨链路带宽，再沿执行关键路径衡量能否重叠。
+- 对照实验保持全局有效 token 数、精度及目标质量一致，核对梯度归一化和数值结果后再比较吞吐、MFU 和显存峰值。换并行配置恢复 Checkpoint 或同步 Rollout 权重时，按实际参数身份和分片布局重新分布。
+
 ## 结论：并行的核心是数据所有权与依赖
 
 从单卡到多卡，最重要的不是列出多少种并行名称，而是把每个边界写成三个问题：
@@ -865,6 +954,12 @@ FlashAttention 通过片上分块和 Online Softmax 降低单卡 Attention 的�
 MLA（Multi-head Latent Attention）使用低秩潜变量压缩 KV。以 [DeepSeek-V2](https://arxiv.org/abs/2405.04434) 为例，缓存可保留宽度 Lᵥ 的 KV latent 和宽度 R 的独立 RoPE key 分量。两者精度相同时，对应的 payload 是 (Lᵥ + R) · w。实现可以吸收部分上投影，避免每步都显式展开全部历史 K、V。
 
 对于 TP 切分，必须核对 Q Head 数、KV Head 数与 TP 度的整除关系；GQA/MQA 的 KV Head 很少时，具体实现可能采取复制、共享或其他策略，而不是强行平均分配。
+
+### Prefill Context Parallel 与 Decode Context Parallel
+
+训练 CP 切分同一样本的上下文。推理里，Prefill Context Parallel（PCP）主要将长 prompt 的 Query 和 token 计算分到多张卡；Decode Context Parallel（DCP）主要将同一请求的历史 KV Cache 沿 token 分片。解码时各卡读取本地 K/V，计算同一个 Query 的局部贡献，再合并归一化所需的统计量和输出。以 vLLM 为例，DCP 可以复用已有设备，不应把 DCP 度再乘进总卡数；兼容条件和实际数据交换取决于 Attention 实现。
+
+例如 MQA 只有一个 KV head，head 维度为 128。若缓存 4096 个 token，BF16 的每层 K/V payload 为 2 MiB（K 和 V 各一份，每元素 2 B）。假设 TP4 复制了四份相同的 KV Cache，每卡各存 2 MiB；启用沿 token 均匀分片的 DCP4 后，每卡约存 0.5 MiB。它也分担长上下文的 KV 读取，但增加对局部 Attention 结果的通信，短上下文未必更快。
 
 ### PagedAttention 与多级 KV Cache
 
