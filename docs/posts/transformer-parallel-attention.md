@@ -168,7 +168,7 @@ tags: [hardware-communication, training]
 
 开头的 8 卡示例把两者组合起来：两个 DP 副本处理不同样本，而一个副本内部的 TP 卡共同计算同一层。这里的“副本”指整个模型副本，不是指一张卡。
 
-### 六种并行下，每张卡存什么？
+### 多维并行下，每张卡存什么？ {#六种并行下-每张卡存什么}
 
 两卡例子已经分清了按样本和按特征切分。把同样的判断扩到 8 卡：先确认一份模型由哪些卡合算，再看权重、激活和缓存有没有随这条轴一起切。下表只看所列策略本身带来的变化，SP 一行以 Megatron 的 TP+SP 为准。KV Cache 指推理时保存的缓存，激活、梯度和优化器状态主要看训练。均匀切分时的“约为几分之一”只适用于被切分的部分，不是整卡峰值显存的比例。
 
@@ -178,7 +178,7 @@ tags: [hardware-communication, training]
 <tr><th scope="row">TP</th><td><strong>切层内张量</strong><br /><strong>权重：</strong>保留各层；可分片的矩阵约为 1/TP，Norm 等参数可复制。<br /><strong>KV Cache：</strong>标准 MHA 可按 KV head 均分；GQA/MQA 不一定能均分，部分实现会复制 KV head。<br /><strong>激活：</strong>Attention 和 FFN 内部的部分张量按 head 或特征切；未开启 SP 时，层内部分边界的残差流及其 Norm、Dropout 输入仍在 TP 组内复制。<br /><strong>梯度与优化器状态：</strong>分片权重对应的梯度和优化器状态也分片；复制的参数不满足统一的 1/TP。</td></tr>
 <tr><th scope="row">PP</th><td><strong>切层</strong><br /><strong>权重：</strong>只持有本阶段的层；层数均匀不代表参数量均匀。<br /><strong>KV Cache：</strong>同一请求只缓存本阶段各层的 K/V；各层规格一致且层数均分时，约为 1/PP。<br /><strong>激活：</strong>保存本阶段所需激活；峰值还取决于同时在途的 microbatch、调度和重计算。<br /><strong>梯度与优化器状态：</strong>只对应本阶段持有的参数。</td></tr>
 <tr><th scope="row">DP</th><td><strong>切样本</strong><br /><strong>权重：</strong>普通 DP 每个副本都有完整的逻辑模型；只用 DP 时每卡一份。<br /><strong>KV Cache：</strong>推理副本各自缓存所服务的请求，不因 DP 切分同一请求的 K/V。<br /><strong>激活：</strong>每卡只保存本地样本的激活；单个样本的层内张量不因 DP 切分。<br /><strong>梯度与优化器状态：</strong>普通 DP 每个副本保留完整梯度和优化器状态，并在更新前同步梯度；ZeRO 按阶段分片。</td></tr>
-<tr><th scope="row">FSDP / FSDP2</th><td><strong>沿 DP 组切训练状态</strong><br /><strong>权重：</strong>全分片时，每个 rank 常驻约 1/DP，计算前临时聚合当前模块的参数。<br /><strong>KV Cache：</strong>不负责推理 KV Cache 的切分。<br /><strong>激活：</strong>各 rank 保存本地样本需要的激活，FSDP 本身不切分激活。<br /><strong>梯度与优化器状态：</strong>梯度 ReduceScatter 后由对应 rank 更新本地参数分片和优化器状态。</td></tr>
+<tr><th scope="row">FSDP / FSDP2</th><td><strong>沿 DP 组切训练状态</strong><br /><strong>权重：</strong>全分片时，每个 rank 常驻约 1/DP，计算前临时聚合当前模块的参数。<br /><strong>KV Cache：</strong>不负责推理 KV Cache 的切分。<br /><strong>激活：</strong>各 rank 保存本地样本需要的激活，FSDP 本身不切分激活。<br /><strong>梯度与优化器状态：</strong>梯度 ReduceScatter 后由对应 rank 更新本地参数分片和优化器状态。完整模块参数、临时梯度、预取缓冲和激活仍会形成显存峰值。</td></tr>
 <tr><th scope="row">CP</th><td><strong>切上下文 token</strong><br /><strong>权重：</strong>参数不因 CP 分片。<br /><strong>KV Cache：</strong>如果推理实现也沿 token 分片缓存，持久 K/V 可约为 1/CP；训练中本地 K/V 分片不等于推理 KV Cache。<br /><strong>激活：</strong>逐 token 的激活在均分时约为 1/CP；Attention 的临时缓冲取决于通信实现。<br /><strong>梯度与优化器状态：</strong>梯度贡献需跨 CP 组汇总；参数梯度和优化器状态本身不因 CP 分片。</td></tr>
 <tr><th scope="row">SP</th><td><strong>在 TP 组内切部分激活的 token</strong><br /><strong>权重：</strong>沿用 TP 的权重布局，不再切一遍。<br /><strong>KV Cache：</strong>沿用 Attention 的 TP 布局，SP 本身不切缓存。<br /><strong>激活：</strong>Norm、Dropout 和残差路径上的部分激活沿 token 切；进入相应 GEMM 前会聚集 token，不是整层激活都除以 TP。<br /><strong>梯度与优化器状态：</strong>沿用 TP 布局；SP 不新增梯度或优化器状态分片。</td></tr>
 <tr><th scope="row">EP</th><td><strong>切路由专家</strong><br /><strong>权重：</strong>各卡只放分配给自己的路由专家；均匀分配时专家数约为 1/EP。Attention 和共享专家不由 EP 这一维切分。<br /><strong>KV Cache：</strong>EP 本身不改变 Attention 的 KV Cache 布局。<br /><strong>激活：</strong>专家计算处理所有被派发到本地专家的 token，也包括其他卡发来的 token；峰值随路由和负载变化。<br /><strong>梯度与优化器状态：</strong>本地持有路由专家的梯度和优化器状态；非路由专家部分遵循其自身的并行布局。</td></tr>
@@ -434,12 +434,13 @@ FSDP / ZeRO-3 进一步让参数常驻时也分片。计算一个层前先 AllGa
 ```
 
 <table align="center">
-<thead><tr><th>方案</th><th>权重常驻</th><th>梯度</th><th>优化器状态</th></tr></thead>
+<thead><tr><th>方案</th><th>权重常驻</th><th>梯度</th><th>优化器状态</th><th>常见通信</th></tr></thead>
 <tbody>
-<tr><td>DDP</td><td>复制</td><td>复制</td><td>复制</td></tr>
-<tr><td>ZeRO-1</td><td>复制</td><td>通常复制</td><td>分片</td></tr>
-<tr><td>ZeRO-2</td><td>复制</td><td>分片</td><td>分片</td></tr>
-<tr><td>ZeRO-3 / FSDP 全分片</td><td>分片</td><td>分片</td><td>分片</td></tr>
+<tr><td>DDP</td><td>复制</td><td>复制</td><td>复制</td><td>梯度 AllReduce</td></tr>
+<tr><td>ZeRO-1</td><td>复制</td><td>通常复制</td><td>分片</td><td>梯度同步、更新后参数同步</td></tr>
+<tr><td>ZeRO-2</td><td>复制</td><td>分片</td><td>分片</td><td>梯度 ReduceScatter、更新后参数 AllGather 等</td></tr>
+<tr><td>ZeRO-3 / FSDP 全分片</td><td>分片</td><td>分片</td><td>分片</td><td>计算前参数 AllGather、反向梯度 ReduceScatter</td></tr>
+<tr><td>FSDP2</td><td>全分片或混合分片</td><td>与参数布局对应</td><td>与本地参数分片对应</td><td>按模块聚合、预取参数与归约梯度</td></tr>
 </tbody>
 </table>
 
@@ -466,19 +467,41 @@ FSDP 组  (0,4) (1,5) (2,6) (3,7)
 假设本层逻辑权重为 `W[4096,8192]`，按 BF16 计为 64 MiB。TP2 沿输出特征切出两份，每份 32 MiB；FSDP2 再把每份的常驻存储摊到两个 DP rank，每卡 16 MiB，用时聚合回 32 MiB。这是形状示意；FSDP2 默认沿实际存储张量的第 0 维切，不一定对应逻辑矩阵的同一条轴。
 
 <table align="center">
-<thead><tr><th>固定 8 卡的布局</th><th>本层每个参与 rank 常驻权重</th><th>本层 GEMM 前聚合后的权重</th></tr></thead>
+<thead><tr><th>固定 8 卡的布局</th><th>本层每个参与 rank 常驻权重</th><th>本层 GEMM 前聚合后的权重</th><th>计算分工</th></tr></thead>
 <tbody>
-<tr><td>FSDP8</td><td>8 MiB</td><td>64 MiB</td></tr>
-<tr><td>FSDP4 × TP2</td><td>8 MiB</td><td>32 MiB</td></tr>
-<tr><td>FSDP2 × TP2 × PP2</td><td>16 MiB</td><td>32 MiB</td></tr>
+<tr><td>FSDP8</td><td>8 MiB</td><td>64 MiB</td><td>每卡独立处理本地样本</td></tr>
+<tr><td>FSDP4 × TP2</td><td>8 MiB</td><td>32 MiB</td><td>两卡共同计算同一副本的输出特征</td></tr>
+<tr><td>FSDP2 × TP2 × PP2</td><td>16 MiB</td><td>32 MiB</td><td>两卡共同计算本阶段；本层仅在四张卡上</td></tr>
 </tbody>
 </table>
 
-最后一行，本层只在一个 Stage 的四张卡上；若两段参数量均衡，整模型的常驻权重仍近似均摊到八张卡。以上只算权重。实际峰值还取决于存储和计算精度、梯度及优化器状态、激活、当前和预取模块的聚合缓冲。比较不同布局时，也要按实际 DP 副本数重新对齐全局 batch。
+最后一行，本层只在一个 Stage 的四张卡上；若两段参数量均衡，整模型的常驻权重仍近似均摊到八张卡。以上只算权重。实际峰值还取决于存储和计算精度、梯度及优化器状态、激活、当前和预取模块的聚合缓冲。比较不同布局时，也要按实际 DP 副本数重新对齐全局 batch。FSDP8 与 FSDP4 × TP2 的常驻权重相同，但后者恢复的单层权重和每个 rank 对同一本地微批的线性层计算量都约减半；代价是增加 TP 激活通信。
+
+FSDP 不会自动切分每个样本的层内计算、上下文或激活。因此即使常驻模型状态已经均摊，也仍有与其他策略组合的必要。
+
+<table align="center">
+<thead><tr><th>组合</th><th>解决的问题</th><th>通信与布局约束</th></tr></thead>
+<tbody>
+<tr><td>FSDP + TP</td><td>单层临时权重或 GEMM 仍然过大</td><td>固定 TP 坐标聚合权重，TP 组另做层内激活通信</td></tr>
+<tr><td>FSDP + PP</td><td>模型太深，分阶段减少每卡持有的层数</td><td>PP 传激活和激活梯度，FSDP 在同一 Stage 内同步；考虑流水线气泡和在途激活</td></tr>
+<tr><td>FSDP + SP</td><td>TP 组的 Norm、残差等激活重复占用显存</td><td>SP 的 AllGather 收集激活，FSDP 的 AllGather 收集权重；SP 通常复用 TP 组</td></tr>
+<tr><td>FSDP + CP</td><td>单条长序列的 Attention 与激活压力过大</td><td>CP 交换 K/V 或 Attention 统计量；同身份参数的梯度需要汇总各上下文片段</td></tr>
+<tr><td>FSDP + EP / ETP</td><td>专家太多或单个专家矩阵太大</td><td>EP 分专家，ETP 分专家矩阵，FSDP 沿相应 Expert-DP 域分片同一专家的对应参数</td></tr>
+<tr><td>FSDP + 激活检查点</td><td>反向所需保存的激活仍然过大</td><td>用重计算换显存，不新增并行轴；与权重聚合和预取时序共同决定峰值</td></tr>
+</tbody>
+</table>
+
+具体组合仍取决于框架调度与进程组支持，例如 [PyTorch TP 与 FSDP2 教程](https://docs.pytorch.org/tutorials/intermediate/TP_tutorial.html)。
 
 #### HSDP 的节点内分片与跨节点复制
 
 HSDP（Hybrid Sharded Data Parallel，混合分片数据并行）将分片限制在高速通信域。两台机器各有四张卡时，可以在每台机器内做四路 FSDP，再跨节点复制两份相同的分片布局。参数 AllGather 留在机内；梯度在机内 ReduceScatter 后，跨机对同一份参数分片的梯度做 AllReduce。相对全局 FSDP8，HSDP 用更多常驻存储换取更少跨节点的参数聚合，但梯度同步仍然跨机。若各状态按相同方式分片并在节点间复制，每个 rank 常驻的是局部模型对应状态的 1/4，而不是 1/8。
+
+```text
+节点 A    [ W0 | W1 | W2 | W3 ]  ←→ 节点内聚合/分片
+             ⇅    ⇅    ⇅    ⇅     对应分片的跨节点梯度同步
+节点 B    [ W0 | W1 | W2 | W3 ]  ←→ 节点内聚合/分片
+```
 
 ### Pipeline Parallel：按层分阶段
 
@@ -557,7 +580,7 @@ CP 中每卡只负责 S / C 个 query token，head 数不因 CP 自身减少。F
 
 #### DP、CP 与 FSDP 的分组边界
 
-CP 组的 rank 分工处理同一个样本，因此 CP 度不计入全局 batch 的数据副本数。以 TP2 × CP2 × DP2 为例，若 rank 按 TP、CP、DP 由内到外排列，GPU 0 分别与 GPU 1 做 TP、与 GPU 2 做 CP、与 GPU 4 处理不同样本。在同步同一权重的梯度时，需要汇总不同样本和同一样本的不同上下文片段。有些框架将 DP 和 CP rank 合在共享参数的状态分片或梯度同步组中，这并不增加独立样本副本。
+CP 组的 rank 分工处理同一个样本，因此 CP 度不计入全局 batch 的数据副本数。以 TP2 × CP2 × DP2 为例，若 rank 按 TP、CP、DP 由内到外排列，GPU 0 分别与 GPU 1 做 TP、与 GPU 2 做 CP、与 GPU 4 处理不同样本。在同步同一权重的梯度时，需要汇总不同样本和同一样本的不同上下文片段。有些框架将 DP 和 CP rank 合在共享参数的状态分片或梯度同步组中，这并不增加独立样本副本。样本长度、Packing 和动态 Microbatch 还会造成各 DP rank 的有效 token 数不同。通信顺序要保持一致；如果训练目标是有效 token 的平均损失，就应按全局有效 token 数归一化，而不是无条件平均各 rank 的局部 loss。
 
 ### Expert Parallel：把 Token 派发到拥有专家权重的 GPU
 
@@ -848,13 +871,27 @@ $$
 
 仍沿用上面的 DP2、每 Step 四个 microbatch，以及每 rank 943,718,400 个 TP/PP 局部参数。若参数聚合用 BF16、梯度归约用 FP32，单次逻辑 AllGather 和 ReduceScatter 的发送量分别为 900 MiB 和 1800 MiB。这里把这一 Stage 的各模块通信加总，不代表每次实际聚合整个 Stage。
 
-如果每个 microbatch 前向后都重新分片，且反向也重新聚合参数，四个 microbatch 的参数发送量为 7200 MiB。每次反向都同步梯度时，参数和梯度共发送 14400 MiB；若只在 Step 末同步一次梯度，共发送 9000 MiB，代价是此前可能需要保留未分片的累积梯度。上面的 DDP 口径是每 Step 发送 3600 MiB 梯度。这些数字只比较同一个 DP 轴，不包含不变的 TP 和 PP 通信，也不代表实际耗时。
+如果每个 microbatch 前向后都重新分片，且反向也重新聚合参数，四个 microbatch 的参数发送量为 7200 MiB。每次反向都同步梯度时，参数和梯度共发送 14400 MiB；若只在 Step 末同步一次梯度，共发送 9000 MiB，代价是此前可能需要保留未分片的累积梯度。上面的 DDP 口径是每 Step 发送 3600 MiB 梯度。这些数字只比较同一个 DP 轴，不包含不变的 TP 和 PP 通信，也不代表实际耗时。若前向后保留完整模块权重、跨 Microbatch 复用参数，或改变梯度归约精度，就需要重新统计。FSDP 参数聚合处于各模块计算的输入依赖上，不能仅比较总字节数，还要看预取、链路拓扑和 HBM 带宽争用。
 
 ### 通信与计算重叠的布局约束
 
 典型入口依赖是 <strong>AllGather → GEMM</strong>，先收齐算子要求的输入；出口依赖是 <strong>GEMM → ReduceScatter / AllReduce</strong>，先得到部分和再归约。拆成更小的 Chunk 后，某些输入收集、计算与输出归约可能流水化；但是否能重叠，要看 Buffer 生命周期、流同步、通信协议与硬件资源竞争。
 
-回到 Transformer 的前向，TP+SP 的 QKV、FFN Gate/Up 投影可以将输入 AllGather 与 GEMM 流水化；Attention O 投影和 FFN Down 投影在纯 TP 时对应 GEMM→AllReduce，在 TP+SP 时对应 GEMM→ReduceScatter。MoE 专家 Down 或 Grouped GEMM 之后则可以衔接 EP Combine，将已完成的专家输出逐块返还并加权汇总。这里讨论的是典型生产者与消费者的依赖关系，并不意味着每种融合在所有训练、推理框架中都已实现或始终更快。
+以 TP=2、8 个 token、隐藏维度 H=4096 为例，Transformer 前向中常见的融合位置如下。
+
+<table align="center">
+<thead><tr><th>融合算子</th><th>模型位置</th><th>生产者与消费者</th><th>选择条件及张量布局</th></tr></thead>
+<tbody>
+<tr><td>AllGather + GEMM</td><td>Attention QKV、FFN Gate/Up 投影输入端</td><td>通信生产输入，GEMM 消费</td><td>TP+SP：沿 token 维收集输入；两卡各 [4,4096] → 各 [8,4096]</td></tr>
+<tr><td>GEMM + AllReduce</td><td>Attention O、FFN Down 投影输出端</td><td>GEMM 生产部分和，通信归约</td><td>纯 TP：下游需要完整输出；两卡各 [8,4096] 部分和 → 各 [8,4096] 完整输出</td></tr>
+<tr><td>GEMM + ReduceScatter</td><td>Attention O、FFN Down 投影输出端</td><td>GEMM 生产部分和，通信归约并分片</td><td>TP+SP：下游可按 token 执行；两卡各 [8,4096] 部分和 → 各 [4,4096] 不同 token 的结果</td></tr>
+<tr><td>Grouped GEMM + Combine</td><td>MoE 专家 Down 投影输出端</td><td>专家 GEMM 生产输出，Combine 按来源返还、加权汇总</td><td>EP：恢复原 token 的归属与顺序</td></tr>
+</tbody>
+</table>
+
+AR 和 RS 出现在相同的投影之后，区别在于下游需要完整激活还是 token 分片。典型 Ring AllReduce 可分为 ReduceScatter 和 AllGather；TP+SP 将两步分开，在中间进行能沿 token 独立执行的 Norm、残差等操作，下一次列并行 GEMM 前再 AllGather。RS 不一定比 AR 更快，要结合后续布局判断。
+
+这些是典型生产者与消费者的依赖关系，不代表每种融合在所有训练、推理框架中都已实现或始终更快。
 
 ### NCCL：通信算法还依赖具体拓扑与协议
 
@@ -927,7 +964,8 @@ NCCL 默认会对可用的<strong>算法与协议组合</strong>估算时间。�
 
 ### 选择组合并行配置
 
-- 先区分常驻训练状态、层内 GEMM、层数、长序列和专家负载各自的瓶颈；再确定 TP、PP、CP、EP、DP 的计算分工，以及 SP 与 FSDP/ZeRO/HSDP 的存储布局。
+- 从模型结构和真实 GEMM Shape 出发：隐藏维度、FFN 中间维度、Q/KV Head 数、层数、专家数与路由分布。训练区分前向、输入梯度与权重梯度，推理区分 Prefill 和 Decode。再按瓶颈确定 TP、PP、CP、EP、DP 的计算分工，以及 SP 与 FSDP/ZeRO/HSDP 的存储布局。
+- 分别估算每个 rank 的常驻和峰值显存：权重、梯度、优化器状态、保存激活、参数聚合、预取、通信临时区与负载偏差；训练考虑重计算和梯度累积，推理另算 KV Cache。
 - 核对各通信组的参数身份和物理拓扑。估算每次通信对象的实际大小、频次和跨链路带宽，再沿执行关键路径衡量能否重叠。
 - 对照实验保持全局有效 token 数、精度及目标质量一致，核对梯度归一化和数值结果后再比较吞吐、MFU 和显存峰值。换并行配置恢复 Checkpoint 或同步 Rollout 权重时，按实际参数身份和分片布局重新分布。
 
