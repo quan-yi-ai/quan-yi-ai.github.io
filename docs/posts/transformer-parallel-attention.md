@@ -877,19 +877,27 @@ $$
 
 典型入口依赖是 <strong>AllGather → GEMM</strong>，先收齐算子要求的输入；出口依赖是 <strong>GEMM → ReduceScatter / AllReduce</strong>，先得到部分和再归约。拆成更小的 Chunk 后，某些输入收集、计算与输出归约可能流水化；但是否能重叠，要看 Buffer 生命周期、流同步、通信协议与硬件资源竞争。
 
-以 TP=2、8 个 token、隐藏维度 H=4096 为例，Transformer 前向中常见的融合位置如下。
+以下区分前向与反向的通算融合位置。TP 部分以 TP=2、8 个 token、隐藏维度 H=4096 为例；EP 部分说明专家路由的数据依赖。反向中，dY、dX、dW 分别表示线性层的输出梯度、输入梯度和权重梯度。
 
 <table align="center">
-<thead><tr><th>融合算子</th><th>模型位置</th><th>生产者与消费者</th><th>选择条件及张量布局</th></tr></thead>
+<thead><tr><th>融合算子</th><th>阶段</th><th>模型位置</th><th>生产者与消费者</th><th>选择条件及张量布局</th></tr></thead>
 <tbody>
-<tr><td>AllGather + GEMM</td><td>Attention QKV、FFN Gate/Up 投影输入端</td><td>通信生产输入，GEMM 消费</td><td>TP+SP：沿 token 维收集输入；两卡各 [4,4096] → 各 [8,4096]</td></tr>
-<tr><td>GEMM + AllReduce</td><td>Attention O、FFN Down 投影输出端</td><td>GEMM 生产部分和，通信归约</td><td>纯 TP：下游需要完整输出；两卡各 [8,4096] 部分和 → 各 [8,4096] 完整输出</td></tr>
-<tr><td>GEMM + ReduceScatter</td><td>Attention O、FFN Down 投影输出端</td><td>GEMM 生产部分和，通信归约并分片</td><td>TP+SP：下游可按 token 执行；两卡各 [8,4096] 部分和 → 各 [4,4096] 不同 token 的结果</td></tr>
-<tr><td>Grouped GEMM + Combine</td><td>MoE 专家 Down 投影输出端</td><td>专家 GEMM 生产输出，Combine 按来源返还、加权汇总</td><td>EP：恢复原 token 的归属与顺序</td></tr>
+<tr><td>AllGather + GEMM</td><td>前向</td><td>Attention QKV、FFN Gate/Up 投影输入端</td><td>通信生产输入，GEMM 消费</td><td>TP+SP：沿 token 维收集输入；两卡各 [4,4096] → 各 [8,4096]</td></tr>
+<tr><td>GEMM + AllReduce</td><td>前向</td><td>Attention O、FFN Down 投影输出端</td><td>GEMM 生产部分和，通信归约</td><td>纯 TP：下游需要完整输出；两卡各 [8,4096] 部分和 → 各 [8,4096] 完整输出</td></tr>
+<tr><td>GEMM + ReduceScatter</td><td>前向</td><td>Attention O、FFN Down 投影输出端</td><td>GEMM 生产部分和，通信归约并分片</td><td>TP+SP：下游可按 token 执行；两卡各 [8,4096] 部分和 → 各 [4,4096] 不同 token 的结果</td></tr>
+<tr><td>Dispatch + Grouped GEMM</td><td>前向</td><td>MoE 专家 Gate/Up 投影输入端</td><td>Dispatch 路由 token，专家 GEMM 消费</td><td>EP：将 token 发送到选中的专家所在 rank</td></tr>
+<tr><td>Grouped GEMM + Combine</td><td>前向</td><td>MoE 专家 Down 投影输出端</td><td>专家 GEMM 生产输出，Combine 按来源返还、加权汇总</td><td>EP：恢复原 token 的归属与顺序</td></tr>
+<tr><td>AllGather + GEMM</td><td>反向</td><td>Attention O、FFN Down 投影的反向输入端</td><td>通信收集 dY，GEMM 计算局部 dX 或 dW</td><td>TP+SP：两卡各 [4,4096] 的 dY → 各 [8,4096]</td></tr>
+<tr><td>GEMM + AllReduce</td><td>反向</td><td>Attention QKV、FFN Gate/Up 的输入梯度计算之后</td><td>GEMM 生产 dX 部分和，通信归约</td><td>纯 TP：两卡各 [8,4096] 部分和 → 各 [8,4096] 完整 dX</td></tr>
+<tr><td>GEMM + ReduceScatter</td><td>反向</td><td>Attention QKV、FFN Gate/Up 的输入梯度计算之后</td><td>GEMM 生产 dX 部分和，通信归约并分片</td><td>TP+SP：两卡各 [8,4096] 部分和 → 各 [4,4096] 的完整 dX</td></tr>
+<tr><td>Dispatch + Grouped GEMM</td><td>反向</td><td>MoE 专家 Down 投影的反向输入端</td><td>通信分发输出梯度，专家 GEMM 计算梯度</td><td>EP：前向 Combine 的反向，按原路由及权重将梯度传给对应专家</td></tr>
+<tr><td>Grouped GEMM + Combine</td><td>反向</td><td>MoE 专家 Gate/Up 的输入梯度计算之后</td><td>专家 GEMM 生产输入梯度，Combine 返回并累加</td><td>EP：前向 Dispatch 的反向，恢复 token 的归属与顺序</td></tr>
 </tbody>
 </table>
 
 AR 和 RS 出现在相同的投影之后，区别在于下游需要完整激活还是 token 分片。典型 Ring AllReduce 可分为 ReduceScatter 和 AllGather；TP+SP 将两步分开，在中间进行能沿 token 独立执行的 Norm、残差等操作，下一次列并行 GEMM 前再 AllGather。RS 不一定比 AR 更快，要结合后续布局判断。
+
+在 TP+SP 中，列并行层前向的 AllGather 对应反向的 ReduceScatter，行并行层前向的 ReduceScatter 对应反向的 AllGather。纯 TP 则在行并行层前向归约输出，在列并行层反向归约输入梯度。反向还存在另一种重叠方式：在同步 dX 时并行计算不依赖归约结果的 dW。这里讨论的是 TP/EP 激活及其梯度的通信，与 DP/FSDP 的参数和权重梯度同步不同。
 
 这些是典型生产者与消费者的依赖关系，不代表每种融合在所有训练、推理框架中都已实现或始终更快。
 
