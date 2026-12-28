@@ -1,7 +1,7 @@
 ---
 title: "NVIDIA GPU 架构详解"
 description: "NVIDIA GPU 芯片组成、L2 访问、SM 与 Warp 调度，以及 Tensor Core、WGMMA 和 Tensor Memory。"
-tags: [hardware-communication, operators]
+tags: [hardware-communication]
 sidebar: false
 aside: right
 outline: [2, 3]

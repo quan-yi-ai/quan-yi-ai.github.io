@@ -1,7 +1,7 @@
 ---
 title: "华为昇腾 NPU 架构详解"
 description: "沿昇腾 910、910B、910C 与 950 的计算和访存路径解读 NPU 架构，并比较 960 路线图与 NVIDIA 单卡规格。"
-tags: [hardware-communication, operators]
+tags: [hardware-communication]
 sidebar: false
 aside: right
 outline: [2, 4]
