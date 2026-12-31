@@ -1,6 +1,6 @@
 ---
 title: "NVIDIA GPU 架构详解"
-description: "NVIDIA GPU 芯片组成、L2 访问、SM 与 Warp 调度，以及 Tensor Core、WGMMA 和 Tensor Memory。"
+description: "NVIDIA GPU 芯片组成、CUDA 线程层级、SM 与 Warp 调度，以及 Tensor Core、WGMMA、Tensor Memory 和 2-CTA MMA。"
 tags: [hardware-communication]
 sidebar: false
 aside: right
@@ -34,7 +34,7 @@ H100 的完整框图里，L2 缓存横贯中间，上下是 8 个 GPC，每个 G
 </figure>
 </div>
 
-**计算单元。** SM（Streaming Multiprocessor）执行指令，CUDA 的 Thread Block 在 SM 上运行。TPC（Texture Processing Cluster）和 GPC（Graphics Processing Cluster）把 SM 组织成更大的硬件分组。GigaThread Engine 负责芯片层面的工作分发；Warp Scheduler 则在 SM 内发射 Warp 指令。Hopper 的 Thread Block Cluster 可以让同一 GPC 上的多个 Block 协作，并访问彼此的共享内存（DSMEM）；这不等于整颗芯片的共享内存都能相互访问。
+**计算单元。** SM（Streaming Multiprocessor）执行指令，CUDA 的 Thread Block（线程块，也称 CTA，Cooperative Thread Array）在 SM 上运行。TPC（Texture Processing Cluster）和 GPC（Graphics Processing Cluster）把 SM 组织成更大的硬件分组。GigaThread Engine 负责芯片层面的工作分发；Warp Scheduler 则在 SM 内发射 Warp 指令。线程块如何分派到 SM、多个线程块如何协作，在第 2 节展开。
 
 **缓存与显存。** L1 和 Shared Memory 位于 SM 内，L2 则由各个 SM 共享。全局内存读取在缓存中未命中时，才经内存控制器访问 HBM。[CUDA Programming Guide](https://docs.nvidia.com/cuda/archive/12.8.0/cuda-c-programming-guide/index.html)
 
@@ -138,17 +138,30 @@ B200 和 B300 用 **NV-HBI** 在封装内部把两颗 die 连成一块逻辑 GPU
 
 整卡有多少 SM，与单个 SM 能同时驻留多少线程，是两个问题。
 
-## 2. SM 的执行结构与 Warp
+## 2. CUDA 线程层级与 SM 的执行结构
 
 RTX 4090 标有 16,384 个 CUDA Core，分布在 128 个 SM 里，每个 SM 有 128 条 FP32 执行通道。一个 SM 最多却能同时驻留 48 个 Warp，也就是 1,536 个线程。**驻留**指线程已经在 SM 上占有资源、可以等待或继续执行；不等于 1,536 个线程同一拍都在做乘法。[NVIDIA Ada 架构白皮书](https://images.nvidia.com/aem-dam/Solutions/Data-Center/l4/nvidia-ada-gpu-architecture-whitepaper-V2.02.pdf) · [Ada Tuning Guide](https://docs.nvidia.com/cuda/archive/12.4.1/ada-tuning-guide/index.html)
 
-### 2.1 一行像素为什么只需要一条指令
+### 2.1 Grid、CTA、Warp 与 SM 的映射关系
+
+CUDA 用 Grid、Block 和 Thread 表达并行工作，GPU 则用 SM 及其内部执行资源完成这些工作。两者是软件组织与硬件执行的关系，不是相同层级的部件。
+
+- **Grid（网格）**：一次 Kernel Launch 提交的所有线程块。
+- **CTA（Thread Block，线程块）**：分配到一个 SM 的工作单元。同一 CTA 内的线程共享该线程块分配的 Shared Memory，可以通过块内屏障同步。
+- **Warp**：一个 CTA 按线程的线性编号划分得到的执行组，每组 32 个线程；最后一组不足 32 个时，未使用的 lane 不执行有效工作。
+- **SM（Streaming Multiprocessor）**：实际承载 CTA 的硬件。资源允许时，同一个 SM 可以同时驻留多个 CTA，内部的 Warp Scheduler 从就绪 Warp 中选择指令发射。
+
+例如，把后面的 32 × 48 灰度图交给一个 Grid，使用每 CTA 256 个线程，每个线程处理一个像素：Grid 里需要 6 个 CTA，每个 CTA 内有 8 个 Warp。全部 48 个 Warp 不一定在同一个 SM 上。GPU 给不同 SM 分派 CTA，一个 CTA 的全部线程在同一 SM 上执行；一个 SM 能同时驻留多少 CTA，取决于线程数、Warp 数、寄存器、Shared Memory 与硬件的 Block 数上限。当前驻留的 CTA 完成后，资源可用于后续 CTA，所以 Grid 的 Block 数可以远大于整卡的 SM 数。
+
+从 Hopper 开始，**Thread Block Cluster（线程块簇）** 增加了一个可选的协作层级。同一 Cluster 内的 CTA 保证在同一 GPC 内共同调度，可同步并访问彼此的 Shared Memory（Distributed Shared Memory，DSMEM）。每个 CTA 仍属于一个 SM，其他 Cluster 并不自动共享这些地址。Blackwell 的 2-CTA MMA 利用这种跨 CTA 的协作能力，让两个 SM 共同完成一次矩阵乘加，具体的数据复用方式见第 6.3 节。[CUDA Programming Guide：编程模型](https://docs.nvidia.com/cuda/archive/13.1.0/cuda-programming-guide/01-introduction/programming-model.html)
+
+### 2.2 一行像素为什么只需要一条指令
 
 把一张 32 × 48 的灰度图调亮：每个线程读一个像素，乘 2 后用 `min(亮度, 255)` 限制上限，再写回。一行正好 32 个线程，由一个 Warp 执行同一条乘法指令，各 lane 用自己的数据，例如 80 × 2 或 180 × 2。原亮度从 128 起才会超过 255；这几步是算法，不一定各对应一条机器指令。
 
 这就是 **SIMT（Single Instruction, Multiple Threads）**：程序按线程写，硬件通常按 Warp 发射；每个线程仍有各自的数据。规格里的 CUDA Core 指执行单元，不是一颗能自己取指、独立运行程序的 CPU 核。读取和写回也不是这 32 条 FP32 通道在做，它们走 Load/Store 单元。[CUDA Programming Guide：SIMT](https://docs.nvidia.com/cuda/archive/12.8.0/cuda-c-programming-guide/index.html#simt-architecture)
 
-### 2.2 同一个 Warp 里只有 8 个像素要封顶
+### 2.3 同一个 Warp 里只有 8 个像素要封顶
 
 假设一行有 8 个像素翻倍后大于 255。如果这段代码真的生成了分支，执行封顶路径时，硬件用掩码（mask）只让这 8 个 lane 生效；其余 24 个不改变结果。回到共同的写回路径时，32 个线程各自写出自己的值。如果两条分支路径都有工作，同一个 Warp 上要分别执行相应路径，有用的 lane 变少，这就是 Warp Divergence。实际编译器也可能把短分支变成谓词指令，或把封顶写成无分支的最小值运算；这张图只说明掩码在做什么。
 
@@ -161,13 +174,13 @@ RTX 4090 标有 16,384 个 CUDA Core，分布在 128 个 SM 里，每个 SM 有 
 </figure>
 </div>
 
-### 2.3 第一个 Warp 等数据，寄存器不搬家
+### 2.4 第一个 Warp 等数据，寄存器不搬家
 
 **Warp 0 发出读取后，要等像素值回来才能乘；这时 Warp 1、2 可以先发自己的读取。** 它们已经驻留在 SM 上，换一个 Warp 发指令不用把寄存器搬进搬出，也不是抢占整个 GPU 程序。
 
 等待期间，Warp 仍占着驻留槽和寄存器：地址、亮度等值留在寄存器里，执行进度和等待状态由 SM 保管。
 
-### 2.4 延迟隐藏：等待还在，只是不让执行单元干等
+### 2.5 延迟隐藏：等待还在，只是不让执行单元干等
 
 一个调度器轮流给 12 个 Warp 发指令。简化模型里，每个 Warp 做四步：读像素、乘、把结果限制在 255、写回。第 1–12 拍各发一次读取，读取发出后有 11 拍不能发依赖它的指令，所以 Warp 0 到第 13 拍才能发乘法。
 
@@ -192,7 +205,7 @@ RTX 4090 标有 16,384 个 CUDA Core，分布在 128 个 SM 里，每个 SM 有 
 </figure>
 </div>
 
-### 2.5 把四个分区拼回一个 SM
+### 2.6 把四个分区拼回一个 SM
 
 NVIDIA GeForce RTX 4090 采用 Ada Lovelace 架构，它的每个 SM 都分成四个处理分区，每个分区有自己的 Warp Scheduler、发射单元和寄存器堆，也有 32 条可执行 FP32 的通道（其中 16 条兼做 INT32）。全 SM 共 65,536 个 32 位寄存器，四个分区共享配置为 L1 Cache／Shared Memory 的 128 KiB 片上存储。[NVIDIA Ada 架构白皮书：SM 框图](https://images.nvidia.com/aem-dam/Solutions/Data-Center/l4/nvidia-ada-gpu-architecture-whitepaper-V2.02.pdf) · [Ada Tuning Guide：片上存储](https://docs.nvidia.com/cuda/archive/12.4.1/ada-tuning-guide/index.html)
 
@@ -218,7 +231,7 @@ NVIDIA GeForce RTX 4090 采用 Ada Lovelace 架构，它的每个 SM 都分成�
 
 **表 2-2｜RTX 4090 的数字怎么对上。** 理想情况下四个调度器每拍可各发射一条就绪的 Warp 指令。全卡驻留线程的架构上限是 128 × 1,536 = **196,608**；实际要看每个 Block 的资源配置，不是每拍完成的线程数。容量按 1 KiB = 1,024 字节换算。[NVIDIA Ada 架构白皮书](https://images.nvidia.com/aem-dam/Solutions/Data-Center/l4/nvidia-ada-gpu-architecture-whitepaper-V2.02.pdf) · [Ada Tuning Guide](https://docs.nvidia.com/cuda/archive/12.4.1/ada-tuning-guide/index.html)
 
-回到像素例子：若把 1,536 个线程组织成六个各 256 线程的 Block，一个 Block 就是 8 个 Warp。仅按 Warp 数算，一个 SM 最多放六个这样的 Block；CUDA 不保证六块会落在同一个 SM。如果换一个 kernel，每线程要 64 个寄存器，单看寄存器预算，65,536 ÷ 64 = **1,024 个线程**，最多 32 个 Warp，只有 48 个驻留槽的 **2/3**。实际还要看寄存器分配粒度、Shared Memory 和 Block 限额。换句话说，想用更多 Warp 来隐藏延迟，先要有地方放它们的状态。
+回到第 2.1 节的像素例子：每个 CTA 有 256 个线程，也就是 8 个 Warp。RTX 4090 单 SM 最多驻留 48 个 Warp，因此只按 Warp 数计算，最多可驻留六个这样的 CTA；实际分派并不保证六块都在同一个 SM。如果换一个 kernel，每线程要 64 个寄存器，单看寄存器预算，65,536 ÷ 64 = **1,024 个线程**，最多 32 个 Warp，只有 48 个驻留槽的 **2/3**。实际还要看寄存器分配粒度、Shared Memory 和 Block 限额。换句话说，想用更多 Warp 来隐藏延迟，先要有地方放它们的状态。
 
 ## 3. Warp 调度与指令依赖
 
@@ -377,7 +390,7 @@ WGMMA 是异步矩阵乘加。当前批还在算时，可以用另一块缓冲�
 </figure>
 </div>
 
-## 6. B200 的 Tensor Memory
+## 6. Blackwell 的 Tensor Memory 与 2-CTA MMA
 
 仍用 **128 × 256** 的输出块。用 FP32 累加，需要 **128 × 256 × 4 = 131,072 字节 = 128 KiB**。一块 SM 的寄存器堆有 **256 KiB**；单是这块累加结果就占一半。如果均摊给 128 个线程，每线程得放 **256 个 FP32 累加值**，已经超过每线程 255 个寄存器的上限，还没给地址和临时量留位置。Hopper 的示例拆成两个 Warpgroup，合计 256 个线程。
 
@@ -394,7 +407,7 @@ WGMMA 是异步矩阵乘加。当前批还在算时，可以用另一块缓冲�
 
 ### 6.2 同一个输出块从 256 条变成 2 条、再到 1 条
 
-B200 这条路径用 `tcgen05.mma`，一条 MMA 由 **一个线程发出**，并由 Tensor Core 并行执行整个 tile；这不等于负责准备数据、申请/释放 TMEM 或读回结果的也只有一个线程。指令带 A/B 的 descriptor 和目标 TMEM 地址。若 K = 16，**128 × 256 × 16 = 524,288** 次 FMA，以单 SM 稠密 FP16 峰值 **4,096 FMA/拍**换算是 **128 拍的算术工作量**，不是一次完整指令的实测延迟。
+这里比较的是单 CTA 的 B200 `tcgen05.mma.cta_group::1` 路径，一条 MMA 由 **一个线程发出**，并由 Tensor Core 并行执行整个 tile；这不等于负责准备数据、申请/释放 TMEM 或读回结果的也只有一个线程。指令带 A/B 的 descriptor 和目标 TMEM 地址。若 K = 16，**128 × 256 × 16 = 524,288** 次 FMA，以单 SM 稠密 FP16 峰值 **4,096 FMA/拍**换算是 **128 拍的算术工作量**，不是一次完整指令的实测延迟。
 
 <div style="max-width: 100%; overflow-x: auto;">
 <table style="display: table; width: auto; max-width: 100%; margin: 1rem auto;">
@@ -411,9 +424,17 @@ B200 这条路径用 `tcgen05.mma`，一条 MMA 由 **一个线程发出**，并
 
 实际流程是先申请 TMEM 列、准备 Shared Memory 中的 A/B，再逐批发 MMA，让 Tensor Core 更新同一块累加结果。最后一批完成后读回做后处理，再释放 TMEM。
 
-### 6.3 两个 CTA 合作，复用同一个 B 块
+### 6.3 两个 CTA 如何协同计算并减少输入搬运
 
-如果想算 **256 × 256** 输出，可用 **2-CTA** 的例子：两个 CTA 分别在两个 SM 上，上下各算 128 行、各存自己的 TMEM。以 K = 16 的 FP16 批次为例，每侧 A 为 **4 KiB**，完整 B 为 **8 KiB**。独立做时两个 SM 各准备一整份 B，每侧 A+B 共 **12 KiB**；结对时 B 按列分到两侧，每侧存 **4 KiB** 的 B，A+B 成为 **8 KiB**，两边仍要完成相同数量的乘加。这里比较的是该例每侧需要摆放的输入块，不是整个 kernel 的带宽实测。代价是两侧 CTA 得协调执行与同步；也要按 SM100 的接口管理 TMEM，而不是照搬 Hopper 的 WGMMA 内核。[NVIDIA PTX ISA：Tensor Memory 与 tcgen05](https://docs.nvidia.com/cuda/parallel-thread-execution/#tensorcore-5th-generation-family-of-instructions) [NVIDIA CUTLASS 的 2-SM GEMM 示例](https://github.com/NVIDIA/cutlass/blob/main/examples/cute/tutorial/blackwell/04_mma_tma_2sm_sm100.cu)用的是 **256 × 256 × 16** 的单条 2-SM MMA 指令，FP16 输入、FP32 累加。示例的 K tile 实际是 64，要累加 4 条这样的 MMA。代码中两个 CTA 都参与准备数据，但只有 leader CTA 发 2-SM MMA；结果先累加到 TMEM，写回全局内存前才读回寄存器。
+单个 SM 的 Shared Memory 和 TMEM 容量有限。Blackwell SM100 可以让两个位于不同 SM 的 CTA 结对，由 Leader CTA 的一个线程发出 `tcgen05.mma.cta_group::2`，启动两个 SM 的 Tensor Core 协同完成同一块矩阵乘加。不是 Leader 独自完成计算、另一侧只等待。
+
+以 [NVIDIA CUTLASS 的 2-SM GEMM 示例](https://github.com/NVIDIA/cutlass/blob/main/examples/cute/tutorial/blackwell/04_mma_tma_2sm_sm100.cu) 为例，两个 CTA 分别安排自己的 TMA（Tensor Memory Accelerator，用于异步搬运矩阵块）数据准备。各自把所需的 A、B 分片放入本地 Shared Memory，数据就绪后由 Leader 发 MMA；硬件联合消费两侧输入，分别更新两个 SM 的 TMEM。累加完成后，两侧各自的线程再读取本地 TMEM、执行后处理和写回。这里的协作发生在同一 GPU 的两个 SM 之间，不是跨 GPU 的 NVLink 通信，也不等于把另一侧数据先复制到 Leader 的 Shared Memory 再算。
+
+为什么要这样做？固定输出形状为 **256 × 256**，只看 K = 16 的一次 FP16 乘加、FP32 累加。A 为 256 × 16，B 为 16 × 256，D 为 256 × 256。若两个 SM 独立计算，上下各负责 D 的 128 行，每侧需要 4 KiB 的 A 和完整的 8 KiB 的 B，共 12 KiB。采用 2-CTA MMA 时，A 仍按行分给两侧，B 按列分成两份，每侧只准备 4 KiB 的 B，A+B 一共 8 KiB。两个 SM 的计算量不变，合计少在 Shared Memory 摆放一份 8 KiB 的 B。
+
+两侧的 Tensor Core 都需要用到完整 B 的逻辑数据，只是 B 的物理存储分布在两个 SM 的 Shared Memory 中。这种 2-CTA MMA 的硬件协作不同于普通 CTA 通过 DSMEM 显式读写对端，也不同于 TMA Multicast 将同一份数据复制到多个 CTA 的 Shared Memory。它减少了重复准备和存放同一输入块的需求，并不意味着 SM 之间没有数据传递，或 HBM 实测流量、Kernel 延迟按上述容量等比例下降。
+
+CUTLASS 示例使用 256 × 256 × 16 的单条 2-SM MMA，实际 K tile 为 64，因此累计 4 条这样的 MMA。数据准备、计算完成通知和 Buffer 复用都需要同步，不能用一条指令的数量估算整个 Kernel 的耗时。[NVIDIA PTX ISA：Tensor Memory 与 tcgen05](https://docs.nvidia.com/cuda/parallel-thread-execution/#tensorcore-5th-generation-family-of-instructions)
 
 <div align="center" class="asb-figure-wrap">
 <figure class="asb-figure" style="--asb-figure-width: 730px">
@@ -428,3 +449,5 @@ B200 这条路径用 `tcgen05.mma`，一条 MMA 由 **一个线程发出**，并
   <figcaption><strong>图 6-3｜2-CTA 每个 SM 少摆放 4 KiB 的 B。</strong> 这里数的是 Shared Memory 中的输入量，不是 kernel 的提速比例。</figcaption>
 </figure>
 </div>
+
+这种搬运、指令发射和计算执行相分离的设计，也有助于理解 DeepGEMM 的 MegaMoE：同一个融合 Kernel 里可以安排不同 Warp 处理跨 Rank 的 Token Dispatch、GEMM 输入准备、MMA 发射和 Epilogue。在采用 2-CTA MMA 的路径中，只有 Leader 发计算指令也不妨碍另一侧 CTA 准备数据、参与计算和写回。跨 Rank 的通算融合与两个 SM 的矩阵乘协作属于不同层级，前者不能仅靠 2-CTA MMA 实现。[DeepGEMM MegaMoE 发布说明](https://github.com/deepseek-ai/DeepGEMM/pull/304)
