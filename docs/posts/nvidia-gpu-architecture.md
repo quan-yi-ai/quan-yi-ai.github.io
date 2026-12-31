@@ -450,4 +450,6 @@ CUTLASS 示例使用 256 × 256 × 16 的单条 2-SM MMA，实际 K tile 为 64�
 </figure>
 </div>
 
-这种搬运、指令发射和计算执行相分离的设计，也有助于理解 DeepGEMM 的 MegaMoE：同一个融合 Kernel 里可以安排不同 Warp 处理跨 Rank 的 Token Dispatch、GEMM 输入准备、MMA 发射和 Epilogue。在采用 2-CTA MMA 的路径中，只有 Leader 发计算指令也不妨碍另一侧 CTA 准备数据、参与计算和写回。跨 Rank 的通算融合与两个 SM 的矩阵乘协作属于不同层级，前者不能仅靠 2-CTA MMA 实现。[DeepGEMM MegaMoE 发布说明](https://github.com/deepseek-ai/DeepGEMM/pull/304)
+**MegaMoE 中的实际分工。** 上面的 FP16 算例是 CUTLASS 的通用 M 维切分，不是 MegaMoE 的具体布局。在 DeepGEMM 的 SM100 FP8/FP4 MegaMoE 推理实现中，MMA 采用 SwapAB，将权重 B 的描述符作为指令的第一个操作数。在逻辑 GEMM 坐标中，两个 CTA 分别搬运激活 A 的不同 M 子块和权重 B 的不同 N Block，各自写回对应的 N Block。相比两个独立的 N Block，结对计算使两侧共享激活 A 的逻辑数据；这时应讨论 A 的复用，而不是直接套用前面节省 B 的 8 KiB 数字。两个 CTA 的 TMA Load Warp 都参与数据准备，用 Barrier 标记就绪；Leader 的 MMA Issue Warp 选出一个线程，在 K 循环中逐条发出 2-SM MMA，而不是整次 GEMM 只发一条指令。[DeepGEMM MegaMoE SM100 推理实现](https://github.com/deepseek-ai/DeepGEMM/blob/main/deep_gemm/include/deep_gemm/impls/sm100_fp8_fp4_mega_moe_inference.cuh)
+
+MegaMoE 还在同一个融合 Kernel 里安排不同 Warp 处理跨 Rank 的 Token Dispatch、GEMM 输入准备、MMA 发射和 Epilogue。EP 的跨 GPU 通信与两个 SM 的矩阵乘协作属于不同层级；2-CTA MMA 不能单独实现跨 Rank 的通算融合。[DeepGEMM MegaMoE 发布说明](https://github.com/deepseek-ai/DeepGEMM/pull/304)
