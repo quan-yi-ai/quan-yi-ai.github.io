@@ -790,6 +790,97 @@
       "bytes": 1489213,
       "width": 1672,
       "height": 920
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/h200-numa-topology.png",
+      "sha256": "0ffbee6b1ec522b27e324e9660e889aa39334cdce764a4aca6ff07e282cd33c1",
+      "bytes": 415710,
+      "width": 956,
+      "height": 594
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/ascend-hccs-topology.png",
+      "sha256": "88409292f357985ca388bbb8f1c7f91101d64d1ceec06274a6c8023406c67c80",
+      "bytes": 155352,
+      "width": 842,
+      "height": 538
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/nvidia-multinode-rdma.png",
+      "sha256": "a4d23d685eb9dc96485f408f1c66816b446de4cbd677ce8f57d8e72ae040128c",
+      "bytes": 101935,
+      "width": 1000,
+      "height": 359
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/gb200-nvl72-rack.jpg",
+      "sha256": "77c8c9b25ce853f8f7d034a46a3ccb7092711dadbf253869a70e0203ef4dbf6b",
+      "bytes": 84973,
+      "width": 1000,
+      "height": 640
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/nvl72-multi-rack.png",
+      "sha256": "ee11aa8b373b39a63448762213065965b524111b2e6d5edbe15495b735f43405",
+      "bytes": 187748,
+      "width": 1000,
+      "height": 445
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/gpudirect-rdma.png",
+      "sha256": "8c85483f8c2c884c2bbbd2f40c283a8e8b9d7a6c1d1245d3a97ba7021ea2b9bc",
+      "bytes": 47485,
+      "width": 625,
+      "height": 190
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/rdma-cpu-post.png",
+      "sha256": "ce438c7a13eff3f8acef41083d737c80ca2c6ae4ef1beccfd542d814dc83f530",
+      "bytes": 89951,
+      "width": 1000,
+      "height": 549
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/rdma-gpu-post.png",
+      "sha256": "9cc1947cb2d4ae4c6fe9bc0a2e75da3dab899267f5272b2774a233ebc6b566ce",
+      "bytes": 77632,
+      "width": 625,
+      "height": 397
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/hccl-software-architecture.png",
+      "sha256": "f76ec49e15abfab32577fe512e9925eb09aecb7a7305d585108565cc0bdebcbd",
+      "bytes": 60739,
+      "width": 628,
+      "height": 591
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/nvshmem-memory-model.png",
+      "sha256": "2eebe6a9eb0f824449bbbbfeb6941a43c5717332ed549125846ac9fbfa73c9bd",
+      "bytes": 26544,
+      "width": 414,
+      "height": 204
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/te-jax-moe-dispatch-combine.png",
+      "sha256": "80e4d4378d86afcae4e96bf03db8701dd7d16a861faa4f64a94c7f7b0e97c6d1",
+      "bytes": 440745,
+      "width": 826,
+      "height": 1000
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/berkeley-deepep-dedup-and-expand.png",
+      "sha256": "4fd7d6cf13fa5b261cf7839629bcf2ddca60a0e81f130564feea45a4a38dfee9",
+      "bytes": 325479,
+      "width": 1440,
+      "height": 810
+    },
+    {
+      "path": "/images/figures/gpu-interconnect-rdma/nvidia-hybrid-ep-dispatch-pipeline.png",
+      "sha256": "1673d6778bebdc1dcabfe6a322561f9cb050020c9640d02354096f88e6b61816",
+      "bytes": 105533,
+      "width": 1000,
+      "height": 473
     }
   ]
 }
